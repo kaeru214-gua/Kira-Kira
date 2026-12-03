@@ -54,23 +54,23 @@ namespace Gekota.WPF.Services
             var danmakuPath = FindVariant(dir, baseName, "【弹幕版】");
             var cleanExists = cleanPath != null;
             var danmakuExists = danmakuPath != null;
+            if (cleanExists && !IsUsableVideo(cleanPath!))
+            {
+                logger.Warning("[上传] 纯净版损坏或无法读取，跳过 {File}", cleanPath);
+                cleanExists = false;
+                cleanPath = null;
+            }
+            if (danmakuExists && !IsUsableVideo(danmakuPath!))
+            {
+                logger.Warning("[上传] 弹幕版损坏或无法读取，跳过 {File}", danmakuPath);
+                danmakuExists = false;
+                danmakuPath = null;
+            }
 
             if (!cleanExists && !danmakuExists)
             {
-                // 兜底：没有压制产物时，直接上传转封装后的原始文件。
-                // 注意：防撞.mp4 只是附加的防撞分 P，不能单独当正片上传，
-                // 所以这里不再看 fangzhuangPath，只有真正的录制文件（原始/压制产物）才允许投稿。
-                var rawPath = FindVariant(dir, baseName, string.Empty);
-                if (rawPath != null)
-                {
-                    logger.Information("[上传] 未找到压制产物，改为上传原始文件 {File}", rawPath);
-                    cleanPath = rawPath;
-                    cleanExists = true;
-                }
-                else
-                {
-                    throw new Exception("没有可上传的文件（纯净版/弹幕版/原始文件都不存在；防撞.mp4 只是附加分 P，不能单独上传）");
-                }
+                // 自动上传只认压制产物；不能把原始录制文件切成多个分 P 冒充正片。
+                throw new Exception("没有找到纯净版/弹幕版，已跳过自动上传（不会拆分原始录制文件）。");
             }
 
             // 任一文件超 16GB → 整单跳过（不传任何分 P）
@@ -249,43 +249,72 @@ namespace Gekota.WPF.Services
             if (duration <= 0)
                 throw new VideoTooLargeException(path, size);
 
-            const long targetBytes = 14L * 1024 * 1024 * 1024;
-            var count = Math.Max(2, (int)Math.Ceiling(size / (double)targetBytes));
-            var partSeconds = duration / count;
-            var ffmpeg = Path.Combine(AppContext.BaseDirectory, "lib", "miniffmpeg");
-            var ext = Path.GetExtension(path);
-            if (string.IsNullOrWhiteSpace(ext)) ext = ".mp4";
+            const long targetBytes = 8L * 1024 * 1024 * 1024;
+            var preferredCount = Math.Max(2, (int)Math.Ceiling(size / (double)targetBytes));
+            // 大于 4GB 的 MP4 需要 64 位 ffmpeg；miniffmpeg 会报 Invalid data。
+            var ffmpeg = VideoCompressService.FfmpegPath;
+            // B 站对分 P 更稳定地接受 MP4；FLV 源也用 copy 重新封装成 MP4，
+            // 避免部分分片在 B 站侧被判定为不可识别。
+            var ext = ".mp4";
             var tempDir = Path.Combine(Path.GetTempPath(), "GekotaUploadParts",
                 Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);
             try
             {
-                for (var i = 0; i < count; i++)
+                for (var splitAttempt = 0; splitAttempt < 3; splitAttempt++)
                 {
-                    ct.ThrowIfCancellationRequested();
-                    var partPath = Path.Combine(tempDir, "part" + (i + 1) + ext);
-                    var start = i * partSeconds;
-                    var length = Math.Min(partSeconds, Math.Max(0, duration - start));
-                    var args = "-hide_banner -loglevel error -y -ss " +
-                               start.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) +
-                               " -i \"" + path + "\" -t " +
-                               length.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) +
-                               " -c copy -avoid_negative_ts make_zero \"" + partPath + "\"";
-                    var run = await Cli.Wrap(ffmpeg)
-                        .WithValidation(CommandResultValidation.None)
-                        .WithWorkingDirectory(Path.GetDirectoryName(ffmpeg)!)
-                        .WithArguments(args)
-                        .ExecuteBufferedAsync(ct).ConfigureAwait(false);
-                    if (run.ExitCode != 0 || !File.Exists(partPath) ||
-                        new FileInfo(partPath).Length == 0 ||
-                        new FileInfo(partPath).Length > BiliUploadService.MaxVideoBytes)
-                        throw new Exception("分段上传失败：无法生成合规的视频分段，请检查源文件时长/编码");
+                    var count = preferredCount + splitAttempt * 2;
+                    var partSeconds = duration / count;
+                    var retry = false;
+                    for (var i = 0; i < count; i++)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var partPath = Path.Combine(tempDir, "part" + (i + 1) + ext);
+                        if (File.Exists(partPath)) File.Delete(partPath);
+                        var start = i * partSeconds;
+                        var length = Math.Min(partSeconds, Math.Max(0, duration - start));
+                        var args = "-hide_banner -loglevel error -y " +
+                                   (splitAttempt == 0
+                                       ? "-ss " + start.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) +
+                                         " -i \"" + path + "\""
+                                       : "-i \"" + path + "\" -ss " +
+                                         start.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)) +
+                                   " -t " +
+                                   length.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) +
+                                   " -c copy -avoid_negative_ts make_zero \"" + partPath + "\"";
+                        var run = await Cli.Wrap(ffmpeg)
+                            .WithValidation(CommandResultValidation.None)
+                            .WithWorkingDirectory(Path.GetDirectoryName(ffmpeg)!)
+                            .WithArguments(args)
+                            .ExecuteBufferedAsync(ct).ConfigureAwait(false);
 
-                    var title = label + "Part" + (i + 1);
-                    status?.Report("上传【" + title + "】");
-                    var (fn, cid) = await svc.UploadVideoAsync(partPath, progress, ct).ConfigureAwait(false);
-                    result.Add(new UploadedVideoPart { Filename = fn, Cid = cid, Title = title, Desc = string.Empty });
-                    try { File.Delete(partPath); } catch { }
+                        var partDuration = File.Exists(partPath)
+                            ? MediaProbe.Probe(partPath)?.DurationSec ?? 0
+                            : 0;
+                        if (partDuration <= 0.5)
+                            logger.Warning("[上传] 分段探测时长异常，继续按文件大小校验 {Part}", partPath);
+                        if (run.ExitCode != 0 || !File.Exists(partPath) ||
+                            new FileInfo(partPath).Length == 0 ||
+                            new FileInfo(partPath).Length > BiliUploadService.MaxVideoBytes)
+                        {
+                            retry = true;
+                            break;
+                        }
+
+                        var title = label + "Part" + (i + 1);
+                        status?.Report("上传【" + title + "】");
+                        var (fn, cid) = await svc.UploadVideoAsync(partPath, progress, ct).ConfigureAwait(false);
+                        result.Add(new UploadedVideoPart { Filename = fn, Cid = cid, Title = title, Desc = string.Empty });
+                        try { File.Delete(partPath); } catch { }
+                    }
+                    if (!retry) break;
+                    // 上一次拆分的分片仍过大或无法识别：清空临时文件，增加分片数重试。
+                    foreach (var old in Directory.EnumerateFiles(tempDir)) {
+                        try { File.Delete(old); } catch { }
+                    }
+                    result.Clear();
+                    if (splitAttempt == 2)
+                        throw new Exception("分段上传失败：无法生成合规的视频分段，请检查源文件时长/编码");
                 }
             }
             finally
@@ -315,6 +344,16 @@ namespace Gekota.WPF.Services
         }
 
         /// <summary>按后缀找同目录下任意容器的文件（mp4/mkv/flv/ts）。</summary>
+        private static bool IsUsableVideo(string path)
+        {
+            try
+            {
+                if (!File.Exists(path) || new FileInfo(path).Length <= 0) return false;
+                return (MediaProbe.Probe(path)?.DurationSec ?? 0) > 0.5;
+            }
+            catch { return false; }
+        }
+
         private static string? FindVariant(string dir, string baseName, string suffix)
         {
             foreach (var ext in new[] { ".mp4", ".mkv", ".flv", ".ts" })

@@ -198,9 +198,9 @@ namespace Gekota.WPF.Services
                         await Task.Delay(TimeSpan.FromSeconds(20), token);
                         // 分段结束不代表直播结束：主播还在播时继续等，最多等 3 分钟，
                         // 避免直播状态异常时批次永远不落盘。
-                        var deadline = DateTime.UtcNow.AddMinutes(3);
+                        var deadline = DateTime.UtcNow.AddHours(12);
                         while (batch.IsLive?.Invoke() == true && DateTime.UtcNow < deadline)
-                            await Task.Delay(TimeSpan.FromSeconds(20), token);
+                            await Task.Delay(TimeSpan.FromSeconds(5), token);
                         await FlushAsync(groupKey, process);
                     }
                     catch (OperationCanceledException) { }

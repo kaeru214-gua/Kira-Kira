@@ -137,6 +137,9 @@
                                     <ComboBoxItem Content="大"/>
                                 </ComboBox>
                             </StackPanel>
+                            <CheckBox Content="特殊弹幕靠右" VerticalAlignment="Center"
+                                      Margin="0,0,10,5" IsChecked="{Binding MsgBoxRight, Mode=TwoWay}"
+                                      ToolTip="勾选后 SC/礼物/上舰消息框贴画面右下角"/>
                             <CheckBox x:Name="MsgBoxTransparentToggle" Content="透明度" VerticalAlignment="Center"
                                       Margin="0,0,8,5" IsChecked="{Binding MsgBoxTransparentEnabled, Mode=TwoWay}"/>
                             <Slider x:Name="MsgBoxTransparencySlider" Width="170" Minimum="0" Maximum="100"
@@ -146,7 +149,7 @@
                             <TextBlock VerticalAlignment="Center" Margin="0,0,10,5" MinWidth="34"
                                        Text="{Binding MsgBoxTransparency, StringFormat={}{0}%}"/>
                             <TextBlock VerticalAlignment="Center" Margin="0,0,10,5" Foreground="Gray"
-                                       Text="（框固定贴在画面左下角，越大越透明）"/>
+                                       Text="（消息框贴画面左下/右下角，越大越透明）"/>
                         </WrapPanel>
                     </Border>
 

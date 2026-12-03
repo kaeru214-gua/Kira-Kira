@@ -30,7 +30,7 @@ body {
 }
 #danmaku-layer {
   position: absolute;
-  inset: 0 0 72px 0;
+  inset: 0;
   overflow: hidden;
   pointer-events: none;
   z-index: 3;
@@ -53,10 +53,10 @@ body {
 }
 .sc-stack {
   position: absolute;
-  left: 18px;
-  bottom: 90px;
-  max-width: 38%;
-  max-height: 58%;
+  left: 8px;
+  bottom: 8px;
+  max-width: 28.5%;
+  max-height: 44%;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -67,19 +67,19 @@ body {
 }
 .sc-stack.right {
   left: auto;
-  right: 18px;
+  right: 8px;
   align-items: flex-end;
 }
 .sc-live {
   position: relative;
   max-width: 100%;
-  padding: 7px 10px;
-  border-radius: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
   background: rgba(255, 122, 184, .22);
   border: 1px solid rgba(255, 196, 224, .55);
   color: #fff;
-  font-size: calc(var(--dm-size, 22px) * 0.66);
-  line-height: 1.35;
+  font-size: calc(var(--dm-size, 22px) * 0.5);
+  line-height: 1.25;
   opacity: var(--sc-opacity, .85);
   pointer-events: none;
   overflow: hidden;
@@ -87,7 +87,7 @@ body {
 .sc-live-head {
   font-weight: 700;
   color: #ffd9ea;
-  margin-bottom: 2px;
+  margin-bottom: 1px;
 }
 .sc-live-body { word-break: break-word; }
 .dm-check {

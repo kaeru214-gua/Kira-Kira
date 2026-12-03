@@ -59,6 +59,9 @@ namespace Gekota.WPF.Services
         /// <summary>消息框左边距（--msgboxpos 的 X）。</summary>
         public int MsgBoxX { get; set; } = 20;
 
+        /// <summary>特殊弹幕消息框靠右显示；关闭时贴左下角。</summary>
+        public bool MsgBoxRight { get; set; }
+
         /// <summary>
         /// 旧版的 Y 坐标。现在特殊弹幕固定贴在画面左下角，Y 由「PlayResY - 框高」自动算出，
         /// 横竖屏都会跟着换算，此字段只为兼容旧配置保留。
@@ -212,8 +215,10 @@ namespace Gekota.WPF.Services
             var mbH = (int)Math.Round((this.MsgBoxHeight > 0 ? this.MsgBoxHeight : ry) * scale);
             if (mbH <= 0 || mbH > ry) mbH = ry;
 
-            // 特殊弹幕锚点固定在画面左下角：横屏 1920×1080 与竖屏 1080×1920 都按各自主坐标系算底边
-            var mbX = Math.Max(0, this.MsgBoxX);
+            // 特殊弹幕锚点固定在画面左下/右下角：横屏 1920×1080 与竖屏 1080×1920 都按各自主坐标系算底边
+            var mbX = this.MsgBoxRight
+                ? Math.Max(0, rx - mbW - Math.Max(0, this.MsgBoxX))
+                : Math.Max(0, this.MsgBoxX);
             var mbY = Math.Max(0, ry - mbH);
 
             var parts = new List<string>

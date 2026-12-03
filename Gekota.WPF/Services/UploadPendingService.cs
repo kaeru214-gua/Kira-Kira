@@ -39,8 +39,11 @@ namespace Gekota.WPF.Services
                             .Where(p =>
                             {
                                 var n = Path.GetFileName(p);
-                                return n.IndexOf("【纯净版】", StringComparison.Ordinal) >= 0 ||
-                                       n.IndexOf("【弹幕版】", StringComparison.Ordinal) >= 0;
+                                if (n.IndexOf("【纯净版】", StringComparison.Ordinal) < 0 &&
+                                    n.IndexOf("【弹幕版】", StringComparison.Ordinal) < 0)
+                                    return false;
+                                // 损坏或未写完的压制产物不能进入上传队列。
+                                return (MediaProbe.Probe(p)?.DurationSec ?? 0) > 0.5;
                             })
                             .ToList();
                         if (candidates.Count == 0) continue;

@@ -60,7 +60,6 @@ namespace Gekota.Core
         public static bool IsSkipped(string roomName, DateTime when)
         {
             EnsureLoaded();
-            var date = when.ToString("yyyy-MM-dd");
             lock (Gate)
             {
                 foreach (var key in Keys)
@@ -69,10 +68,13 @@ namespace Gekota.Core
                     if (split <= 0) continue;
                     var keyRoom = key.Substring(0, split);
                     var timeText = key.Substring(split + 1);
-                    if (!timeText.StartsWith(date + " ", StringComparison.Ordinal)) continue;
+                    if (!DateTime.TryParse(timeText, out var eventStart)) continue;
+                    // 只跳过这一场，不再按“同一天 + 同主播”把所有场次一起跳过。
+                    // 给提前开播/延迟开播留出窗口，但不会影响当天后面的场次。
+                    if (when < eventStart.AddMinutes(-30) || when > eventStart.AddHours(1))
+                        continue;
                     if (!RoomMatches(keyRoom, roomName)) continue;
-                    if (DateTime.TryParse(timeText, out _))
-                        return true;
+                    return true;
                 }
             }
             return false;

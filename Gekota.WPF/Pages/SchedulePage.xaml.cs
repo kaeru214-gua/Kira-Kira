@@ -628,18 +628,29 @@ namespace Gekota.WPF.Pages
 
         private void ApplyStableSchedule(DateTime monday, DateTime end, bool allowCancel = true)
         {
-            if (this.reservations.Count == 0) return;
-
             List<ScheduleSnapshotEntry> previous;
             try
             {
                 var path = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "Gekota", "schedule_snapshot.json");
-                previous = File.Exists(path)
-                    ? JsonConvert.DeserializeObject<List<ScheduleSnapshotEntry>>(File.ReadAllText(path)) ??
-                      new List<ScheduleSnapshotEntry>()
-                    : new List<ScheduleSnapshotEntry>();
+                    "Gekota", "schedule_week_cache.json");
+                var cache = File.Exists(path)
+                    ? JsonConvert.DeserializeObject<ScheduleWeekCache>(File.ReadAllText(path))
+                    : null;
+                if (cache != null && cache.WeekStart.Date == monday.Date)
+                {
+                    previous = cache.Entries ?? new List<ScheduleSnapshotEntry>();
+                }
+                else
+                {
+                    var snapshotPath = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                        "Gekota", "schedule_snapshot.json");
+                    previous = File.Exists(snapshotPath)
+                        ? JsonConvert.DeserializeObject<List<ScheduleSnapshotEntry>>(
+                              File.ReadAllText(snapshotPath)) ?? new List<ScheduleSnapshotEntry>()
+                        : new List<ScheduleSnapshotEntry>();
+                }
             }
             catch
             {
@@ -651,16 +662,12 @@ namespace Gekota.WPF.Pages
             foreach (var old in previous.Where(p => p.Start >= monday && p.Start < end))
             {
                 var roomName = CanonicalName(old.RoomName);
-                // A-SOUL / 闪耀舞台 只认日历，不再沿用旧的 B 站动态快照。
-                if (TargetNames.Any(n => roomName.IndexOf(n, StringComparison.OrdinalIgnoreCase) >= 0))
-                    continue;
                 var candidate = fresh
                     .Where(r => CanonicalName(r.RoomName) == roomName && r.Start.Date == old.Start.Date)
                     .OrderBy(r => Math.Abs((r.Start - old.Start).TotalMinutes))
                     .FirstOrDefault();
                 if (candidate != null)
                 {
-                    candidate.Cancelled = false;
                     merged.Add(candidate);
                     fresh.Remove(candidate);
                 }
@@ -670,9 +677,11 @@ namespace Gekota.WPF.Pages
                         ? known
                         : ResolveTheme(roomName, null);
                     var key = ScheduleSkipPolicy.Key(roomName, old.Start);
+                    // 本周已经缓存过的日程，后续 ICS 没返回也不能删除；
+                    // 只有明确取消才标成已取消，避免日程表越刷越少。
                     merged.Add(new ReservationItem(old.Start, roomName, old.Title, key, theme,
                         this.skippedKeys.Contains(key),
-                        cancelled: allowCancel ? true : old.Cancelled,
+                        cancelled: old.Cancelled,
                         isZhijiang: old.IsZhijiang, rawText: old.RawText));
                 }
             }
@@ -682,10 +691,6 @@ namespace Gekota.WPF.Pages
 
             try
             {
-                var path = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "Gekota", "schedule_snapshot.json");
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 var snapshot = this.reservations.Select(r => new ScheduleSnapshotEntry
                 {
                     RoomName = CanonicalName(r.RoomName),
@@ -695,9 +700,25 @@ namespace Gekota.WPF.Pages
                     IsZhijiang = r.IsZhijiang,
                     Cancelled = r.Cancelled,
                 }).ToList();
-                File.WriteAllText(path, JsonConvert.SerializeObject(snapshot, Formatting.Indented));
+                var dir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Gekota");
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "schedule_snapshot.json"),
+                    JsonConvert.SerializeObject(snapshot, Formatting.Indented));
+                File.WriteAllText(Path.Combine(dir, "schedule_week_cache.json"),
+                    JsonConvert.SerializeObject(new ScheduleWeekCache
+                    {
+                        WeekStart = monday.Date,
+                        Entries = snapshot,
+                    }, Formatting.Indented));
             }
             catch { }
+        }
+
+        private sealed class ScheduleWeekCache
+        {
+            public DateTime WeekStart { get; set; }
+            public List<ScheduleSnapshotEntry> Entries { get; set; } = new();
         }
 
         private sealed class ScheduleSnapshotEntry
@@ -918,7 +939,7 @@ namespace Gekota.WPF.Pages
                 for (var row = 0; row < items.Count; row++)
                 {
                     panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                    var block = this.CreateEventBlock(items[row], items.Count >= 4);
+                    var block = this.CreateEventBlock(items[row], items.Count >= 3, items.Count >= 5);
                     block.HorizontalAlignment = HorizontalAlignment.Stretch;
                     Grid.SetRow(block, row);
                     panel.Children.Add(block);
@@ -965,7 +986,7 @@ namespace Gekota.WPF.Pages
             return (match.Groups[1].Value.Trim(), string.IsNullOrWhiteSpace(rest) ? match.Groups[1].Value.Trim() : rest);
         }
 
-        private Border CreateEventBlock(ReservationItem reservation, bool compact = false)
+        private Border CreateEventBlock(ReservationItem reservation, bool compact = false, bool dense = false)
         {
             var displayName = reservation.RoomName;
             var theme = reservation.ThemeColor;
@@ -979,7 +1000,11 @@ namespace Gekota.WPF.Pages
                 : (MacTheme.IsDark ? Blend(Color.FromRgb(0x2C, 0x2C, 0x2E), theme, 0.12) : Blend(Colors.White, theme, 0.08));
             var topText = muted ? Brushes.White : (IsLight(theme) ? new SolidColorBrush(Color.FromRgb(0x2F, 0x31, 0x39)) : Brushes.White);
 
-            var top = new Grid { Margin = compact ? new Thickness(9, 6, 9, 6) : new Thickness(10, 9, 10, 8) };
+            var top = new Grid
+            {
+                Margin = dense ? new Thickness(7, 4, 7, 4)
+                    : compact ? new Thickness(9, 6, 9, 6) : new Thickness(10, 9, 10, 8),
+            };
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             top.ColumnDefinitions.Add(new ColumnDefinition());
             if (!string.IsNullOrWhiteSpace(category))
@@ -988,12 +1013,12 @@ namespace Gekota.WPF.Pages
                 {
                     Background = new SolidColorBrush(tagColor),
                     CornerRadius = new CornerRadius(7),
-                    Padding = new Thickness(9, 4, 9, 4),
+                    Padding = dense ? new Thickness(7, 3, 7, 3) : new Thickness(9, 4, 9, 4),
                     VerticalAlignment = VerticalAlignment.Top,
                     Child = new TextBlock
                     {
                         Text = category,
-                        FontSize = compact ? 11 : 12,
+                        FontSize = dense ? 10 : compact ? 11 : 12,
                         FontWeight = FontWeights.SemiBold,
                         Foreground = Brushes.White,
                     },
@@ -1005,7 +1030,7 @@ namespace Gekota.WPF.Pages
             right.Children.Add(new TextBlock
             {
                 Text = reservation.Start.ToString("HH:mm"),
-                FontSize = compact ? 17 : 19,
+                FontSize = dense ? 15 : compact ? 17 : 19,
                 FontWeight = FontWeights.Bold,
                 Foreground = topText,
                 HorizontalAlignment = HorizontalAlignment.Right,
@@ -1013,7 +1038,7 @@ namespace Gekota.WPF.Pages
             right.Children.Add(new TextBlock
             {
                 Text = displayName,
-                FontSize = compact ? 12 : 13,
+                FontSize = dense ? 11 : compact ? 12 : 13,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = topText,
                 HorizontalAlignment = HorizontalAlignment.Right,
@@ -1022,12 +1047,16 @@ namespace Gekota.WPF.Pages
             Grid.SetColumn(right, 1);
             top.Children.Add(right);
 
-            var bottom = new StackPanel { Margin = compact ? new Thickness(9, 5, 9, 6) : new Thickness(10, 8, 10, 9) };
+            var bottom = new StackPanel
+            {
+                Margin = dense ? new Thickness(7, 3, 7, 4)
+                    : compact ? new Thickness(9, 5, 9, 6) : new Thickness(10, 8, 10, 9),
+            };
             bottom.Children.Add(new TextBlock
             {
                 Text = title,
-                FontSize = compact ? 11 : 12,
-                LineHeight = compact ? 14 : 17,
+                FontSize = dense ? 10 : compact ? 11 : 12,
+                LineHeight = dense ? 12 : compact ? 14 : 17,
                 Foreground = new SolidColorBrush(muted
                     ? Color.FromRgb(0x8A, 0x8B, 0x92)
                     : (MacTheme.IsDark ? Color.FromRgb(0xE6, 0xE6, 0xEA) : Color.FromRgb(0x45, 0x47, 0x50))),
@@ -1069,7 +1098,7 @@ namespace Gekota.WPF.Pages
             {
                 Background = new SolidColorBrush(topColor),
                 CornerRadius = new CornerRadius(14),
-                Margin = new Thickness(0, 0, 0, 8),
+                Margin = new Thickness(0, 0, 0, dense ? 3 : compact ? 4 : 8),
                 ToolTip = reservation.Title,
                 Child = root,
                 Effect = new System.Windows.Media.Effects.DropShadowEffect

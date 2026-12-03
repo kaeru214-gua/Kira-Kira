@@ -976,6 +976,9 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                         new DateTimeOffset(result.Open), Path.GetFileName(result.TitleFolder)).ConfigureAwait(false);
                 }
                 CompressSession.Instance.RestoreFromDisk(work);
+                // 先让恢复的压制任务全部结束，避免上传和 ShanaEncoder 同时占用输出文件。
+                if (CompressSession.Instance.IsBusy)
+                    await CompressSession.Instance.WaitUntilIdleAsync().ConfigureAwait(false);
                 await this.AutoUploadLocalAsync(work, TimeSpan.FromMinutes(10)).ConfigureAwait(false);
                 // 恢复压制完成后，再补一次本地未上传扫描（新生成的压制产物刚写完）。
                 if (CompressSession.Instance.IsBusy)
@@ -1144,7 +1147,8 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 }
 
                 UploadOverrides? overrides = null;
-                var metadata = UploadMetadataService.Resolve(room, baseTitle, Path.GetDirectoryName(titleFolder) ?? titleFolder);
+                var metadata = UploadMetadataService.Resolve(room, baseTitle,
+                    Path.GetDirectoryName(titleFolder) ?? titleFolder, openTime);
                 if (metadata != null &&
                     !string.IsNullOrWhiteSpace(metadata.BracketLabel))
                 {
@@ -1226,12 +1230,14 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
 
         private void Room_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
         {
-            if (!string.Equals(e.PropertyName, nameof(IRoom.Title), StringComparison.Ordinal)) return;
             if (sender is not IRoom room) return;
-            // 标题变化会触发 SplitOutput；给旧文件一点关闭时间，然后立刻结束旧标题批次。
+            if (!string.Equals(e.PropertyName, nameof(IRoom.Streaming), StringComparison.Ordinal) ||
+                room.Streaming)
+                return;
+            // 真正下播后再合并/转封装/弹幕/压制/上传。
             _ = Task.Run(async () =>
             {
-                await Task.Delay(3000).ConfigureAwait(false);
+                await Task.Delay(2000).ConfigureAwait(false);
                 RecordingSegmentMerger.FlushRoom(room.RoomConfig.RoomId);
             });
         }
