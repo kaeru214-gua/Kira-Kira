@@ -1,0 +1,959 @@
+﻿using System.Linq;
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using kirakira.Core;
+using kirakira.WPF.Services;
+using LibVLCSharp.Shared;
+using VlcMediaPlayer = LibVLCSharp.Shared.MediaPlayer;
+using Serilog;
+
+#nullable enable
+namespace kirakira.WPF.Controls
+{
+    /// <summary>LibVLC 原生播放窗口：视频由 LibVLC 解码，聊天/Danmaku 由 WPF 绘制。</summary>
+    public partial class NativeLiveWindow : UserControl
+    {
+        private static readonly ILogger logger = Log.ForContext<NativeLiveWindow>();
+        private static readonly Random random = new();
+        private readonly IRoom room;
+        private readonly LiveStreamProvider provider = new();
+        private readonly DanmakuSender sender = new();
+        private readonly ObservableCollection<ChatEntry> chat = new();
+        private readonly CancellationTokenSource cts = new();
+
+        // Limit concurrent native initializations when the wall opens with nine streams.
+        private static readonly System.Threading.SemaphoreSlim PreviewStarts = new(2);
+        private static readonly object PreviewGate = new();
+        private static LibVLC? sharedPreview;
+        private static int previewUsers;
+        private static LibVLC AcquirePreview()
+        {
+            lock (PreviewGate)
+            {
+                sharedPreview ??= new LibVLC("--no-video-title-show", "--quiet", "--stats", "--avcodec-threads=2", "--avcodec-hw=any");
+                previewUsers++;
+                return sharedPreview;
+            }
+        }
+        private static void ReleasePreview(LibVLC engine)
+        {
+            lock (PreviewGate)
+            {
+                if (--previewUsers != 0) return;
+                sharedPreview = null;
+            }
+            engine.Dispose();
+        }
+        private LibVLC? libVlc;
+        private VlcMediaPlayer? player;
+        private bool ready;
+        private int requestedQn, streamVersion;
+
+        private DateTime lastSendAt = DateTime.MinValue;
+
+        public NativeLiveWindow(IRoom room, bool preview = false)
+        {
+            this.room = room;
+            isPreview = preview;
+            this.InitializeComponent();
+            StreamRate.DataContext = room;
+            this.Unloaded += Window_Closing;
+            SizeChanged += (_, args) =>
+            {
+                if (isPreview) return;
+                if (ChatPanel.Visibility == Visibility.Visible)
+                    ChatWidth.Width = new GridLength(args.NewSize.Width < 850 ? 256 : 284);
+
+            };
+            if (!preview)
+            {
+                var prefs = PlaybackPreferences.Load(true);
+                DmOn.IsChecked = PlayerDm.IsChecked = prefs.Enabled;
+                DmSize.Value = Math.Round(prefs.Size/2d,MidpointRounding.AwayFromZero)*2;
+                DmDensity.Value = Math.Round(prefs.LiveDensity/10d,MidpointRounding.AwayFromZero)*10;
+                DmOpacity.Value = Math.Round(prefs.Opacity/10d,MidpointRounding.AwayFromZero)*10;
+                DmTime.Value = prefs.Seconds;
+                Area.SelectedIndex = prefs.Area;
+                Ink.SelectedIndex = prefs.Ink;
+                Stroke.IsChecked = prefs.Stroke;
+                Avoid.IsChecked = prefs.Avoid;
+                ScOn.IsChecked = prefs.Sc;
+                ScRight.IsChecked = prefs.ScRight;
+                ScOpacity.Value = Math.Round(prefs.ScOpacity/10d,MidpointRounding.AwayFromZero)*10;
+                Sound.Value = Math.Round(prefs.Volume/10d,MidpointRounding.AwayFromZero)*10;
+                requestedQn = PreferredLiveQuality();
+            }
+            if (preview)
+            {
+                // A zero-alpha pixel in VLC's layered HWND passes clicks through to the decoder.
+                VideoOverlay.Background = new SolidColorBrush(Color.FromArgb(2, 0, 0, 0));
+                VideoOverlay.Cursor = System.Windows.Input.Cursors.Hand;
+                HoverTools.Visibility = Visibility.Collapsed;
+                TopBar.Visibility = Visibility.Collapsed;
+                TopHeight.Height = new GridLength(0);
+                ChatWidth.Width = new GridLength(0);
+                ChatPanel.Visibility = Visibility.Collapsed;
+                Sound.Value = 0;
+                requestedQn = 150;
+                DanmakuCanvas.Visibility = Visibility.Collapsed;
+            }
+            this.TitleText.Text = room.Name;
+            this.OverlayTitle.Text = string.Empty;
+            var raw = room.RawBilibiliApiJsonData;
+            if (!preview && room.Streaming && long.TryParse(raw?.SelectToken("room_info.uid")?.ToString(), out var uid))
+                _ = RefreshAudience(uid);
+            watchdog.Tick += CheckPlayback;
+            rateTimer.Tick += SampleRate;
+            if (!preview) chatTimer.Interval = TimeSpan.FromMilliseconds(16);
+            chatTimer.Tick += FlushChat;
+            if (preview)
+            {
+                previewExpiry.Tick += (_, __) =>
+                {
+                    previewExpiry.Stop();
+                    if (compactPreview) DanmakuCanvas.Children.Clear();
+                };
+                SizeChanged += (_, args) =>
+                {
+                    bool compact = args.NewSize.Width < 520 || args.NewSize.Height < 255;
+                    if (compact == compactPreview) return;
+                    compactPreview = compact;
+                    previewExpiry.Stop();
+                    DanmakuCanvas.Children.Clear();
+                    chatTimer.Interval = TimeSpan.FromMilliseconds(compact ? 900 : 40);
+                };
+            }
+            this.ChatList.ItemsSource = this.chat;
+            this.Loaded += this.Window_Loaded;
+        }
+
+        private async void Window_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (this.ready) return;
+            this.ready = true;
+
+            try
+            {
+                LibVLCSharp.Shared.Core.Initialize();
+                if (isPreview)
+                {
+                    await PreviewStarts.WaitAsync(cts.Token);
+                    try
+                    {
+                        var engine = await Task.Run(AcquirePreview, cts.Token);
+                        if (cts.IsCancellationRequested)
+                        {
+                            _ = Task.Run(() => ReleasePreview(engine));
+                            return;
+                        }
+                        libVlc = engine;
+                    }
+                    finally { PreviewStarts.Release(); }
+                }
+                else libVlc = new LibVLC("--no-video-title-show", "--quiet", "--stats", "--no-snapshot-preview");
+                this.player = new VlcMediaPlayer(this.libVlc);
+                this.Video.MediaPlayer = this.player;
+                this.player.Playing += (s, a) => this.SetStatus("直播中");
+                this.player.EndReached += (_, __) => QueueRetry();
+                this.player.EncounteredError += (s, a) =>
+                {
+                    this.SetStatus("播放失败，正在重试…");
+                    QueueRetry();
+                };
+
+                if (ChatPanel.Visibility == Visibility.Visible) this.room.DanmakuReceived += this.Room_DanmakuReceived;
+
+                if (!room.Streaming)
+                {
+                    Offline.Visibility = Visibility.Visible;
+                    SetStatus("等待开播");
+                    PauseLive.IsEnabled = false;
+                    return;
+                }
+                watchdog.Start();
+
+                await PlayAsync(requestedQn);
+                this.SendState.Text = this.sender.IsReady ? "已登录，可发送弹幕" : "未登录，无法发送弹幕";
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                logger.Warning(ex, "[原生播放] 初始化失败");
+                this.SetStatus("直播连接失败：" + ex.Message);
+                if (player != null) QueueRetry();
+            }
+        }
+
+        private static int PreferredLiveQuality()
+        {
+            var value=kirakira.WPF.Pages.RootPage.Current?.Model.Recorder?.Config.Global.RecordingQuality;
+            return int.TryParse(value?.Split(',')[0].Replace("hevc",""),out var quality) && quality>0?quality:10000;
+        }
+        internal static int[] FallbackLevels(int ceiling)=>new[]{30000,20000,15000,10000,400,250,150,80}.Where(v=>v<=ceiling).ToArray();
+        private async Task<LiveStreamInfo> SelectLiveStream(int ceiling)
+        {
+            var id=room.RoomConfig.RoomId;
+            if(isPreview)return await provider.GetAsync(id,ceiling,cts.Token).ConfigureAwait(false);
+            LiveStreamInfo? best=null;
+            foreach(var level in FallbackLevels(ceiling))
+            {
+                cts.Token.ThrowIfCancellationRequested();
+                if(best!=null && best.Qn>=level)break;
+                try{
+                    var candidate=await provider.GetAsync(id,level,cts.Token).ConfigureAwait(false);
+                    if(candidate.Qn<=ceiling && (best==null || candidate.Qn>best.Qn))best=candidate;
+                }
+                catch(Exception ex) when(!cts.IsCancellationRequested){logger.Debug(ex,"直播画质 {Quality} 不可用",level);}
+            }
+            return best??throw new InvalidOperationException("当前画质及以下档位均不可用");
+        }
+        private readonly SemaphoreSlim transportGate = new(1,1);
+        private async Task PlayAsync(int qn)
+        {
+            if (this.player == null || this.libVlc == null) return;
+            int version = Interlocked.Increment(ref streamVersion);
+            if(!isPreview)qn=PreferredLiveQuality();
+            this.requestedQn = qn;
+            this.SetStatus("连接中…");
+
+            var info=await SelectLiveStream(qn).ConfigureAwait(false);
+            await transportGate.WaitAsync(cts.Token).ConfigureAwait(false);
+            try
+            {
+                var previous = player;
+                if (version!=streamVersion || cts.IsCancellationRequested || previous==null) return;
+                await Task.Run(() => previous.Stop()).ConfigureAwait(false);
+                await Dispatcher.InvokeAsync(() =>
+            {
+                if (version != streamVersion || cts.IsCancellationRequested || this.player == null || this.libVlc == null) return;
+                ResetRate();
+                using var media = new Media(this.libVlc, new Uri(info.Url));
+                media.AddOption(":http-referrer=https://live.bilibili.com/" + this.room.RoomConfig.RoomId);
+                media.AddOption(":http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/132.0.0.0 Safari/537.36");
+                media.AddOption(":network-caching=800");
+                media.AddOption(":live-caching=800");
+                if (isPreview) media.AddOption(":volume=0");
+                if (isPreview) this.player.Mute = Sound.Value == 0;
+                lastMovement = DateTime.UtcNow;
+                lastPosition = -1;
+                if (!this.player.Play(media)) { QueueRetry(); return; }
+                if (!isPreview) rateTimer.Start();
+                this.player.Volume = (int)Sound.Value;
+                PauseLive.IsEnabled = true;
+                this.SetStatus("直播中");
+            });
+            }
+            finally { transportGate.Release(); }
+        }
+
+        private readonly System.Windows.Threading.DispatcherTimer watchdog = new() { Interval = TimeSpan.FromSeconds(4) };
+        private DateTime lastMovement = DateTime.UtcNow;
+        private long lastPosition = -1;
+        private int retryCount;
+        private bool retryPending;
+
+        private void CheckPlayback(object? sender, EventArgs e)
+        {
+            if (player == null || retryPending || !room.Streaming || cts.IsCancellationRequested) return;
+            var time = player.Time;
+            if (player.State == LibVLCSharp.Shared.VLCState.Paused || (time > 0 && time != lastPosition))
+            {
+                lastMovement = DateTime.UtcNow;
+                lastPosition = time;
+                retryCount = 0;
+            }
+            else if ((DateTime.UtcNow - lastMovement).TotalSeconds >= 24) QueueRetry();
+        }
+
+        private void QueueRetry()
+        {
+            if (!cts.IsCancellationRequested)
+                Dispatcher.BeginInvoke(new Action(() => _ = RetryAsync()));
+        }
+
+        private async Task RetryAsync()
+        {
+            if (retryPending || !room.Streaming || cts.IsCancellationRequested || player == null) return;
+            retryPending = true;
+            int version = streamVersion;
+            try
+            {
+                int delay = Math.Min(30, 2 << Math.Min(4, retryCount++));
+                SetStatus($"直播连接中断，{delay} 秒后重连");
+                await Task.Delay(delay * 1000 + random.Next(800), cts.Token);
+                if (version != streamVersion || !room.Streaming || player == null ||
+                    player.State == LibVLCSharp.Shared.VLCState.Paused) return;
+                if (player.IsPlaying && player.Time > 0 && player.Time != lastPosition) return;
+                provider.ForgetStream(room.RoomConfig.RoomId, requestedQn);
+                await PlayAsync(requestedQn);
+            }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                logger.Debug(ex, "[原生播放] 重试失败");
+                if (version + 1 == streamVersion) QueueRetry();
+            }
+            finally { retryPending = false; }
+        }
+
+        private static readonly System.Net.Http.HttpClient rankClient = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+        private async Task RefreshAudience(long uid)
+        {
+            var token = cts.Token;
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    var url = $"https://api.live.bilibili.com/xlive/general-interface/v1/rank/getOnlineGoldRank?roomId={room.RoomConfig.RoomId}&ruid={uid}&page=1&pageSize=1";
+                    using var response = await rankClient.GetAsync(url, token);
+                    var data = Newtonsoft.Json.Linq.JObject.Parse(await response.Content.ReadAsStringAsync())["data"];
+                    if (token.IsCancellationRequested) return;
+                    if (long.TryParse(data?["onlineNum"]?.ToString(), out var count))
+                        Audience.Text = $"房间观众 ({count})";
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                catch (Exception ex) { logger.Debug(ex, "观众人数暂不可用"); }
+                try { await Task.Delay(30000, token); }
+                catch (OperationCanceledException) { return; }
+            }
+        }
+        private void DismissTools(object sender, MouseButtonEventArgs e) => PanelClick(sender,e);
+
+        private readonly System.Windows.Threading.DispatcherTimer rateTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+        private readonly kirakira.Core.RoomStats playbackRate = new();
+        private readonly System.Collections.Generic.Queue<(long time,uint bytes,long position)> samples = new();
+        private void ResetRate()
+        {
+            rateTimer.Stop();
+            samples.Clear();
+            StreamRate.Tag = null;
+        }
+
+        private void SampleRate(object? sender,EventArgs args)
+        {
+            if (player == null || !player.IsPlaying)
+            {
+                samples.Clear();
+                StreamRate.Tag = null;
+                return;
+            }
+            using var media = player.Media;
+            if (media == null) return;
+            var stats = media.Statistics;
+            uint bytes = unchecked((uint)(stats.ReadBytes != 0 ? stats.ReadBytes : stats.DemuxReadBytes));
+            if (bytes == 0 && samples.Count == 0) return;
+            long now = System.Diagnostics.Stopwatch.GetTimestamp();
+            long position = player.Time;
+            samples.Enqueue((now,bytes,position));
+            while (samples.Count > 6) samples.Dequeue();
+            var first = samples.Peek();
+            double seconds = (now-first.time)/(double)System.Diagnostics.Stopwatch.Frequency;
+            if (seconds < .5) return;
+            // LibVLC uses wrapping 32-bit byte counters.
+            uint delta = unchecked(bytes-first.bytes);
+            if (delta > int.MaxValue) { samples.Clear(); StreamRate.Tag=null; return; }
+            playbackRate.NetworkMbps = delta * 8d / 1000000 / seconds;
+            // Smooth the coarse VLC playback clock over the same window as the byte count.
+            playbackRate.DurationRatio = seconds < 2.5 || first.position < 0 || position < first.position
+                ? double.NaN : (position-first.position)/(seconds*1000d);
+            StreamRate.Tag = playbackRate;
+        }
+
+        private void SetStatus(string text)
+        {
+            if (!this.Dispatcher.CheckAccess())
+            {
+                _ = this.Dispatcher.BeginInvoke(new Action(() => this.SetStatus(text)));
+                return;
+            }
+            this.StatusText.Text = text;
+            this.StatusText.ToolTip = text;
+            this.StatusText.Visibility = text == "直播中" || string.IsNullOrWhiteSpace(text)
+                ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private readonly System.Windows.Threading.DispatcherTimer chatTimer = new()
+            { Interval = TimeSpan.FromMilliseconds(40) };
+        // Small VLC surfaces each have their own transparent WPF window. Updating all
+        // nine on every animation frame can stall the compositor.
+        private readonly System.Windows.Threading.DispatcherTimer previewExpiry = new()
+            { Interval = TimeSpan.FromSeconds(3) };
+        private volatile bool compactPreview;
+        private readonly Queue<RoomDanmakuEventArgs> pendingChat = new();
+        private bool scheduled;
+        private static readonly Brush PreviewBackdrop = new SolidColorBrush(Color.FromArgb(105, 0, 0, 0));
+        private static readonly Brush[] DanColors = { Brushes.White, Brushes.Gold, Brushes.Cyan, Brushes.Pink, Brushes.LightGreen };
+
+        private void Room_DanmakuReceived(object? sender, RoomDanmakuEventArgs e)
+        {
+            lock (pendingChat)
+            {
+                if (cts.IsCancellationRequested || editing) return;
+                if (isPreview && compactPreview) pendingChat.Clear();
+                if (pendingChat.Count >= (isPreview ? 12 : 60) && (isPreview || !e.IsSuperChat)) return;
+                pendingChat.Enqueue(e);
+                if (scheduled) return;
+                scheduled = true;
+            }
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (cts.IsCancellationRequested) return;
+                if (!isPreview) FlushChat(null, EventArgs.Empty);
+                lock (pendingChat) if (scheduled) chatTimer.Start();
+            }));
+        }
+
+        private void FlushChat(object? sender, EventArgs args)
+        {
+            if (compactPreview)
+            {
+                RoomDanmakuEventArgs? latest = null;
+                lock (pendingChat)
+                {
+                    if (pendingChat.Count > 0) latest = pendingChat.Dequeue();
+                    scheduled = false;
+                    chatTimer.Stop();
+                }
+                if (latest == null || !DanmakuCanvas.IsVisible || DmOn.IsChecked != true) return;
+                var uri = LiveEmoticon.LiveImage(latest.ImageUrl);
+                FrameworkElement item = uri == null
+                    ? new TextBlock { Text = latest.Text, FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI Emoji, Segoe UI Symbol"), Foreground = Brushes.White, FontSize = 14,
+                        Padding = new Thickness(5,2,5,2), TextTrimming = TextTrimming.CharacterEllipsis,
+                        MaxWidth = Math.Max(1, DanmakuCanvas.ActualWidth - 12), Background = PreviewBackdrop }
+                    : new Image { Source = new System.Windows.Media.Imaging.BitmapImage(uri), Height = 32, MaxWidth = 75 };
+                Canvas.SetLeft(item, 6);
+                Canvas.SetBottom(item, 6);
+                DanmakuCanvas.Children.Clear();
+                DanmakuCanvas.Children.Add(item);
+                previewExpiry.Stop();
+                previewExpiry.Start();
+                return;
+            }
+            bool updated = false;
+            var deadline = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency / 250;
+            for (int i = 0; i < (isPreview ? 3 : 12); i++)
+            {
+                if (i > 0 && System.Diagnostics.Stopwatch.GetTimestamp() >= deadline) break;
+                RoomDanmakuEventArgs e;
+                lock (pendingChat)
+                {
+                    if (pendingChat.Count == 0)
+                    {
+                        scheduled = false;
+                        chatTimer.Stop();
+                        break;
+                    }
+                    e = pendingChat.Dequeue();
+                }
+                if (!isPreview)
+                {
+                    updated = true;
+                    chat.Add(new ChatEntry(e.IsSuperChat ? $"SC ¥{e.Price} · {e.UserName}" : e.UserName, e.Text, e.ImageUrl, e.IsSuperChat ? (double)e.Price : 0));
+                    if (chat.Count > 120) chat.RemoveAt(0);
+                    if (e.IsSuperChat) { _ = DisplaySc(e); continue; }
+                }
+                if (DmOn.IsChecked == true) FlyDanmaku(e.Text, LiveEmoticon.LiveImage(e.ImageUrl));
+            }
+            if (!updated) return;
+            if (followChat) ChatList.ScrollIntoView(chat[chat.Count - 1]);
+        }
+
+        // A strip stores only its last scheduled tail. Times are monotonic seconds.
+        private (double Entry, double Exit)[] strips = Array.Empty<(double, double)>();
+        private readonly System.Diagnostics.Stopwatch flightClock = System.Diagnostics.Stopwatch.StartNew();
+
+        private double ReserveLane(double top, double bottom, double height, double width,
+            double screen, double velocity)
+        {
+            const int step = 4;
+            int end = (int)(bottom / step);
+            if (strips.Length < end) Array.Resize(ref strips, end);
+            int needed = (int)Math.Ceiling((height + 4) / step);
+            int first = (int)Math.Ceiling(top / step);
+            double now = flightClock.Elapsed.TotalSeconds;
+            double cross = screen / velocity;
+            for (int i = first; i < end; i++)
+            {
+                var previous = strips[i];
+                if (previous.Entry > now || previous.Exit > now + cross)
+                {
+                    first = i + 1;
+                    continue;
+                }
+                if (i - first + 1 < needed) continue;
+                double entry = now + (width + 20) / velocity;
+                for (int j = first; j <= i; j++) strips[j] = (entry, entry + cross);
+                return first * step;
+            }
+            return -1;
+        }
+
+        private static readonly System.Windows.Media.Effects.DropShadowEffect shadow = CreateShadow();
+        private static System.Windows.Media.Effects.DropShadowEffect CreateShadow()
+        {
+            var effect = new System.Windows.Media.Effects.DropShadowEffect
+                { Color=Colors.Black,BlurRadius=2,ShadowDepth=1,Opacity=.9 };
+            effect.Freeze();
+            return effect;
+        }
+        private void FlyDanmaku(string text, Uri? picture = null)
+        {
+            if (editing || DanmakuCanvas.Children.Count>=48) return;
+            if (!isPreview && DmDensity.Value < 100 && random.Next(100) >= DmDensity.Value) return;
+            if (DmOn.IsChecked != true || !DanmakuCanvas.IsVisible || DanmakuCanvas.Children.Count >= (isPreview ? Math.Max(2, Math.Min(12, (int)(DanmakuCanvas.ActualHeight / 26))) : 48) || string.IsNullOrWhiteSpace(text) || this.DanmakuCanvas.ActualWidth <= 0) return;
+
+            FrameworkElement block = picture != null ? new Image { Source = new System.Windows.Media.Imaging.BitmapImage(picture), Height = 46, Width = 64, Stretch = Stretch.Uniform } : new TextBlock
+            {
+                Foreground = DanColors[Math.Max(0, Ink.SelectedIndex)],
+                FontSize = DmSize.Value,
+                FontWeight = FontWeights.SemiBold,
+                Background = isPreview ? PreviewBackdrop : null,
+                Effect = !isPreview && Stroke.IsChecked==true ? shadow : null,
+            };
+            if(block is TextBlock fly) kirakira.WPF.Services.EmojiText.Append(fly,text);
+            if (!isPreview && picture == null) block.CacheMode = new BitmapCache { RenderAtScale = VisualTreeHelper.GetDpi(this).DpiScaleX };
+            block.Opacity = DmOpacity.Value / 100;
+            if (Stroke.IsChecked != true) block.Effect = null;
+            block.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var width = Math.Max(1, block.DesiredSize.Width);
+            var height = this.DanmakuCanvas.ActualHeight;
+            var top = Area.SelectedIndex == 2 ? height / 2 : 0;
+            var limit = Area.SelectedIndex == 0 ? height / 2 : height;
+            var y = top + (top == 0 && !isPreview ? 30 : 6);
+            if (!isPreview) limit = Math.Min(limit, height - Math.Max(56, ToolStrip.ActualHeight));
+            var screen = DanmakuCanvas.ActualWidth;
+            // Equal pixel velocity prevents long comments from overtaking shorter ones.
+            double velocity = (screen + DmSize.Value * 8 + 20) / DmTime.Value;
+            if (limit < y + block.DesiredSize.Height) return;
+            if (Avoid.IsChecked == true)
+            {
+                if (DanmakuCanvas.Children.Count == 0) Array.Clear(strips, 0, strips.Length);
+                y = ReserveLane(y, limit, block.DesiredSize.Height, width, screen, velocity);
+                if (y < 0) return;
+            }
+            else y += random.NextDouble() * (limit - y - block.DesiredSize.Height);
+            Canvas.SetTop(block,y);
+            this.DanmakuCanvas.Children.Add(block);
+            var transform = new TranslateTransform(this.DanmakuCanvas.ActualWidth, 0);
+            block.RenderTransform = transform;
+
+            var animation = new DoubleAnimation(
+                this.DanmakuCanvas.ActualWidth,
+                -width - 20,
+                TimeSpan.FromSeconds((screen + width + 20) / velocity));
+            animation.Completed += (s, e) => this.DanmakuCanvas.Children.Remove(block);
+            transform.BeginAnimation(TranslateTransform.XProperty, animation);
+        }
+
+        private async void SendButton_Click(object sender, RoutedEventArgs e)
+        {
+            await this.SendAsync();
+        }
+
+        private async void ChatInput_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                await this.SendAsync();
+            }
+        }
+
+        private async Task SendAsync()
+        {
+            var text = (this.ChatInput.Text ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(text)) return;
+            if (DateTime.UtcNow - this.lastSendAt < TimeSpan.FromSeconds(2.5))
+            {
+                this.SendState.Text = "发送太快了，请稍等…";
+                return;
+            }
+
+            this.lastSendAt = DateTime.UtcNow;
+            this.SendButton.IsEnabled = false;
+            this.SendState.Text = "发送中…";
+            try
+            {
+                var emoji = pendingEmoji?.Name == text ? pendingEmoji : null;
+                var result = emoji == null ? await this.sender.SendAsync(room.RoomConfig.RoomId, text, cts.Token)
+                    : await this.sender.SendEmoticonAsync(room.RoomConfig.RoomId, emoji.Unique, cts.Token);
+                this.Dispatcher.Invoke(() =>
+                {
+                    if (result.Ok)
+                    {
+                        this.ChatInput.Text = "";
+                        pendingEmoji = null;
+                        this.chat.Add(new ChatEntry("我", text, emoji?.Url));
+                        this.FlyDanmaku(text, emoji?.Preview);
+                        this.SendState.Text = "已发送 ✓";
+                    }
+                    else
+                    {
+                        this.SendState.Text = result.Message;
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                this.SendState.Text = "发送失败：" + ex.Message;
+            }
+            finally
+            {
+                await Task.Delay(2500).ConfigureAwait(false);
+                this.Dispatcher.Invoke(() => this.SendButton.IsEnabled = true);
+            }
+        }
+
+        private void PlayButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (this.player == null) return;
+            if (this.player.IsPlaying) { this.player.Pause(); PauseLiveIcon.Data = Geometry.Parse("M6,3 L21,12 6,21Z"); }
+            else { this.player.Play(); PauseLiveIcon.Data = Geometry.Parse("M6,4 H10 V20 H6Z M14,4 H18 V20 H14Z"); }
+        }
+
+        private readonly bool isPreview;
+        private bool followChat = true;
+        private double previousSound = 60;
+        private void LiveWheel(object sender,MouseWheelEventArgs args)
+        {
+            args.Handled=true;
+            Sound.Value=Math.Max(0,Math.Min(100,Sound.Value+Math.Sign(args.Delta)*10));
+        }
+        private void ShowVolumeLevels(object sender,RoutedEventArgs args)
+        {
+            var menu=new ContextMenu {PlacementTarget=MuteButton,Placement=System.Windows.Controls.Primitives.PlacementMode.Top};
+            for(int i=10;i>=0;i--)
+            {
+                int volume=i*10;
+                var item=new MenuItem { Header=volume==0?"静音":volume+"%", IsChecked=Sound.Value==volume };
+                item.Click+=(_,__)=>Sound.Value=volume;
+                menu.Items.Add(item);
+            }
+            menu.IsOpen=true;
+        }
+        private void Mute(object sender,RoutedEventArgs e)
+        {
+            if (Sound.Value > 0) { previousSound = Sound.Value; Sound.Value = 0; }
+            else Sound.Value = previousSound;
+        }
+        private async void Reconnect(object sender,RoutedEventArgs e)
+        {
+            if (!room.Streaming) return;
+            try { await PlayAsync(requestedQn); }
+            catch { SetStatus("连接失败，请重试"); }
+        }
+        private void ChatScroll(object sender,ScrollChangedEventArgs e)
+        {
+            if (e.ExtentHeightChange != 0 || e.VerticalChange == 0) return;
+            followChat = e.ExtentHeight - e.ViewportHeight - e.VerticalOffset < 1;
+            CatchUp.Visibility = followChat ? Visibility.Collapsed : Visibility.Visible;
+        }
+        private void CatchUpClick(object sender,RoutedEventArgs e)
+        {
+            followChat = true;
+            CatchUp.Visibility = Visibility.Collapsed;
+            if (chat.Count > 0) ChatList.ScrollIntoView(chat[chat.Count-1]);
+        }
+        internal Grid MonitorSurface => VideoOverlay;
+        private volatile bool editing;
+        private bool hiddenBeforeEdit;
+        private double volumeBeforeEdit;
+        internal void EditMode(bool enabled)
+        {
+            if (editing == enabled) return;
+            editing = enabled;
+            if (enabled)
+            {
+                hiddenBeforeEdit = ChatPanel.Visibility != Visibility.Visible;
+                volumeBeforeEdit = Sound.Value;
+                if (player != null) player.Mute = true;
+                Sound.Value = 0;
+                DanmakuCanvas.Children.Clear();
+            }
+            else
+            {
+                Sound.Value = volumeBeforeEdit;
+                if (player != null) player.Mute = false;
+            }
+            bool hide = enabled || hiddenBeforeEdit;
+            TopHeight.Height = new GridLength(hide ? 0 : 44);
+            ChatWidth.Width = new GridLength(hide ? 0 : ActualWidth < 850 ? 256 : 284);
+            TopBar.Visibility = ChatPanel.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+            HoverTools.Visibility = ScStack.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+            DanmakuCanvas.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        }
+        internal event Action<Button>? MenuRequested;
+        private void MoreLive(object sender,RoutedEventArgs e) => MenuRequested?.Invoke((Button)sender);
+        private void FullscreenButton_Click(object sender, RoutedEventArgs e) => ToggleChat();
+        internal void ToggleChat()
+        {
+            bool hide = ChatPanel.Visibility == Visibility.Visible;
+            ChatWidth.Width = new GridLength(hide ? 0 : ActualWidth < 850 ? 256 : 284);
+
+            TopHeight.Height = new GridLength(hide ? 0 : 44);
+            TopBar.Visibility = ChatPanel.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+            FullscreenButtonIcon.Data = hide ? Geometry.Parse("M16,5 L9,12 16,19") : Geometry.Parse("M8,5 L15,12 8,19");
+            FullscreenButton.ToolTip = hide ? "展开聊天" : "收起聊天";
+        }
+
+        private void ToggleDan(object sender, RoutedEventArgs e)
+        {
+            PlayerDm.IsChecked = DmOn.IsChecked = ((CheckBox)sender).IsChecked == true;
+            if (DmOn.IsChecked != true) DanmakuCanvas.Children.Clear();
+        }
+
+        private void PanelClick(object sender, RoutedEventArgs e)
+        {
+            EmojiPane.Visibility = Visibility.Collapsed;
+            foreach (var (tab, panel) in new[] { (DmTab,DmPane), (ScTab,ScPane), (WheelTab,WheelPane) })
+            {
+                if (sender != tab) tab.IsChecked = false;
+                panel.Visibility = tab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+
+        private CancellationTokenSource? wheel;
+        private void StopWheel(object sender, RoutedEventArgs e) => wheel?.Cancel();
+
+        private async void RunWheel(object sender, RoutedEventArgs e)
+        {
+            if (wheel != null) return;
+            var text = WheelText.Text.Trim();
+            var selectedEmoji = wheelEmoji?.Name == text ? wheelEmoji : null;
+            if (!this.sender.IsReady || !room.Streaming)
+            {
+                ProgressText.Text = "请登录并在开播后使用";
+                return;
+            }
+            if (text.Length == 0 || LivePlaybackServer.WheelBlocked(text) ||
+                !int.TryParse(Interval.Text, out int seconds) || seconds < 1 || seconds > 60 ||
+                !int.TryParse(RepeatCount.Text, out int count) || count < 1 || count > 200)
+            {
+                ProgressText.Text = "检查内容、间隔（1–60 秒）和次数（1–200）";
+                return;
+            }
+            using var run = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+            wheel = run;
+            StartWheel.IsEnabled = false;
+            try
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    run.Token.ThrowIfCancellationRequested();
+                    if (!room.Streaming || !IsVisible) { ProgressText.Text = "已停止"; return; }
+                    var result = selectedEmoji == null
+                        ? await this.sender.SendAsync(room.RoomConfig.RoomId, text, run.Token)
+                        : await this.sender.SendEmoticonAsync(room.RoomConfig.RoomId, selectedEmoji.Unique, run.Token);
+                    if (!result.Ok) { ProgressText.Text = result.Message; return; }
+                    ProgressText.Text = $"已发送 {i+1} / {count}";
+                    if (i+1 < count) await Task.Delay(seconds * 1000, run.Token);
+                }
+            }
+            catch (OperationCanceledException) { ProgressText.Text = "已停止"; }
+            catch (Exception) { ProgressText.Text = "发送失败，已停止"; }
+            finally { wheel = null; StartWheel.IsEnabled = true; }
+        }
+
+        private void ClearSc(object sender, RoutedEventArgs e) => ScStack.Children.Clear();
+        private void MoveSc(object sender, RoutedEventArgs e) =>
+            ScStack.HorizontalAlignment = ((CheckBox)sender).IsChecked == true ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        private void FadeSc(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (ScStack != null) ScStack.Opacity = e.NewValue / 100;
+        }
+
+        private static Color SuperColor(double amount) => amount>=2000 ? Color.FromRgb(171,26,50) :
+            amount>=1000 ? Color.FromRgb(208,49,87) : amount>=500 ? Color.FromRgb(197,86,17) :
+            amount>=100 ? Color.FromRgb(153,111,0) : amount>=50 ? Color.FromRgb(0,126,115) : Color.FromRgb(22,103,165);
+
+        private async Task DisplaySc(RoomDanmakuEventArgs message)
+        {
+            if (ScOn.IsChecked != true) return;
+            var header=new TextBlock { Text=$"{message.UserName}    ¥{message.Price}",FontWeight=FontWeights.SemiBold,
+                Foreground=Brushes.White,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(9,5,9,5) };
+            var body=new TextBlock { Foreground=Brushes.White,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(9,6,9,8),MaxHeight=110 };
+            kirakira.WPF.Services.EmojiText.Append(body,message.Text);
+            var panel=new StackPanel();
+            panel.Children.Add(header);
+            panel.Children.Add(new Border { Background=new SolidColorBrush(Color.FromArgb(42,0,0,0)),
+                CornerRadius=new CornerRadius(0,0,6,6),Child=body });
+            var card = new Border
+            {
+                Background = new SolidColorBrush(SuperColor((double)message.Price)),
+                CornerRadius = new CornerRadius(6), Margin = new Thickness(0,4,0,0),Child=panel
+            };
+            while (ScStack.Children.Count >= 3) ScStack.Children.RemoveAt(0);
+            ScStack.Children.Add(card);
+            try { await Task.Delay(TimeSpan.FromSeconds(message.KeepTime > 0 ? Math.Min(86400,message.KeepTime) : 30), cts.Token); }
+            catch (OperationCanceledException) { return; }
+            ScStack.Children.Remove(card);
+        }
+
+        internal void MonitorVolume(double value)
+        {
+            Sound.Value = value;
+            if (player != null) player.Mute = value == 0;
+        }
+
+        internal bool WallDanmakuAllowed { get; private set; } = true;
+        internal bool WallDanmakuRequested { get; private set; }
+
+        internal void AllowWallDanmaku(bool allowed)
+        {
+            if (allowed == WallDanmakuAllowed) return;
+            WallDanmakuAllowed = allowed;
+            MonitorDanmaku(WallDanmakuRequested);
+        }
+
+        internal void MonitorDanmaku(bool enabled)
+        {
+            WallDanmakuRequested = enabled;
+            enabled &= WallDanmakuAllowed;
+            room.DanmakuReceived -= Room_DanmakuReceived;
+            previewExpiry.Stop();
+            lock (pendingChat) pendingChat.Clear();
+            DanmakuCanvas.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+            DanmakuCanvas.Children.Clear();
+            DmSize.Value = 16;
+            Avoid.IsChecked = true;
+            Area.SelectedIndex = 1;
+            if (enabled) room.DanmakuReceived += Room_DanmakuReceived;
+        }
+
+        internal async Task MonitorQuality(int qn)
+        {
+            requestedQn = qn;
+            if (!ready || !room.Streaming) return;
+            try { await PlayAsync(qn); }
+            catch (OperationCanceledException) { }
+            catch { OverlayTitle.Text = room.Name + " · 画质切换失败"; }
+        }
+
+        private void SetVolume(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (player != null) player.Volume = (int)e.NewValue;
+            if (MuteButton != null) MuteButtonIcon.Data = e.NewValue == 0 ? Geometry.Parse("M2,9 H6 L12,4 V20 L6,15 H2 Z M16,9 L22,15 M16,15 L22,9") : Geometry.Parse("M2,9 H6 L12,4 V20 L6,15 H2 Z M16,8 Q20,12 16,16 M19,5 Q26,12 19,19");
+        }
+        internal event Action? CaptureRequested;
+        private void CapturePressed(object sender,RoutedEventArgs e) => CaptureRequested?.Invoke();
+        internal bool Snapshot(string file) => player?.TakeSnapshot(0,file,0,0)==true;
+        int noticeSerial;
+        internal async void CaptureResult(bool success)
+        {
+            var serial=++noticeSerial;
+            CaptureText.Text=success?"截图已保存":"截图失败，请确认当前有画面";
+            CaptureNotice.Visibility=Visibility.Visible;
+            await Task.Delay(1300);
+            if(serial==noticeSerial) CaptureNotice.Visibility=Visibility.Collapsed;
+        }
+        internal void SetSurface(bool visible) => Video.Visibility = visible ? Visibility.Visible : Visibility.Hidden;
+
+        private async void OpenEmoji(object sender, RoutedEventArgs e)
+        {
+            if (EmojiPane.Visibility == Visibility.Visible) { EmojiPane.Visibility = Visibility.Collapsed; return; }
+            choosingWheel = sender == WheelEmoji;
+            PanelClick(sender, e);
+            EmojiPane.Visibility = Visibility.Visible;
+            if (Packs.Items.Count > 0) return;
+            SendState.Text = "加载表情中…";
+            var result = await this.sender.GetEmoticonsAsync(room.RoomConfig.RoomId, cts.Token);
+            if (cts.IsCancellationRequested) return;
+            Packs.ItemsSource = result.packs;
+            Packs.SelectedIndex = 0;
+            SendState.Text = !result.ok ? result.error : result.packs.Count == 0 ? "当前房间暂无表情" : "选择表情后点击发送";
+        }
+
+        private bool choosingWheel;
+        private LiveEmoticon? wheelEmoji;
+        private LiveEmoticon? pendingEmoji;
+        private void PickEmoji(object sender, RoutedEventArgs e)
+        {
+            if (((Button)sender).DataContext is not LiveEmoticon item) return;
+            if (item.Perm != 1) { SendState.Text = "此表情暂不可用"; return; }
+            if (choosingWheel)
+            {
+                choosingWheel=false;
+                wheelEmoji=item;
+                WheelText.Text=item.Name;
+                WheelTab.IsChecked=true;
+                PanelClick(WheelTab,e);
+                ProgressText.Text="已选大表情："+item.Name;
+                return;
+            }
+            pendingEmoji = item;
+            ChatInput.Text = item.Name;
+            EmojiPane.Visibility = Visibility.Collapsed;
+            SendState.Text = "已选：" + item.Name;
+        }
+
+        private void Window_Closing(object? sender, RoutedEventArgs e)
+        {
+            ResetRate();
+            if (!isPreview)
+                new PlaybackPreferences
+                {
+                    Enabled = DmOn.IsChecked == true, Size = DmSize.Value, LiveDensity = DmDensity.Value, Opacity = DmOpacity.Value,
+                    Seconds = DmTime.Value, Area = Area.SelectedIndex, Ink = Ink.SelectedIndex,
+                    Stroke = Stroke.IsChecked == true, Avoid = Avoid.IsChecked == true,
+                    Sc = ScOn.IsChecked == true, ScRight = ScRight.IsChecked == true, ScOpacity = ScOpacity.Value,
+                    Volume = editing ? volumeBeforeEdit : Sound.Value, Quality = requestedQn
+                }.Save(true);
+            try { this.room.DanmakuReceived -= this.Room_DanmakuReceived; } catch { }
+            watchdog.Stop();
+            chatTimer.Stop();
+            previewExpiry.Stop();
+            DanmakuCanvas.Children.Clear();
+            chat.Clear();
+            lock (pendingChat) pendingChat.Clear();
+            try { this.cts.Cancel(); } catch { }
+            this.Video.MediaPlayer = null;
+            var old = player;
+            var engine = libVlc;
+            _ = Task.Run(async () => {
+                await transportGate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    try { old?.Stop(); }
+                    finally
+                    {
+                        try { old?.Dispose(); }
+                        finally
+                        {
+                            if (engine != null && isPreview) ReleasePreview(engine);
+                            else engine?.Dispose();
+                        }
+                    }
+                } catch (Exception ex) { logger.Debug(ex,"释放直播播放器失败"); } finally { transportGate.Release(); } });
+            this.player = null;
+            this.libVlc = null;
+        }
+
+        public sealed class ChatEntry
+        {
+            private readonly Brush? highlight;
+            public Brush Tint => highlight ?? (Picture == null ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(35,32,158,191)));
+            public Uri? Picture { get; }
+            public Visibility HasPicture => Picture == null ? Visibility.Collapsed : Visibility.Visible;
+            public ChatEntry(string user, string text, string? url = null,double amount=0)
+            {
+                if(amount>0) { var tint=SuperColor(amount); tint.A=75; highlight=new SolidColorBrush(tint); }
+                Picture = LiveEmoticon.LiveImage(url);
+                this.User = user;
+                this.Text = text;
+            }
+
+            public string User { get; }
+            public string Text { get; }
+        }
+    }
+}

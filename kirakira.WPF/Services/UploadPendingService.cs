@@ -1,0 +1,135 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+#nullable enable
+namespace kirakira.WPF.Services
+{
+    /// <summary>
+    /// 扫描本地已经压制完成、但还没有成功投稿的录播。
+    /// 不要求原始 FLV/MP4 还在，只要求对应的压制产物完整可读。
+    /// </summary>
+    public static class UploadPendingService
+    {
+        public sealed class Entry
+        {
+            public string BasePath { get; set; } = "";
+            public string TitleFolder { get; set; } = "";
+            public string Title { get; set; } = "";
+            public long RoomId { get; set; }
+        }
+
+        public static IReadOnlyList<Entry> Find(string workDirectory, TimeSpan maxAge,
+            TimeSpan? minAge = null)
+        {
+            var result = new List<Entry>();
+            if (string.IsNullOrWhiteSpace(workDirectory) || !Directory.Exists(workDirectory))
+                return result;
+
+            var cutoff = DateTime.Now - maxAge;
+            var youngest = minAge ?? TimeSpan.FromMinutes(10);
+            foreach (var streamerDir in Directory.EnumerateDirectories(workDirectory))
+            {
+                try
+                {
+                    if (Directory.GetLastWriteTime(streamerDir) < cutoff) continue;
+                    var folderName = Path.GetFileName(streamerDir);
+                    if (!long.TryParse(folderName.Split('-')[0], out var roomId)) continue;
+
+                    foreach (var titleDir in Directory.EnumerateDirectories(streamerDir))
+                    {
+                        if (Directory.GetLastWriteTime(titleDir) < cutoff) continue;
+                        var outputs = Directory.EnumerateFiles(titleDir)
+                            .Select(path => new
+                            {
+                                Path = path,
+                                Name = Path.GetFileName(path),
+                                Clean = Path.GetFileName(path).IndexOf("【纯净版】", StringComparison.Ordinal) >= 0,
+                                Danmaku = Path.GetFileName(path).IndexOf("【弹幕版】", StringComparison.Ordinal) >= 0,
+                            })
+                            .Where(x => (x.Clean || x.Danmaku) &&
+                                (Path.GetFileNameWithoutExtension(x.Name).EndsWith("【纯净版】",StringComparison.Ordinal) ||
+                                 Path.GetFileNameWithoutExtension(x.Name).EndsWith("【弹幕版】",StringComparison.Ordinal)))
+                            .ToList();
+
+                        foreach (var group in outputs.GroupBy(x => BaseName(x.Name), StringComparer.OrdinalIgnoreCase))
+                        {
+                            var baseName = group.Key;
+                            if (string.IsNullOrWhiteSpace(baseName)) continue;
+
+                            var complete = group.Where(x => IsComplete(x.Path)).ToList();
+                            if (complete.Count == 0) continue;
+
+                            var hasClean = complete.Any(x => x.Clean);
+                            var hasDanmaku = complete.Any(x => x.Danmaku);
+                            var basePath = FindBasePath(titleDir, baseName);
+                            var assPath = Path.ChangeExtension(basePath, ".ass");
+                            var expectsDanmaku = File.Exists(assPath);
+                            if (expectsDanmaku && (!hasClean || !hasDanmaku)) continue;
+                            if (!expectsDanmaku && !hasClean && !hasDanmaku) continue;
+
+                            // 正在写入或刚写完的产物先不抢。
+                            if (complete.Any(x => DateTime.Now - File.GetLastWriteTime(x.Path) < youngest))
+                                continue;
+                            if (UploadHistoryStore.Contains(roomId, titleDir, baseName)) continue;
+                            if (!BiliUploadOrchestrator.HasFangzhuang(basePath)) continue;
+                            if (IsCompressionActive(baseName, titleDir)) continue;
+
+                            result.Add(new Entry
+                            {
+                                BasePath = basePath,
+                                TitleFolder = titleDir,
+                                Title = Path.GetFileName(titleDir),
+                                RoomId = roomId,
+                            });
+                        }
+                    }
+                }
+                catch { }
+            }
+            return result;
+        }
+
+        private static string BaseName(string fileName)
+        {
+            var index = fileName.IndexOf("【纯净版】", StringComparison.Ordinal);
+            if (index < 0) index = fileName.IndexOf("【弹幕版】", StringComparison.Ordinal);
+            return index <= 0 ? "" : fileName.Substring(0, index);
+        }
+
+        private static string FindBasePath(string titleDir, string baseName)
+        {
+            foreach (var ext in new[] { ".flv", ".mp4", ".mkv", ".ts" })
+            {
+                var path = Path.Combine(titleDir, baseName + ext);
+                if (File.Exists(path)) return path;
+            }
+            // 原始文件可能已经清理；上传器只需要目录和基础名来查找压制产物。
+            return Path.Combine(titleDir, baseName + ".mp4");
+        }
+
+        private static bool IsComplete(string path)
+        {
+            try
+            {
+                if (!File.Exists(path) || new FileInfo(path).Length <= 0) return false;
+                return (MediaProbe.Probe(path)?.DurationSec ?? 0) > 0.5;
+            }
+            catch { return false; }
+        }
+
+        private static bool IsCompressionActive(string baseName, string titleDir)
+        {
+            try
+            {
+                var key = Path.Combine(titleDir, baseName).ToLowerInvariant();
+                return CompressSession.Instance.Items.Any(x =>
+                    Path.Combine(Path.GetDirectoryName(x.FilePath) ?? "",
+                        Path.GetFileNameWithoutExtension(x.FilePath)).ToLowerInvariant() == key
+                    && (x.StatusText == "等待" || x.StatusText == "压制中"));
+            }
+            catch { return false; }
+        }
+    }
+}

@@ -154,8 +154,8 @@
           }
         },
         "TimingApiTimeout": {
-          "description": "请求GekotaAPI超时时间 毫秒\n默认: 10000",
-          "markdownDescription": "请求GekotaAPI超时时间 毫秒  \n默认: `10000 `\n\n",
+          "description": "请求kirakiraAPI超时时间 毫秒\n默认: 10000",
+          "markdownDescription": "请求kirakiraAPI超时时间 毫秒  \n默认: `10000 `\n\n",
           "type": "object",
           "additionalProperties": false,
           "properties": {
@@ -915,7 +915,7 @@
   "properties": {
     "$schema": {
       "type": "string",
-      "default": "https://raw.githubusercontent.com/Gekota/Gekota/dev/configV3.schema.json"
+      "default": "https://raw.githubusercontent.com/kirakira/kirakira/dev/configV3.schema.json"
     },
     "version": {
       "const": 3

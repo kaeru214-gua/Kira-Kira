@@ -1,0 +1,114 @@
+﻿<Window x:Class="kirakira.WPF.Controls.TutorialDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="使用说明"
+        Width="760" Height="720"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+    <Window.Resources>
+        <Style x:Key="TutorialHeading" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Margin" Value="0,20,0,6" />
+            <Setter Property="Foreground" Value="{DynamicResource MacTextPrimaryBrush}" />
+            <Setter Property="FontFamily" Value="{DynamicResource MacFontFamily}" />
+        </Style>
+        <Style x:Key="TutorialText" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="LineHeight" Value="24" />
+            <Setter Property="Foreground" Value="{DynamicResource MacTextSecondaryBrush}" />
+            <Setter Property="FontFamily" Value="{DynamicResource MacFontFamily}" />
+        </Style>
+        <Style x:Key="TutorialCode" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="LineHeight" Value="18" />
+            <Setter Property="Foreground" Value="{DynamicResource MacTextPrimaryBrush}" />
+            <Setter Property="FontFamily" Value="{DynamicResource MacMonoFontFamily}" />
+        </Style>
+    </Window.Resources>
+
+    <Border Background="{DynamicResource MacCardBrush}"
+            BorderBrush="{DynamicResource MacBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="20"
+            Padding="26,22">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="30" ShadowDepth="7" Opacity="0.2" Color="#000000"/>
+        </Border.Effect>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel>
+                <DockPanel><TextBlock x:Name="ProgressLabel" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/><TextBlock Text="kirakira  ·  快速上手" FontSize="24" FontWeight="Bold"
+                           FontFamily="{DynamicResource MacFontFamily}"
+                           Foreground="{DynamicResource MacTextPrimaryBrush}"/></DockPanel>
+                <TextBlock Text="先看第 1 节选用法，再按需要配置。以后可在「设置 → 声明」重新打开。" Margin="0,6,0,0"
+                           FontSize="13" FontFamily="{DynamicResource MacFontFamily}"
+                           Foreground="{DynamicResource MacTextTertiaryBrush}"/>
+            </StackPanel>
+
+            <ScrollViewer x:Name="Reader" Grid.Row="1" Margin="0,8,0,12" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,14,10">
+<TextBlock Style="{StaticResource TutorialHeading}" Text="01   第一次用，先选你想做的事"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">只想看直播或视频</Run><Run Text="  选「观看模式」。不用选文件夹，也不用申请识曲密钥。进入首页，按第 2 节添加主播就能看。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">想把直播存下来</Run><Run Text="  选「录制模式」，确认后选择文件夹。只保存整场就看第 5、6 节，想自动剪歌舞再看第 7、8 节。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">已经有录播，想先试剪一首歌</Run><Run Text="  直接看第 9 节。手动试剪不用开启自动投稿。"/></TextBlock>
+<Border Background="{DynamicResource MacFieldBrush}" CornerRadius="8" Padding="14,10" Margin="0,8,0,4"><TextBlock Style="{StaticResource TutorialText}" Foreground="{DynamicResource MacTextPrimaryBrush}" Text="首次扫码后，请滚动到最后，在底部选择模式并点击「确认并开始使用」。拿不准就先选观看模式，以后随时能改。"/></Border>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="02   添加第一位主播"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">① 打开「首页 → 直播」</Run><Run Text="  首次登录后可在弹窗中勾选虚拟主播，默认全选。也可到「设置 → 导入关注的虚拟主播」重新选择。手动添加时，找到带加号的房间卡片。把直播链接粘贴进去，也可以只填网址末尾的直播间号。请勿填写个人空间的 UID。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">② 点「添加到本地」</Run><Run Text="  等卡片出现主播昵称和直播状态。以后从这里点卡片就能进入直播间。显示「未开播」也表示房间已添加。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">③ 看投稿和动态</Run><Run Text="  「首页 → 推荐」查看已添加主播的投稿，按主播、播放量或时间筛选。切换页面会保留列表，想换一批再点右下角刷新。仅在 B 站关注主播不会自动生成本地房间。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="03   看直播、看多路、截画面"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">直播间右下角</Run><Run Text="  从左到右依次是播放或暂停、截图、刷新连接、弹幕设置、弹幕开关、醒目留言设置和音量。想留住画面就直接点相机，不用进菜单。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">弹幕太多</Run><Run Text="  点弹幕设置，降低密度、缩小字号或调整不透明度。旁边的开关可立即隐藏画面弹幕。SC 指付费醒目留言，可单独调节。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">多位主播同时开播</Run><Run Text="  进入「监控室」，画面按开播数量自动排列，最多九路。拖动画面换位置，点右下角喇叭单独静音，点画面进入对应直播间。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">画质怎么选</Run><Run Text="  直播间按常规设置里的录制画质请求。在录制模式下可调整此项。选了杜比但房间没提供时，会依次尝试 4K、2K、原画、蓝光等较低档位。实际可用画质取决于直播源和账号权限。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="04   刷动态和看视频"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">动态</Run><Run Text="  选「全部动态」或某位主播，再按类型筛选。滚轮按条切换，接近末尾会读取更早的内容。卡片下方可以转发、评论、点赞。发出前请核对当前账号。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">视频</Run><Run Text="  点画面或按空格暂停、继续，左右方向键调整进度。输入框里按空格只会输入空格。底部可调倍速、音量和弹幕，右侧可在简介与评论之间切换。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">换一套外观</Run><Run Text="  打开「设置 → 常规设置 → 图标主题」，选择原版或贝拉、嘉然、乃琳的六周年主题。侧栏明暗按钮可单独切换浅色和深色。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="05   从观看切换到录制"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">① 选目录</Run><Run Text="  进入「设置 → 常规设置 → 工作模式」，点「录制模式」。选择有写入权限、剩余空间充足的文件夹。取消选择不会开启录制。以后可点「更改工作目录」。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">② 确认正在录制</Run><Run Text="  回到「首页 → 直播」看房间卡片。「监控中」表示等待开播，「录制中」才表示正在写入文件。右侧速率可帮助判断是否持续收到数据。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">③ 有一场不想录</Run><Run Text="  在「日程表」找到对应场次，设置跳过。想恢复就取消跳过。直播时间有调整时，请核对房间和日期。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="06   只压整场，怎么得到两个版本"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">操作路径</Run><Run Text="  录制模式下，进入「设置 → 常规设置 → 录制与自动化」。打开「下播后自动压制整场录播」，保持「自动歌切」关闭。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">需要弹幕版</Run><Run Text="  在「弹幕保存」中启用弹幕记录。下播后软件准备 MP4 视频，并把 XML 弹幕记录转换成 ASS 字幕文件。没有弹幕记录时，无法凭空生成弹幕版。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">查看结果</Run><Run Text="  打开「工具箱 → 视频压制」看任务和进度。纯净版不带弹幕，弹幕版把弹幕直接压进画面。只想保存在本机，请同时关闭「自动上传 B 站」。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="07   让软件边录边剪歌舞"/>
+<Border Background="{DynamicResource MacFieldBrush}" CornerRadius="8" Padding="14,10" Margin="0,8,0,4"><TextBlock Style="{StaticResource TutorialText}" Foreground="{DynamicResource MacTextPrimaryBrush}" Text="注意：打开「自动歌切」会同时勾选整场压制和歌舞片段公开投稿。若只想本地试剪，先按第 9 节手动操作。"/></Border>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="歌舞片段和整场录播的先后顺序"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">① 开启</Run><Run Text="  在「录制与自动化」勾选「自动歌切」。请先确认账号、素材授权和投稿设置。片段的「自动公开转载」与整场的「自动上传 B 站」是两个独立开关。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">② 识别</Run><Run Text="  录制中就能识别并提取表演片段，下播后还会补扫整场。翻唱、唱跳会匹配歌词并套用主播字幕样式。纯翻跳只标曲名和类型，不压歌词。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">③ 压制和投稿</Run><Run Text="  准备好的片段优先排队，压制成功后按开关投稿。整场录播等下播后再排队。类型或曲名不确定、演唱缺少歌词时，先到「歌舞切片」目录查看待核对结果。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="08   本地曲库没有这首歌怎么办"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">先开联网</Run><Run Text="  在「录制与自动化」打开「在线识曲和歌词对时」。如果不想向第三方发送识曲数据，保持关闭，改用本地曲库。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">申请应用密钥</Run><Run Text="  点「AcoustID 官网」登录，注册应用后复制应用密钥。打开「工具箱 → 自动歌切」，粘贴到「AcoustID 应用密钥」框，系统会加密保存，下次自动填入。不要粘贴到 AudD 令牌框。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">识曲的限制</Run><Run Text="  优先通过网易云查询指纹和原文歌词，需安装 Node.js。未命中时，AcoustID 用音频指纹和时长查找已有录音，免费服务仅限非商业用途。现场改编、清唱可能匹配不到。AudD 可能接收每个未知片段最多两次、每次 12 秒的音频，LRCLIB 使用曲名和歌手查询歌词。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="09   用本地录播试剪，先看效果再决定发不发"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">选文件</Run><Run Text="  打开「工具箱 → 自动歌切 → 选择录播」。需要补充参考音乐时，点「本地曲库」，放入以曲名命名且有权使用的伴奏或原曲。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">核对片段</Run><Run Text="  选中检测结果，点「识别选中片段」。检查起止时间、曲名和表演类型。需要时用「声纹比对」辅助判断。可点「歌词模板」查看或调整字幕样式。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">本地预览</Run><Run Text="  点「导出选中歌曲」，完成后点「播放成片」。只想检查效果就停在这里。确认授权、标题、标签和简介后，再决定是否点「转载投稿」。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="10   常见问题和退出方式"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">动态不全</Run><Run Text="  先切回全部主播和全部类型，继续向下翻页。若提示读取失败，请检查网络、登录状态和房间信息。平台未向当前账号开放的内容无法显示。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">没看到录制选项</Run><Run Text="  检查「工作模式」。观看模式会隐藏录制设置。压制任务在工具箱查看，投稿状态从侧栏上传入口查看。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">想让任务继续跑</Run><Run Text="  最小化会留在任务栏。点关闭时选「最小化到托盘」可继续运行。选「退出」会中断录制和压制，重要任务请等完成后再退出。"/></TextBlock>
+<Border Background="{DynamicResource MacFieldBrush}" CornerRadius="8" Padding="14,10" Margin="0,8,0,4"><TextBlock Style="{StaticResource TutorialText}" Foreground="{DynamicResource MacTextPrimaryBrush}" Text="你已经读到这里了。首次使用请选择下方模式。想重看某一步，打开「设置 → 声明 → 打开使用教程」。"/></Border></StackPanel>
+</ScrollViewer>
+
+            <StackPanel x:Name="Modes" Orientation="Horizontal" Grid.Row="2" VerticalAlignment="Center">
+<RadioButton Content="观看模式" IsChecked="True" Margin="0,0,24,0"/><RadioButton x:Name="Recording" Content="录制模式"/></StackPanel>
+<Button x:Name="Confirm" Grid.Row="2" Content="确认并开始使用" Width="156" Height="34"
+                    HorizontalAlignment="Right" Click="Close_Click"/>
+        </Grid>
+    </Border>
+</Window>

@@ -1,0 +1,23 @@
+<ui:ContentDialog
+    x:Class="kirakira.WPF.Controls.DeleteRoomConfirmDialog"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:l="https://github.com/XAMLMarkupExtensions/WPFLocalizationExtension"
+    l:LocalizeDictionary.DesignCulture=""
+    l:ResxLocalizationProvider.DefaultAssembly="kirakira.WPF"
+    l:ResxLocalizationProvider.DefaultDictionary="Strings"
+    xmlns:local="clr-namespace:kirakira.WPF.Controls"
+    xmlns:core="clr-namespace:kirakira.Core;assembly=kirakira.Core"
+    DefaultButton="Close"
+    PrimaryButtonText="{l:Loc Global_Delete}"
+    CloseButtonText="{l:Loc Global_Cancel}"
+    d:DataContext="{d:DesignInstance core:Room}"
+    mc:Ignorable="d">
+    <StackPanel>
+        <TextBlock TextAlignment="Center" FontSize="18" Text="{l:Loc DeleteRoomConfirmDialog_Title}" Margin="0,0,0,5"/>
+        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource RoomDialogHeader}"/>
+    </StackPanel>
+</ui:ContentDialog>

@@ -8,11 +8,11 @@ ROOT = Path(__file__).resolve().parent
 CN = ROOT / "README_CN.md"
 EN = ROOT / "README.md"
 
-CN_CONTENT = r'''# Gekota
+CN_CONTENT = r'''# kirakira
 
 一个简单实用的 B 站录播工具。
 
-Gekota 把录播流程里比较繁琐的部分自动化了：开播后自动开始录制，录制过程中可以边看边手动切片、截屏，录完可以一键转换弹幕、压制视频，最后自动投稿到 B 站。
+kirakira 把录播流程里比较繁琐的部分自动化了：开播后自动开始录制，录制过程中可以边看边手动切片、截屏，录完可以一键转换弹幕、压制视频，最后自动投稿到 B 站。
 
 大部分时候，你只需要把直播间加进来，剩下的交给它。
 
@@ -28,7 +28,7 @@ Gekota 把录播流程里比较繁琐的部分自动化了：开播后自动开�
 
 ## 安装
 
-1. 在 [Releases](https://github.com/kaeru214-gua/Gekota/releases) 页面下载最新的 `Gekota-Setup-x.y.z.exe`
+1. 在 [Releases](https://github.com/kaeru214-gua/kirakira/releases) 页面下载最新的 `kirakira-Setup-x.y.z.exe`
 2. 双击运行，按提示完成安装
 3. 安装完成后，桌面和开始菜单会生成快捷方式
 
@@ -60,4 +60,4 @@ Gekota 把录播流程里比较繁琐的部分自动化了：开播后自动开�
 需要 Visual Studio 2022 或更高版本，并安装「.NET 桌面开发」工作负载。
 
 ```powershell
-msbuild Gekota.sln /p:Configuration=Release
+msbuild kirakira.sln /p:Configuration=Release

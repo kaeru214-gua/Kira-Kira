@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kirakira 实时播放</title>
+<link rel="stylesheet" href="player.css">
+</head>
+<body>
+<div id="app">
+  <section id="stage">
+    <video id="player" playsinline preload="metadata"></video>
+    <div id="danmaku-layer"></div>
+
+    <div id="stage-top">
+      <button id="back" type="button" title="返回监控室">‹</button>
+      <details id="more-actions">
+        <summary>更多 ···</summary>
+        <div class="more-list">
+          <strong>更多设置</strong>
+          <button data-action="clip">✂　剪辑直播</button>
+          <button type="button" data-action="capture" title="拍照（捕捉当前帧）">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3l1.4-2h7.2l1.4 2h3a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18v-8A1.5 1.5 0 0 1 4 8.5Z"/><circle cx="12" cy="13.8" r="3.4"/></svg>
+        截图</button>
+        </div>
+      </details>
+      <div id="room-title">直播中</div>
+      <div id="stage-state">连接中…</div>
+    </div>
+
+    <div id="stage-empty" hidden>
+      <div class="empty-title">正在连接直播流…</div>
+      <div class="empty-sub" id="empty-sub">如果长时间没有画面，会在几秒后重试</div>
+      <button id="retry" type="button">立即重试</button>
+    </div>
+
+    <div id="clip-timeline" hidden>
+      <div id="viewport"><div id="strip"><div id="ticks"></div>
+      <div class="clip-track">
+        <div id="film"></div><div id="selection"></div>
+        <input id="clip-playhead" type="range" min="0" max="1" step="1" value="0" aria-label="播放位置">
+        <input id="clip-start" type="range" min="0" max="1" step="1" value="0" aria-label="入点">
+        <input id="clip-end" type="range" min="0" max="1" step="1" value="1" aria-label="出点">
+      </div>
+      </div></div><div class="clip-foot">截取片段 <span id="clip-range"></span>
+        <label>缩放 <input type="range" id="zoom" min="1" max="8" value="1"></label>
+      </div>
+    </div>
+
+    <div id="stage-ctrl">
+      <button id="play" type="button" title="播放 / 暂停">▶</button>
+      <button id="mute" type="button" title="静音">🔊</button>
+      <input id="volume" type="range" min="0" max="1" step="0.01" value="1" title="音量">
+      <span id="live-dot"></span><span id="live-label">LIVE</span>
+      <select id="quality" title="画质" aria-label="画质"></select>
+      <span id="spacer"></span>
+      <div id="stage-actions">
+        <button type="button" data-action="pure" title="纯净直播">◉</button>
+        <button type="button" data-action="folder" title="打开录制文件夹">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5h6l1.8 2h9.2v9.5a1.5 1.5 0 0 1-1.5 1.5H4.5A1.5 1.5 0 0 1 3 19V9a1.5 1.5 0 0 1 .5-1.5Z"/><path d="M3.5 9.5h17"/></svg>
+        </button>
+        
+      </div>
+    </div>
+  </section>
+
+  <button id="pure-exit" type="button" title="退出纯净直播">退出纯净直播</button>
+
+  <aside id="editor" hidden>
+    <div class="editor-head">剪辑直播片段<button id="clip-close" title="返回直播">×</button></div>
+    <canvas id="cover" width="640" height="360"></canvas>
+    <button id="take-cover">使用当前帧作为封面</button>
+    <label>标题<input id="clip-title" maxlength="80" placeholder="输入片段标题（选填）"></label>
+    <div class="presets">最近 <button>15秒</button><button>30秒</button><button>60秒</button></div>
+    <div>拖动蓝色手柄截取片段，点击画面条定位。</div>
+    <button id="clip-add">加入列表</button>
+    <div id="clip-list"></div>
+    <div id="clip-status" role="status"></div>
+    <footer><button id="cancel">取消</button><button id="clip-export">导出到本地</button></footer>
+  </aside>
+  <aside id="chat">
+    <header>
+      <div>
+        <b>实时弹幕</b>
+        <span id="chat-state">连接中…</span>
+        <span id="chat-stats" class="muted"></span>
+      </div>
+      <span id="login-state" class="muted">未登录</span>
+    </header>
+    <div id="chat-tools">
+      <button id="toggle-fly" type="button" class="on">飞屏</button>
+      <button id="toggle-scroll" type="button" class="on">自动滚动</button>
+      <button id="dm-settings" type="button">弹幕设置</button>
+      <button id="clear-chat" type="button">清屏</button>
+    </div>
+    <div id="dm-panel" hidden>
+      <div class="dm-presets">
+        <button type="button" data-preset="simple">简洁</button>
+        <button type="button" data-preset="bright">高亮</button>
+        <button type="button" data-preset="nofly">关闭飞屏</button>
+      </div>
+      <label>字号 <input id="dm-size" type="range" min="16" max="34" step="1" value="22"></label>
+      <label>不透明度 <input id="dm-opacity" type="range" min="20" max="100" step="5" value="100"></label>
+      <label>滚动时长 <input id="dm-speed" type="range" min="6" max="16" step="1" value="9"></label>
+      <label>显示区域
+        <select id="dm-area">
+          <option value="full">全屏</option>
+          <option value="top">上半屏</option>
+          <option value="bottom">下半屏</option>
+        </select>
+      </label>
+      <label>颜色
+        <select id="dm-color">
+          <option value="#ffffff">白色</option>
+          <option value="#ffe066">黄色</option>
+          <option value="#7fe7ff">青色</option>
+          <option value="#ff9ec7">粉色</option>
+          <option value="#9cff9c">绿色</option>
+        </select>
+      </label>
+      <label>描边
+        <select id="dm-stroke">
+          <option value="1">开</option>
+          <option value="0">关</option>
+        </select>
+      </label>
+      <label class="dm-check"><input id="dm-no-overlap" type="checkbox" checked> 弹幕不重合</label>
+      <label class="dm-check"><input id="dm-special" type="checkbox" checked> 特殊弹幕</label>
+      <label>SC 位置
+        <select id="dm-sc-side">
+          <option value="left">左下角</option>
+          <option value="right">右下角</option>
+        </select>
+      </label>
+      <label>SC 透明度 <input id="dm-sc-opacity" type="range" min="20" max="100" step="5" value="85"></label>
+    </div>
+    <div id="chat-list"></div>
+    <div id="chat-compose">
+      <button id="emoji-btn" type="button" title="表情">☺</button>
+      <input id="chat-input" maxlength="30" placeholder="发一条弹幕…" autocomplete="off">
+      <button id="send" type="button">发送</button>
+    </div>
+    <div id="wheel-toggle-row">
+      <button id="wheel-toggle" type="button">独轮车</button>
+    </div>
+    <div id="emoji-panel" hidden>
+      <div id="emoji-tabs"></div>
+      <div id="emoji-grid"></div>
+    </div>
+    <div id="wheel-panel" hidden>
+      <div class="wheel-title">独轮车 <span id="wheel-status"></span></div>
+      <div class="wheel-warning">重复刷屏可能触发 B 站限流或弹幕封禁，请谨慎使用。</div>
+      <input id="wheel-text" maxlength="30" placeholder="循环发送的弹幕内容">
+      <div class="wheel-row">
+        <label>间隔 <input id="wheel-interval" type="number" min="1" max="60" value="3"> 秒</label>
+        <label>次数 <input id="wheel-count" type="number" min="1" max="200" value="20"></label>
+      </div>
+      <div class="wheel-row">
+        <button id="wheel-start" type="button">开始</button>
+        <button id="wheel-stop" type="button">停止</button>
+      </div>
+    </div>
+    <div id="send-state"></div>
+  </aside>
+</div>
+<script src="hls.min.js"></script>
+<script src="mpegts.js"></script>
+<script src="player.js"></script>
+</body>
+</html>

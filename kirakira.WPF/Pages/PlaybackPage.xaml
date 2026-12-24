@@ -1,0 +1,111 @@
+﻿<ui:Page
+    x:Class="kirakira.WPF.Pages.PlaybackPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
+    xmlns:local="clr-namespace:kirakira.WPF.Pages"
+
+    mc:Ignorable="d"
+    x:Name="ThePlaybackPage"
+    d:DesignHeight="800" d:DesignWidth="1100"
+    DataContext="{Binding RelativeSource={RelativeSource Mode=FindAncestor,AncestorType=local:RootPage},Path=DataContext.Recorder,Mode=OneWay}">
+    <DockPanel x:Name="LiveLayout" Margin="14,8">
+        <StackPanel x:Name="WallPager" DockPanel.Dock="Bottom" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4">
+            <Button x:Name="WallPrev" Content="‹" Click="WallPage" Tag="-1" ToolTip="上一组" Style="{StaticResource MacQuietButtonStyle}"/>
+            <Button x:Name="WallNext" Content="›" Click="WallPage" Tag="1" ToolTip="下一组" Style="{StaticResource MacQuietButtonStyle}"/>
+            <TextBlock x:Name="StatusOverlay" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+        </StackPanel>
+        <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="EditWidth" Width="0"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition x:Name="MiniHeight" Height="0"/><RowDefinition/></Grid.RowDefinitions>
+            <ContentControl x:Name="PlayerHost" Grid.RowSpan="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+            <Grid x:Name="Wall" Grid.RowSpan="2">
+                <TextBlock x:Name="WallEmpty" Text="已添加的房间暂无直播" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}" FontSize="15"/>
+            </Grid>
+            <Grid x:Name="Clips" Grid.RowSpan="2" Grid.ColumnSpan="2" Visibility="Collapsed" IsVisibleChanged="EditorVisible">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="DetailWidth" Width="0"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition x:Name="DetailHeight" Height="0"/><RowDefinition/></Grid.RowDefinitions>
+                <DockPanel Grid.RowSpan="2" Margin="14,8,14,10">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="返回直播" Click="HideClips" x:Name="CloseEditor" Style="{StaticResource MacQuietButtonStyle}"/>
+                        <Button DockPanel.Dock="Right" Content="更新范围" Click="RefreshClip" Style="{StaticResource MacQuietButtonStyle}" Margin="0,0,8,0"/>
+                        <TextBlock Text="直播剪辑" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <StackPanel DockPanel.Dock="Bottom">
+                        <DockPanel Margin="0,10,0,4">
+                            <Button x:Name="PreviewPlay" Content="播放" Click="TogglePreview" Style="{StaticResource MacQuietButtonStyle}"/>
+                            <Button Content="预览选段" Click="PlayRange" Style="{StaticResource MacQuietButtonStyle}" Margin="6,0"/>
+                            <Button x:Name="EditSound" Click="EditVolumeMenu" PreviewMouseWheel="EditVolumeWheel" ToolTip="试听音量 · 滚轮调节" Content="音量 60%" Style="{StaticResource MacQuietButtonStyle}"/>
+                            <TextBlock x:Name="ClockLabel" VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
+                        </DockPanel>
+                        <Grid Margin="14,0" Height="84">
+                            <Canvas x:Name="Track" LostMouseCapture="EndDrag" Background="Transparent" SizeChanged="TimelineResize" PreviewMouseLeftButtonDown="TimelineDown" PreviewMouseMove="TimelineMove" PreviewMouseLeftButtonUp="TimelineUp" Cursor="Hand">
+                                <Border x:Name="Rail" Height="48" Canvas.Top="6" Background="{DynamicResource MacControlBrush}">
+                                    <UniformGrid x:Name="Filmstrip" Rows="1" IsHitTestVisible="False" ClipToBounds="True"/>
+                                </Border>
+                                <Border x:Name="BeforeBand" Height="48" Canvas.Top="6" Background="#78000000" IsHitTestVisible="False"/>
+                                <Border x:Name="AfterBand" Height="48" Canvas.Top="6" Background="#78000000" IsHitTestVisible="False"/>
+                                <Border x:Name="SelectionBand" Height="48" Canvas.Top="6" Background="{DynamicResource MacAccentSoftBrush}" BorderThickness="0,3" BorderBrush="{DynamicResource MacAccentBrush}"/>
+                                <Canvas x:Name="Marks" IsHitTestVisible="False"/>
+                                <Border x:Name="Head" Width="3" Height="59" Background="White" IsHitTestVisible="False">
+                                    <Border.Effect><DropShadowEffect BlurRadius="3" ShadowDepth="0"/></Border.Effect>
+                                </Border>
+                                <Border x:Name="InGrip" Width="14" Height="52" Canvas.Top="4" CornerRadius="5,0,0,5" Background="{DynamicResource MacAccentBrush}" Cursor="SizeWE" ToolTip="拖动调整起点"><Border Width="3" Height="17" Background="{DynamicResource MacOnAccentBrush}" CornerRadius="1.5"/></Border>
+                                <Border x:Name="OutGrip" Width="14" Height="52" Canvas.Top="4" CornerRadius="0,5,5,0" Background="{DynamicResource MacAccentBrush}" Cursor="SizeWE" ToolTip="拖动调整终点"><Border Width="3" Height="17" Background="{DynamicResource MacOnAccentBrush}" CornerRadius="1.5"/></Border>
+                            </Canvas>
+                        </Grid>
+                        <WrapPanel HorizontalAlignment="Center">
+                            <Button Content="设为起点" Click="MarkIn" Style="{StaticResource MacQuietButtonStyle}"/>
+                            <TextBox x:Name="StartSec" Width="65" TextAlignment="Center" VerticalContentAlignment="Center" Margin="4,0" ToolTip="起点（秒）" TextChanged="BoundChanged"/>
+                            <TextBlock Text="至" VerticalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                            <TextBox x:Name="EndSec" Width="65" TextAlignment="Center" VerticalContentAlignment="Center" Margin="4,0" ToolTip="终点（秒）" TextChanged="BoundChanged"/>
+                            <Button Content="设为终点" Click="MarkOut" Style="{StaticResource MacQuietButtonStyle}"/>
+                            <TextBlock x:Name="LengthLabel" Margin="8,0" VerticalAlignment="Center" Foreground="{DynamicResource MacAccentBrush}"/>
+                        </WrapPanel>
+                    </StackPanel>
+                    <vlc:VideoView x:Name="EditSurface" Background="Black" SnapsToDevicePixels="True">
+                        <Grid Background="#02000000" MouseLeftButtonUp="TogglePreview">
+                            <Border x:Name="ScrubBadge" Visibility="Collapsed" Background="#C51B1B21" Padding="12,5" CornerRadius="7" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,12">
+                                <TextBlock x:Name="ScrubTime" FontFamily="Consolas" Foreground="White" FontSize="16"/>
+                            </Border>
+                        </Grid>
+                    </vlc:VideoView>
+                </DockPanel>
+                <ScrollViewer Grid.Column="1" Grid.Row="1" VerticalScrollBarVisibility="Auto" Background="{DynamicResource MacCardBrush}">
+                    <StackPanel Margin="14,10,14,16" TextBlock.Foreground="{DynamicResource MacTextPrimaryBrush}">
+                        <TextBlock x:Name="LiveName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="视频标题" Margin="0,14,0,5"/>
+                        <TextBox x:Name="ClipTitle" MaxLength="80" TextAlignment="Center" VerticalContentAlignment="Center"/>
+                        <TextBlock Text="简介" Margin="0,10,0,5"/>
+                        <TextBox x:Name="ClipDescription" AcceptsReturn="True" TextWrapping="Wrap" Height="62" MaxLength="2000" VerticalScrollBarVisibility="Auto"/>
+                        <TextBlock Text="标签（逗号分隔）" Margin="0,10,0,5"/>
+                        <TextBox x:Name="ClipTags" TextAlignment="Center"/>
+                        <Grid Margin="0,14,0,6"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Button Content="加入片段" Click="AddClip" HorizontalAlignment="Stretch" Style="{StaticResource MacQuietButtonStyle}"/>
+                            <Button Grid.Column="1" Content="移除选中" Click="RemoveClip" HorizontalAlignment="Stretch" Style="{StaticResource MacQuietButtonStyle}"/>
+                        </Grid>
+                        <ComboBox x:Name="Segments" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" SelectionChanged="ChooseSegment">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" Margin="0,2">
+                                        <Image Width="46" Height="26" Stretch="UniformToFill" Source="{Binding Thumbnail}" Margin="0,0,6,0"/>
+                                        <TextBlock VerticalAlignment="Center" Text="{Binding Label}" FontFamily="Consolas" FontSize="12"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Text="列表为空时导出当前选段，多段分别保存。" TextWrapping="Wrap" Margin="0,6" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                        <Button x:Name="Export" Content="导出到本地" Click="ExportClips" HorizontalAlignment="Stretch" Style="{StaticResource MacQuietButtonStyle}" Margin="0,4"/>
+                        <Button x:Name="CancelExport" Content="取消导出" Click="CancelClipExport" HorizontalAlignment="Stretch" Visibility="Collapsed" Style="{StaticResource MacQuietButtonStyle}"/>
+                        <ProgressBar x:Name="ClipProgress" Height="5" Margin="0,6" Visibility="Collapsed" Maximum="100"/>
+                        <Button x:Name="PublishClip" Content="导出并投稿" Click="ExportClips" HorizontalAlignment="Stretch" Style="{StaticResource MacAccentButtonStyle}" Margin="0,4"/>
+                        <TextBlock x:Name="ClipHint" Margin="0,8" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+    </DockPanel>
+</ui:Page>

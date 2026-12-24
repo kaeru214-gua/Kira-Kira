@@ -1,103 +1,86 @@
-# Gekota
+# Kira Kira 2.0
 
-A simple and practical Bilibili live recording tool.
+Kira Kira（原 Gekota）是面向 Windows 的哔哩哔哩直播观看、录制和剪辑工具。可以只看直播，也可以把录制、歌舞切片、字幕、压制和投稿串成一套工作流程。
 
-Gekota automates the repetitive parts of the recording workflow: it starts recording when a stream goes live, lets you clip and screenshot manually while watching, converts danmaku and compresses the video with one click, and finally uploads to Bilibili automatically.
+[下载 Windows x64 安装包](../../releases/download/v2.0.0/kirakira-Setup-2.0.0.exe) · [版本记录](../../releases) · [English](README_EN.md)
 
-Most of the time, all you need to do is add the room.
+## 第一次打开
 
-## Features
+1. 安装后扫码登录哔哩哔哩，阅读使用教程并滑到底部确认。
+2. 在导入窗口选择关注的虚拟主播。默认全选，取消全选后可点击头像单独挑选。也可以跳过，稍后从首页手动添加房间。
+3. 只看直播时保留观看模式。需要自动录制时，在设置中切换到录制模式，选择有足够空间的保存目录，检查日程表里要跳过的场次。
+4. 在房间卡片打开直播，或进入监控室同时看多路画面。需要回看和剪辑时，从直播间的「更多」进入剪辑时间轴。
 
-- **Auto-record** — recording starts automatically when the streamer goes live
-- **Multi-room recording** — record multiple rooms at the same time
-- **Real-time playback** — watch while recording
-- **Manual clip / screenshot** — while watching, click the button at the bottom-right of the playback page to capture the segment or frame currently being recorded. This is manual, not automatic
-- **Danmaku conversion** — convert recorded danmaku into a Bilibili-compatible format, so uploads include danmaku
-- **Video compression** — bundled FFmpeg, compress recordings to a smaller size
-- **Auto-upload** — uploads automatically after compression; title, cover, category, tags and description can be pre-configured
+## 2.0 新功能
 
-## Installation
+- **直播和监控室**　最多同时观看九路，按开播数量自动布局。拖动画面换位，点击进入房间，每路独立静音。直播间提供截图、清晰度自动降档、弹幕密度和醒目留言设置。
+- **推荐和动态**　从本地添加的主播中浏览历史投稿，支持随机刷新、播放量和时间排序。视频播放页支持弹幕、评论和楼中楼回复。
+- **日程与录制**　查看周日程、订阅日历并设置跳过场次。在房间卡片查看监控状态、录制状态和实时速率。
+- **剪辑与工具箱**　通过时间轴和缩略图选取片段。在工具箱查看压制队列和进度，处理弹幕字幕、录播和投稿。
+- **自动歌舞切片（实验性）**　支持边录边切及本地录播分析，区分翻唱、翻跳。联网识曲优先尝试网易云，另有 AcoustID 和 AudD 回退选项。Windows 安装包内置网易云指纹计算需要的 Node.js。
+- **歌词字幕**　翻唱片段可匹配原文歌词，按人声时间和相对音高生成五线谱 ASS。提供贝拉、嘉然、乃琳、心宜、思诺五套应援样式及一套通用样式。
+- **界面主题**　提供默认、贝拉、嘉然、乃琳四种外观，应用图标、开屏与播放器控件随主题切换。
 
-1. Download the latest `Gekota-Setup-x.y.z.exe` from the [Releases](https://github.com/kaeru214-gua/Gekota/releases) page
-2. Run it and follow the steps
-3. Shortcuts are created on the desktop and start menu
+## 使用提醒
 
-**Requirements:**
+自动切片、曲名、翻唱或翻跳分类以及歌词对齐均可能有误。建议先关闭自动投稿，核对片段、字幕和标题。开启自动投稿后可能直接向登录账号提交稿件。只录制和发布取得授权的内容。
 
-- Windows 10 1803 or later / Windows 11 (.NET Framework 4.7.2 included)
-- WebView2 Runtime for real-time playback (included with most Windows 10/11; install it if missing)
+联网识曲会向相应服务发送音频指纹或查询信息。启用 AudD 后可能发送短音频。部分识别功能需要自行配置第三方密钥或额外的本地分析环境。第三方服务可用性及配额由服务方决定。
 
-## Usage
+## 从源码构建
 
-1. **Login** — scan the QR code on the "User" page
-2. **Add room** — add the live rooms you want to record
-3. **Record** — starts automatically when the streamer goes live
-4. **Watch** — open the "Live Playback" page to watch while recording
-5. **Clip / Screenshot** — click the button at the bottom-right. Clip saves the currently recorded segment; screenshot saves the current frame
-6. **Danmaku / Compression** — process them in the "Toolbox"
-7. **Upload** — uploads automatically after compression
+安装 Visual Studio 2022 或更新版本的 .NET 桌面开发工作负载及 .NET Framework 4.7.2 开发包。大型运行时和模型随对应版本安装包发布。构建前从安装目录复制以下文件或目录到源码的 kirakira.WPF 同名相对位置，保留仓库中的 analyze.py。
 
-**Notes:**
+- `Assets/NodeRuntime/node.exe`
+- `lib/perform/`
+- `lib/whisper/ggml-base.bin`
+- `lib/shana/ShanaEncoder.sha`
 
-- Clip and screenshot are manual; they capture the segment currently being recorded
-- Put a `tag.txt` in the working directory (one tag per line) and tags will be filled in automatically
-- The description can be placed in `简介.txt`
-- Auto-upload requires logging in on the "User" page
-- For a first run, record a short segment to verify the whole flow works
+在开发者 PowerShell 中运行 `msbuild kirakira.sln /restore /p:Configuration=Release`。安装包使用 Inno Setup 6 和根目录下的 make_installer.iss 构建。
 
-## Build from source
+## 开源许可
 
-Requires Visual Studio 2022 or later with the ".NET desktop development" workload.
+本项目基于 [BililiveRecorder（录播姬）](https://github.com/BililiveRecorder/BililiveRecorder) 修改而来，遵循 [GNU General Public License v3.0](https://www.gnu.org/licenses/gpl-3.0.txt) 开源。
 
-```powershell
-msbuild Gekota.sln /p:Configuration=Release
-```
+- 原始版权：Copyright © 2018-2026 Genteure
+- 修改部分版权：Copyright © 2026 kirakira Contributors
 
-Or open `Gekota.sln` in Visual Studio, switch to Release and build.
+遵循 GPL-3.0：可自由使用、修改、分发，但衍生作品须同样以 GPL-3.0 协议开源，并保留原始版权声明。
 
-## License
+## 参考与致谢
 
-This project is a modified fork of [BililiveRecorder](https://github.com/BililiveRecorder/BililiveRecorder) and is licensed under the [GNU General Public License v3.0](https://www.gnu.org/licenses/gpl-3.0.txt).
+本项目的开发离不开下面这些开源项目和工具，感谢它们的作者：
 
-- Original copyright: Copyright © 2018-2026 Genteure
-- Modifications: Copyright © 2026 Gekota Contributors
+### 核心参考
 
-Under GPL-3.0 you are free to use, modify and redistribute, but derivative works must also be released under GPL-3.0 and must retain the original copyright notice.
+- [BililiveRecorder（录播姬）](https://github.com/BililiveRecorder/BililiveRecorder) —— 本项目的起点，录制核心与 FLV 处理参考于此
+- [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect) —— 直播 / 投稿接口文档参考
+- [biliup-rs](https://github.com/biliup/biliup-rs) —— 投稿接口的参考实现
 
-## References & Acknowledgements
+### 视频处理
 
-This project would not exist without the following open-source projects and tools. Thanks to all their authors:
+- [DanmakuFactory](https://github.com/hihkm/DanmakuFactory) —— 弹幕转换
+- [ShanaEncoder](https://shana.pe.kr/) —— 提供 FFmpeg 二进制，用于压制 / 转封装
+- [FFmpeg](https://ffmpeg.org/) —— 音视频处理
 
-### Core references
+### 界面与运行时
 
-- [BililiveRecorder](https://github.com/BililiveRecorder/BililiveRecorder) — the starting point of this project; recording core and FLV handling are based on it
-- [bilibili-API-collect](https://github.com/SocialSisterYi/bilibili-API-collect) — documentation reference for live/upload APIs
-- [biliup-rs](https://github.com/biliup/biliup-rs) — reference implementation for the upload API
+- [ModernWpf](https://github.com/Kinnara/ModernWpf) —— UI 控件库
+- [LibVLCSharp](https://github.com/videolan/libvlcsharp) / [VLC](https://www.videolan.org/) —— 实时播放
+- [WebView2](https://learn.microsoft.com/microsoft-edge/webview2/) —— 网页渲染
+- [Hardcodet.NotifyIcon.Wpf](https://github.com/hardcodet/wpf-notifyicon) —— 托盘图标
+- [WPF Localize Extension](https://github.com/XAMLMarkupExtensions/WPFLocalizeExtension) —— 多语言
 
-### Video processing
+### 其他库
 
-- [DanmakuFactory](https://github.com/hihkm/DanmakuFactory) — danmaku conversion
-- [ShanaEncoder](https://shana.pe.kr/) — provides the FFmpeg binary used for compression/remux
-- [FFmpeg](https://ffmpeg.org/) — audio/video processing
+- [Newtonsoft.Json](https://www.newtonsoft.com/json) —— JSON 处理
+- [Serilog](https://serilog.net/) —— 日志
+- [QRCoder](https://github.com/codebude/QRCoder) —— 二维码生成
+- [CliWrap](https://github.com/Tyrrrz/CliWrap) —— 命令行进程封装
+- [Microsoft.Toolkit.Uwp.Notifications](https://github.com/CommunityToolkit/WindowsCommunityToolkit) —— 系统通知
 
-### UI & runtime
+### 资料
 
-- [ModernWpf](https://github.com/Kinnara/ModernWpf) — UI control library
-- [LibVLCSharp](https://github.com/videolan/libvlcsharp) / [VLC](https://www.videolan.org/) — real-time playback
-- [WebView2](https://learn.microsoft.com/microsoft-edge/webview2/) — web rendering
-- [Hardcodet.NotifyIcon.Wpf](https://github.com/hardcodet/wpf-notifyicon) — tray icon
-- [WPF Localize Extension](https://github.com/XAMLMarkupExtensions/WPFLocalizeExtension) — localization
-
-### Other libraries
-
-- [Newtonsoft.Json](https://www.newtonsoft.com/json) — JSON handling
-- [Serilog](https://serilog.net/) — logging
-- [QRCoder](https://github.com/codebude/QRCoder) — QR code generation
-- [CliWrap](https://github.com/Tyrrrz/CliWrap) — command-line process wrapper
-- [Microsoft.Toolkit.Uwp.Notifications](https://github.com/CommunityToolkit/WindowsCommunityToolkit) — system notifications
-
-### Documentation
-
-- [Adobe Flash Video File Format Specification 10.1.2.01.pdf](https://www.adobe.com/content/dam/acom/en/devnet/flv/video_file_format_spec_v10_1.pdf) — FLV format
-- [coreyauger/flv-streamer-2-file](https://github.com/coreyauger/flv-streamer-2-file) — early development reference
-- [zyzsdy/biliroku](https://github.com/zyzsdy/biliroku) — an early Bilibili live recording tool
+- [Adobe Flash Video File Format Specification 10.1.2.01.pdf](https://www.adobe.com/content/dam/acom/en/devnet/flv/video_file_format_spec_v10_1.pdf) —— FLV 格式说明
+- [coreyauger/flv-streamer-2-file](https://github.com/coreyauger/flv-streamer-2-file) —— 开发早期参考
+- [zyzsdy/biliroku](https://github.com/zyzsdy/biliroku) —— 早期的 B 站直播录制工具

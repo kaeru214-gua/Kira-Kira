@@ -26,3 +26,19 @@ AnnouncementState.json
 *.WebView2/
 
 dist/
+
+# Runtime assets restored from the matching Windows release
+/kirakira.WPF/Assets/NodeRuntime/node.exe
+/kirakira.WPF/lib/perform/*
+!/kirakira.WPF/lib/perform/analyze.py
+/kirakira.WPF/lib/whisper/ggml-base.bin
+/kirakira.WPF/lib/shana/ShanaEncoder.sha
+__pycache__/
+*.pyc
+LivePreferences.json
+VideoPreferences.json
+history-*.json
+*.previous-*
+*.next-*
+*.partial.*
+.env*

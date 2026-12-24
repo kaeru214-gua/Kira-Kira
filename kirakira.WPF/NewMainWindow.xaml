@@ -1,0 +1,33 @@
+﻿<Window x:Class="kirakira.WPF.NewMainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:ui="http://schemas.modernwpf.com/2019"
+        xmlns:l="https://github.com/XAMLMarkupExtensions/WPFLocalizationExtension"
+        l:LocalizeDictionary.DesignCulture=""
+        l:ResxLocalizationProvider.DefaultAssembly="kirakira.WPF"
+        l:ResxLocalizationProvider.DefaultDictionary="Strings"
+        xmlns:local="clr-namespace:kirakira.WPF"
+        xmlns:pages="clr-namespace:kirakira.WPF.Pages"
+        mc:Ignorable="d"
+        Title="kirakira" Icon="{DynamicResource KirakiraAppIcon}"
+        Background="Transparent"
+        Foreground="{DynamicResource MacTextPrimaryBrush}"
+        WindowStyle="None"
+        ResizeMode="CanResize"
+        AllowsTransparency="True"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        FontFamily="{DynamicResource MacFontFamily}"
+        ui:ThemeManager.IsThemeAware="True"
+        Width="1180" Height="730"
+        MinWidth="800" MinHeight="560"
+        WindowStartupLocation="CenterScreen"
+        Closing="Window_Closing"
+        StateChanged="Window_StateChanged">
+    <Grid>
+        <pages:RootPage x:Name="RootPage" />
+        <controls:StartupLogo xmlns:controls="clr-namespace:kirakira.WPF.Controls" x:Name="Opening" Visibility="Collapsed"/>
+    </Grid>
+</Window>

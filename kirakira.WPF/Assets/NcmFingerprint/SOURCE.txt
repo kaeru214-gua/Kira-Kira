@@ -1,0 +1,1 @@
+﻿afp.js and afp.wasm.js from https://github.com/MFC-Creations/NeteaseCloudMusicApi/tree/main/public/audio_match_demo\nOriginal fingerprint demo credit https://github.com/mos9527/ncm-afp\n

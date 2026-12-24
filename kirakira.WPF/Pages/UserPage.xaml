@@ -1,0 +1,245 @@
+﻿<ui:Page
+    x:Class="kirakira.WPF.Pages.UserPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:l="https://github.com/XAMLMarkupExtensions/WPFLocalizationExtension"
+    l:LocalizeDictionary.DesignCulture=""
+    l:ResxLocalizationProvider.DefaultAssembly="kirakira.WPF"
+    l:ResxLocalizationProvider.DefaultDictionary="Strings"
+    xmlns:local="clr-namespace:kirakira.WPF.Pages"
+    mc:Ignorable="d"
+    d:DesignHeight="600" d:DesignWidth="900"
+    Title="UserPage"
+>
+    <ui:Page.Resources>
+        <ControlTemplate x:Key="MyVideoTile" TargetType="Button">
+            <StackPanel Background="Transparent">
+                <ContentPresenter HorizontalAlignment="Stretch"/>
+                <TextBlock x:Name="Heading" Text="{Binding Tag,RelativeSource={RelativeSource TemplatedParent}}" TextWrapping="Wrap"
+                           TextTrimming="CharacterEllipsis" Height="44" LineHeight="22"
+                           LineStackingStrategy="BlockLineHeight" Margin="0,10,3,0" FontSize="14"
+                           FontWeight="Medium" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Heading" Property="Foreground" Value="{DynamicResource MacAccentBrush}"/>
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter TargetName="Heading" Property="Foreground" Value="{DynamicResource MacAccentBrush}"/>
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+    </ui:Page.Resources>
+    <Grid Margin="40,30,40,0">
+
+        <!-- ==================== 未登录 ==================== -->
+        <Grid x:Name="NotLoggedInPanel">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock Text="哔哩哔哩扫码登录" FontSize="28" FontWeight="Bold" HorizontalAlignment="Center"/>
+                <TextBlock Text="打开哔哩哔哩手机客户端，扫描下方二维码" FontSize="14" Foreground="{DynamicResource MacTextSecondaryBrush}"
+                           HorizontalAlignment="Center" Margin="0,8,0,20"/>
+
+                <Border BorderBrush="{DynamicResource SystemControlBackgroundAccentBrush}"
+                        BorderThickness="1" CornerRadius="10" Padding="10"
+                        HorizontalAlignment="Center" Background="White">
+                    <Grid Width="240" Height="240">
+                        <Image x:Name="QrImage" Stretch="Uniform"/>
+                        <ui:ProgressRing x:Name="QrLoading" IsActive="True" Width="60" Height="60"/>
+                        <StackPanel x:Name="QrExpiredOverlay" Visibility="Collapsed"
+                                    Background="White" Width="240" Height="240">
+                            <TextBlock Text="二维码已失效" FontSize="16" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" Margin="0,80,0,10"/>
+                            <Button Content="点击刷新" HorizontalAlignment="Center" Click="RefreshQr_Click"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <TextBlock x:Name="QrStatusText" Text="正在加载二维码..." HorizontalAlignment="Center"
+                           FontSize="14" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,15,0,0"/>
+                <Button x:Name="CancelSwitch" Content="取消切换" Visibility="Collapsed" HorizontalAlignment="Center" Click="CancelSwitch_Click" Margin="0,10,0,0"/>
+                <Button Content="刷新二维码" HorizontalAlignment="Center" Margin="0,15,0,0" Click="RefreshQr_Click"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- ==================== 已登录 ==================== -->
+        <Grid x:Name="LoggedInPanel" SizeChanged="FitProfile" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <StackPanel>
+                <Grid Height="124">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="AccountColumn" Width="0" MaxWidth="248"/></Grid.ColumnDefinitions>
+                    <Border Background="{DynamicResource MacDockBrush}" CornerRadius="6" Padding="30,0">
+                        <DockPanel>
+                            <Image x:Name="AvatarImage" Width="66" Height="66" Stretch="UniformToFill"><Image.Clip><EllipseGeometry Center="33,33" RadiusX="33" RadiusY="33"/></Image.Clip></Image>
+                            <TextBlock DockPanel.Dock="Right" x:Name="Metrics" LineHeight="26" FontSize="15" VerticalAlignment="Center" TextAlignment="Center" Margin="10,0,24,0" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
+                            <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="UsernameText" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
+                                <TextBlock x:Name="UidText" TextTrimming="CharacterEllipsis" Margin="0,7,0,0" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+                <DockPanel Margin="0,10,0,0">
+                    <Border x:Name="SearchBar" DockPanel.Dock="Right" Background="{DynamicResource MacDockBrush}"
+                            Width="220" Height="34" CornerRadius="17" VerticalAlignment="Center">
+                        <DockPanel Margin="14,0,3,0">
+                            <Button DockPanel.Dock="Right"  FontFamily="Segoe MDL2 Assets"
+                                    FontSize="15" Width="30" Height="30" MinWidth="0" Padding="0" ToolTip="搜索当前列表"
+                                    Foreground="{DynamicResource MacTextSecondaryBrush}" Cursor="Hand"
+                                    Style="{StaticResource MacQuietButtonStyle}" Click="SearchNow"><Path Width="23" Height="23" Stroke="{DynamicResource MacTextSecondaryBrush}" StrokeThickness="1.8" StrokeEndLineCap="Round" Data="M16,10 A6,6 0 1 1 4,10 A6,6 0 1 1 16,10 Z M14.5,14.5 L20,20"/></Button>
+                            <Grid>
+                                <TextBox x:Name="AccountSearch" TextChanged="SearchCards" KeyDown="SearchKey"
+                                         AutomationProperties.Name="搜索当前列表" Background="Transparent" BorderThickness="0"
+                                         Foreground="{DynamicResource MacTextPrimaryBrush}" CaretBrush="{DynamicResource MacTextPrimaryBrush}"
+                                         VerticalContentAlignment="Center" FontSize="13">
+                                    <TextBox.Template>
+                                        <ControlTemplate TargetType="TextBox">
+                                            <Border Background="Transparent">
+                                                <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </TextBox.Template>
+                                </TextBox>
+                                <TextBlock IsHitTestVisible="False" Text="搜索当前列表" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource MacTextSecondaryBrush}" FontSize="13">
+                                    <TextBlock.Style><Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers><DataTrigger Binding="{Binding Text,ElementName=AccountSearch}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger></Style.Triggers>
+                                    </Style></TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                        </DockPanel>
+                    </Border>
+                    <StackPanel x:Name="ProfileNav" Orientation="Horizontal" Height="50">
+                        <Button Content="我的投稿" Tag="/upload/video" Click="Profile_Click" FontSize="15" Margin="0,0,24,0" Style="{StaticResource ClientTabButton}"/>
+                    </StackPanel>
+                </DockPanel>
+                <Border Height="1" Background="{DynamicResource MacSeparatorBrush}"/>
+            </StackPanel>
+            <Grid Grid.Row="1" Margin="0,10,0,0" x:Name="SpacePanel">
+                <StackPanel x:Name="AccountLoading" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock x:Name="SpaceStatus" Text="正在加载个人空间…" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                    <Button Content="重新加载" Click="RetrySpace_Click" HorizontalAlignment="Center" Margin="0,12,0,0"/>
+                </StackPanel>
+                <ContentControl x:Name="SpaceHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                <Button Style="{StaticResource ClientFloat}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        Width="44" Height="44" Margin="0,0,0,30" FontSize="20" FontFamily="Segoe MDL2 Assets"
+                        Content="&#xE72C;" Click="RetrySpace_Click" ToolTip="刷新" AutomationProperties.Name="刷新"/>
+            </Grid>
+            <Border Grid.Row="1" Visibility="Collapsed" Margin="0,16,0,0" x:Name="UploadPanel"
+                    BorderBrush="{DynamicResource SystemControlBackgroundAccentBrush}"
+                    BorderThickness="1" CornerRadius="6" Padding="16">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="投稿中心" FontSize="18" FontWeight="Bold"/>
+                        <CheckBox x:Name="AutoUploadBox" Content="自动上传（压制完成后自动投稿）" Margin="0,12,0,0"
+                                  Checked="AutoUploadBox_Changed" Unchecked="AutoUploadBox_Changed"/>
+
+                        <!-- 自动上传进度与提醒 -->
+                        <Border x:Name="AutoUploadStatusPanel" Visibility="Collapsed" Margin="0,10,0,0"
+                                BorderBrush="{DynamicResource SystemControlBackgroundAccentBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="12">
+                            <StackPanel>
+                                <TextBlock Text="自动上传状态" FontWeight="Bold"/>
+                                <TextBlock x:Name="AutoUploadTitleText" Margin="0,6,0,0"
+                                           Foreground="{DynamicResource MacTextSecondaryBrush}" TextTrimming="CharacterEllipsis" Text="（等待录播结束）"/>
+                                <TextBlock x:Name="AutoUploadStageText" Margin="0,4,0,0" Text="空闲"/>
+                                <ProgressBar x:Name="AutoUploadProgress" Height="6" Margin="0,6,0,0"
+                                             Minimum="0" Maximum="100" Value="0"/>
+                                <TextBlock x:Name="AutoUploadResultText" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                <Button Content="清除" HorizontalAlignment="Left" Margin="0,8,0,0" Click="ClearUploadStatus_Click"/>
+                            </StackPanel>
+                        </Border>
+                        <StackPanel x:Name="ManualPanel" Margin="0,8,0,0">
+    <TextBlock Text="手动投稿" FontSize="16" FontWeight="SemiBold" Margin="0,10,0,10"/>
+    <Button Content="选择录播文件（.flv / .mp4）" HorizontalAlignment="Left" Click="PickRecording_Click"/>
+    <TextBlock x:Name="PickedFileText" Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+    <TextBlock FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0"
+               Text="选择文件用于定位录制目录；实际上传同目录【纯净版】/【弹幕版】及主播目录【防撞】。"/>
+
+    <Grid Margin="0,12,0,0">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="150"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+        <StackPanel>
+            <Border Width="120" Height="75" Background="#22000000" BorderBrush="#44000000" BorderThickness="1">
+                <Image x:Name="CoverPreview" Stretch="UniformToFill"/>
+            </Border>
+            <Button Content="选择封面" HorizontalAlignment="Left" Margin="0,6,0,0" Click="PickCover_Click"/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Margin="12,0,0,0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox x:Name="TitleBox" TextChanged="TitleBox_TextChanged"/>
+                <TextBlock x:Name="TitleCountText" Grid.Column="1" VerticalAlignment="Bottom"
+                           Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="4,0,0,2" Text="0/80"/>
+            </Grid>
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="分区" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <ComboBox x:Name="TidComboBox" Grid.Column="1" HorizontalAlignment="Left" MinWidth="170"/>
+            </Grid>
+            <Grid Margin="0,8,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="标签" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                <TextBox x:Name="TagsBox" Grid.Column="1"/>
+            </Grid>
+        </StackPanel>
+    </Grid>
+
+    <TextBlock Text="简介" Margin="0,10,0,2"/>
+    <TextBox x:Name="DescBox" AcceptsReturn="True" TextWrapping="Wrap" Height="72" VerticalScrollBarVisibility="Auto"/>
+
+    <TextBlock Text="更多设置" Margin="0,10,0,2"/>
+    <StackPanel Margin="0,2,0,0">
+        <StackPanel Orientation="Horizontal">
+            <RadioButton x:Name="CopyrightZhuanzaiRadio" Content="转载" GroupName="Copyright" IsChecked="True" Checked="Copyright_Changed"/>
+            <RadioButton x:Name="CopyrightZizhiRadio" Content="自制" GroupName="Copyright" Margin="8,0,0,0" Checked="Copyright_Changed"/>
+        </StackPanel>
+        <StackPanel x:Name="SourcePanel" Orientation="Horizontal" Margin="0,6,0,0">
+            <TextBlock Text="来源" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBox x:Name="SourceBox" Width="280"/>
+        </StackPanel>
+        <WrapPanel Margin="0,8,0,0">
+            <CheckBox x:Name="NoReprintCheckBox" Content="禁止转载" Margin="0,0,12,0" IsChecked="True"/>
+            <CheckBox x:Name="CloseDanmuCheckBox" Content="关闭弹幕" Margin="0,0,12,0"/>
+            <CheckBox x:Name="CloseReplyCheckBox" Content="关闭评论" Margin="0,0,12,0"/>
+        </WrapPanel>
+    </StackPanel>
+
+    <TextBlock Text="将上传的文件" Margin="0,10,0,2"/>
+    <TextBlock x:Name="UploadFilesText" FontFamily="{DynamicResource MacMonoFontFamily}" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Text="（未选择文件）"/>
+
+    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+        <Button Content="保存标签预设" Click="SaveTags_Click" Margin="0,0,8,0"/>
+        <Button Content="立即投稿" Click="ManualUpload_Click"/>
+    </StackPanel>
+</StackPanel>
+
+                        <TextBlock x:Name="UploadStatusText" Margin="0,12,0,0" TextWrapping="Wrap"/>
+                        <ProgressBar x:Name="UploadProgress" Height="6" Margin="0,6,0,0" Visibility="Collapsed"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+    </Grid>
+</ui:Page>

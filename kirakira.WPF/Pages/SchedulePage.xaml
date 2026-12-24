@@ -1,0 +1,233 @@
+﻿<ui:Page
+    x:Class="kirakira.WPF.Pages.SchedulePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:local="clr-namespace:kirakira.WPF.Pages"
+    mc:Ignorable="d"
+    d:DesignWidth="1100" d:DesignHeight="760"
+
+    DataContext="{Binding RelativeSource={RelativeSource Mode=FindAncestor,AncestorType=local:RootPage}, Path=DataContext.Recorder, Mode=OneWay}"
+    Title="SchedulePage">
+    <ui:Page.Resources>
+        <Style x:Key="ScheduleSkipButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#D9FFFFFF" />
+            <Setter Property="BorderBrush" Value="#B0FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#33343A" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Padding" Value="18,7" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="22"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#F2FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="#FFFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="CalendarInputStyle" TargetType="TextBox">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border Background="{DynamicResource MacFieldBrush}" BorderBrush="{DynamicResource MacBorderBrush}"
+                                BorderThickness="1" CornerRadius="8">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="8,0" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="CalendarButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="14,0" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Background" Value="{DynamicResource MacAccentBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+    </ui:Page.Resources>
+    <Grid Margin="32,16,32,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,14">
+            <Button DockPanel.Dock="Right" Style="{StaticResource MacQuietButtonStyle}" Content="刷新日程" Click="RefreshButton_Click"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource MacQuietButtonStyle}" Content="订阅设置" Click="ToggleCalendar"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource MacQuietButtonStyle}" Content="枝江原表 ↗" ToolTip="在浏览器中查看枝江站最新日程" Click="OpenCalendarPage"/>
+            <TextBlock Text="本周日程" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
+            <TextBlock x:Name="WeekRange" VerticalAlignment="Center" Margin="16,0,0,0" Foreground="{DynamicResource MacTextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <!-- 顶部主播栏 -->
+        <Border Grid.Row="1" Background="{DynamicResource MacHoverBrush}" CornerRadius="10" Padding="12,8">
+            
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ScrollViewer Tag="OwnTopButton" Grid.Column="1" HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled"
+                              CanContentScroll="False">
+                    <ListBox x:Name="StreamerBar"
+                             SelectionChanged="StreamerBar_SelectionChanged"
+                             Background="Transparent" BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Disabled">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="Margin" Value="0,0,8,0" />
+                                <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="ItemBorder"
+                                                    Width="48" Height="48" ToolTip="{Binding Name}"
+                                                    CornerRadius="24"
+                                                    BorderThickness="2"
+                                                    BorderBrush="Transparent"
+                                                    Padding="0">
+                                                <ContentPresenter />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="ItemBorder" Property="BorderBrush"
+                                                            Value="{DynamicResource MacAccentBrush}" />
+                                                </Trigger>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource MacHoverBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Width="44" Height="44">
+                                    <Border CornerRadius="22" ClipToBounds="True"
+                                            Background="{Binding TileBrush}" />
+                                    <Path x:Name="AllIcon"
+                                          Data="M7.5,11A3.5,3.5 0 1,0 4,7.5A3.5,3.5 0 0,0 7.5,11M16.5,11A3.5,3.5 0 1,0 13,7.5A3.5,3.5 0 0,0 16.5,11M7.5,13C5,13 0,14.25 0,16.75V20H15V16.75C15,14.25 10,13 7.5,13M16.5,13C16.13,13 15.7,13.03 15.25,13.08C16.56,14.03 17.5,15.2 17.5,16.75V20H24V16.75C24,14.25 19,13 16.5,13Z"
+                                          Fill="{DynamicResource MacTextPrimaryBrush}" Width="23" Height="23"
+                                          Stretch="Uniform" HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" Visibility="Collapsed" />
+                                    <TextBlock x:Name="InitialText"
+                                               Text="{Binding Initial}"
+                                               Foreground="White" FontSize="21" FontWeight="SemiBold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Visibility="Collapsed" />
+                                </Grid>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsAll}" Value="True">
+                                        <Setter TargetName="AllIcon" Property="Visibility" Value="Visible" />
+                                        <Setter TargetName="InitialText" Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding HasAvatar}" Value="False">
+                                        <Setter TargetName="InitialText" Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <!-- 周日程表 -->
+        <!-- 日历链接 -->
+        <Border x:Name="CalendarBar" Grid.Row="2" Margin="0,10,0,0" Padding="12,10"
+                Background="{DynamicResource MacCardBrush}" CornerRadius="8"
+                BorderBrush="{DynamicResource MacSeparatorBrush}" BorderThickness="1">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="ICS 订阅" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+                <TextBox x:Name="CalendarUrlBox" Grid.Column="1" Margin="10,0,10,0"
+                         Style="{StaticResource CalendarInputStyle}"
+                         ToolTip="留空恢复枝江站默认订阅" />
+                <Button Grid.Column="2" Content="保存并刷新" Click="ImportCalendar_Click" Style="{StaticResource MacAccentButtonStyle}" />
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="3" Background="{DynamicResource MacCardBrush}" CornerRadius="10" Margin="0,12,0,0" Padding="6,10">
+            
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="62" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid x:Name="DayHeader" />
+                <Grid x:Name="WeekGrid" Grid.Row="1" />
+            </Grid>
+        </Border>
+
+        <StackPanel Grid.Row="3" x:Name="ScheduleNotice" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
+            <TextBlock x:Name="ScheduleHint" TextWrapping="Wrap" MaxWidth="430" TextAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+            <Button x:Name="ScheduleRooms" Content="前往本地房间" HorizontalAlignment="Center" Margin="0,16,0,0" Click="GoRooms" Style="{StaticResource MacAccentButtonStyle}"/>
+        </StackPanel>
+        <Border x:Name="LoadingOverlay"
+                Grid.RowSpan="4"
+                Panel.ZIndex="100"
+                Background="{DynamicResource MacCardBrush}"
+                CornerRadius="8">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ProgressBar IsIndeterminate="True" Width="180" Height="4" />
+                <TextBlock Text="正在加载..."
+                           FontSize="16"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource MacTextSecondaryBrush}"
+                           HorizontalAlignment="Center"
+                           Margin="0,16,0,0" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</ui:Page>

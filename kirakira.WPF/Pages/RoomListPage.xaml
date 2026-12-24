@@ -1,0 +1,156 @@
+﻿<ui:Page 
+    x:Class="kirakira.WPF.Pages.RoomListPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:l="https://github.com/XAMLMarkupExtensions/WPFLocalizationExtension"
+    l:LocalizeDictionary.DesignCulture=""
+    l:ResxLocalizationProvider.DefaultAssembly="kirakira.WPF"
+    l:ResxLocalizationProvider.DefaultDictionary="Strings"
+    xmlns:local="clr-namespace:kirakira.WPF.Pages"
+    xmlns:c="clr-namespace:kirakira.WPF.Controls"
+    xmlns:m="clr-namespace:kirakira.WPF.Models"
+    xmlns:converters="clr-namespace:kirakira.WPF.Converters"
+    xmlns:services="clr-namespace:kirakira.WPF.Services"
+    mc:Ignorable="d" 
+    x:Name="TheRoomListPage"
+    d:DesignHeight="1000" d:DesignWidth="960"
+
+    DataContext="{Binding RelativeSource={RelativeSource Mode=FindAncestor,AncestorType=local:RootPage},Path=DataContext.Recorder,Mode=OneWay}"
+    >
+    <ui:Page.Resources>
+        <DataTemplate x:Key="NormalRoomCardTemplate">
+            <c:RoomCard DeleteRequested="RoomCard_DeleteRequested" ShowSettingsRequested="RoomCard_ShowSettingsRequested" OpenRequested="RoomCard_OpenRequested"/>
+        </DataTemplate>
+        <DataTemplate x:Key="AddRoomCardTemplate">
+            <c:AddRoomCard AddRoomRequested="AddRoomCard_AddRoomRequested"/>
+        </DataTemplate>
+        <converters:NullValueTemplateSelector
+            x:Key="SelectorTemplate"                                               
+            Normal="{StaticResource NormalRoomCardTemplate}"
+            Null="{StaticResource AddRoomCardTemplate}"/>
+        <converters:BoolToValueConverter x:Key="BooleanToUniformGridLayoutConverter">
+            <converters:BoolToValueConverter.TrueValue>
+                <ui:UniformGridLayout MinItemWidth="230" MinItemHeight="129.375"
+                    ItemsStretch="Fill" MinRowSpacing="20" MinColumnSpacing="20"/>
+            </converters:BoolToValueConverter.TrueValue>
+            <converters:BoolToValueConverter.FalseValue>
+                <ui:UniformGridLayout MinItemWidth="230" MinItemHeight="100"
+                    ItemsStretch="Fill" MinRowSpacing="20" MinColumnSpacing="20"/>
+            </converters:BoolToValueConverter.FalseValue>
+        </converters:BoolToValueConverter>
+    </ui:Page.Resources>
+    <Grid x:Name="HomeRoot" Background="Transparent">
+        <Grid.ContextMenu>
+            <ContextMenu>
+                <MenuItem Header="{l:Loc RoomListPage_Menu_File}">
+                    <MenuItem Header="{l:Loc RoomListPage_Menu_File_OpenWorkDirectory}" Click="MenuItem_OpenWorkDirectory_Click" />
+                    <MenuItem Header="{l:Loc RoomListPage_Menu_File_SaveConfig}" Click="MenuItem_SaveConfig_Click" />
+                    <Separator />
+                    <MenuItem Header="{l:Loc RoomListPage_Menu_File_ChangeWorkPath}" Click="MenuItem_ChangeWorkPath_Click" />
+                    <Separator />
+                    <MenuItem Header="{l:Loc RoomListPage_Menu_File_ShowLogFilesInExplorer}" Click="MenuItem_ShowLogFilesInExplorer_Click" />
+                </MenuItem>
+                <MenuItem Header="{l:Loc RoomListPage_Menu_View}">
+                    <MenuItem Header="{l:Loc RoomListPage_Menu_Sort_Default}" Tag="{x:Static local:SortedBy.None}" Click="MenuItem_SortBy_Click" />
+                    <MenuItem Header="{l:Loc RoomListPage_Menu_Sort_RoomId}" Tag="{x:Static local:SortedBy.RoomId}" Click="MenuItem_SortBy_Click" />
+                    <MenuItem Header="{l:Loc RoomListPage_Menu_Sort_Status}" Tag="{x:Static local:SortedBy.Status}" Click="MenuItem_SortBy_Click" />
+                    <Separator />
+                    <MenuItem Header="开播时弹出系统通知" IsCheckable="True" IsChecked="{Binding Config.Global.WpfNotifyStreamStart}" />
+                    <MenuItem Header="{l:Loc RoomListPage_Menu_View_ShowTitleAndAreaCheckBox}" IsCheckable="True" IsChecked="{Binding Config.Global.WpfShowTitleAndArea}" />
+                    <MenuItem Header="{l:Loc RoomListPage_Menu_View_ShowLogCheckBox}" IsCheckable="True" Checked="MenuItem_ShowLog_Click" Unchecked="MenuItem_HideLog_Click" />
+                </MenuItem>
+                <MenuItem Header="{l:Loc RoomListPage_Menu_AutoRecord}">
+                    <MenuItem Header="{l:Loc RoomListPage_Menu_AutoRecord_EnableAll}" Click="MenuItem_EnableAutoRecAll_Click" />
+                    <MenuItem Header="{l:Loc RoomListPage_Menu_AutoRecord_DisableAll}" Click="MenuItem_DisableAutoRecAll_Click" />
+                    <Separator />
+                    <MenuItem Header="刷新全部房间信息" Click="MenuItem_RefreshAllRoomInfo_Click" />
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="主题与语言">
+                    <MenuItem Visibility="Collapsed" IsEnabled="False" Header="打开外观设置…" Click="MenuItem_OpenSkin_Click" />
+                    <MenuItem Header="切换浅色 / 深色" Click="MenuItem_ToggleTheme_Click" />
+                    <Separator />
+                    <MenuItem Header="语言">
+                        <MenuItem Header="简体中文" CommandParameter="" Command="{Binding Source={x:Static l:LocalizeDictionary.Instance}, Path=SetCultureCommand}" />
+                        <MenuItem Header="繁體中文" CommandParameter="zh-Hant" Command="{Binding Source={x:Static l:LocalizeDictionary.Instance}, Path=SetCultureCommand}" />
+                        <MenuItem Header="日本語" CommandParameter="ja" Command="{Binding Source={x:Static l:LocalizeDictionary.Instance}, Path=SetCultureCommand}" />
+                        <MenuItem Header="English" CommandParameter="en" Command="{Binding Source={x:Static l:LocalizeDictionary.Instance}, Path=SetCultureCommand}" />
+                    </MenuItem>
+                </MenuItem>
+            </ContextMenu>
+        </Grid.ContextMenu>
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition x:Name="RoomListRowDefinition" Height="*"/>
+            <RowDefinition Height="3"/>
+            <RowDefinition x:Name="LogRowDefinition" Height="0"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+        <DockPanel x:Name="LocalSort" Margin="40,18,40,16">
+            <Button DockPanel.Dock="Right" Content="打开录制目录" Style="{StaticResource MacQuietButtonStyle}" Click="MenuItem_OpenWorkDirectory_Click" />
+            <StackPanel Orientation="Horizontal">
+                <StackPanel.Resources>
+                    <Style TargetType="Button" BasedOn="{StaticResource MacQuietButtonStyle}">
+                        <Setter Property="Margin" Value="0,0,6,0"/>
+                        <Style.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding SortBy, ElementName=TheRoomListPage}" Value="{x:Static local:SortedBy.None}"/>
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static local:SortedBy.None}"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Foreground" Value="{DynamicResource MacAccentBrush}"/>
+                                <Setter Property="Background" Value="{DynamicResource MacAccentSoftBrush}"/>
+                            </MultiDataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding SortBy, ElementName=TheRoomListPage}" Value="{x:Static local:SortedBy.RoomId}"/>
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static local:SortedBy.RoomId}"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Foreground" Value="{DynamicResource MacAccentBrush}"/>
+                                <Setter Property="Background" Value="{DynamicResource MacAccentSoftBrush}"/>
+                            </MultiDataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding SortBy, ElementName=TheRoomListPage}" Value="{x:Static local:SortedBy.Status}"/>
+                                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static local:SortedBy.Status}"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Foreground" Value="{DynamicResource MacAccentBrush}"/>
+                                <Setter Property="Background" Value="{DynamicResource MacAccentSoftBrush}"/>
+                            </MultiDataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Resources>
+                
+                <Button Content="默认" Tag="{x:Static local:SortedBy.None}" Click="MenuItem_SortBy_Click"/>
+                <Button Content="按房间号" Tag="{x:Static local:SortedBy.RoomId}" Click="MenuItem_SortBy_Click"/>
+                <Button Content="按状态" Tag="{x:Static local:SortedBy.Status}" Click="MenuItem_SortBy_Click"/>
+            </StackPanel>
+        </DockPanel>
+        </StackPanel>
+        <ui:ItemsRepeaterScrollHost x:Name="LocalGrid" Grid.Row="1" Margin="40,0,40,10">
+            <ScrollViewer>
+                <ui:ItemsRepeater
+                HorizontalAlignment="Stretch" Margin="0" SizeChanged="FitLiveGrid"
+                Layout="{Binding Config.Global.WpfShowTitleAndArea,Mode=OneWay,Converter={StaticResource BooleanToUniformGridLayoutConverter}}"
+                ItemsSource="{Binding RoomList, RelativeSource={RelativeSource Mode=FindAncestor,AncestorType=ui:Page}}"
+                ItemTemplate="{StaticResource SelectorTemplate}" />
+            </ScrollViewer>
+        </ui:ItemsRepeaterScrollHost>
+        <GridSplitter Grid.Row="2" x:Name="Splitter" ResizeDirection="Rows"  Visibility="Collapsed"
+                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ShowsPreview="True"/>
+        <ui:ThemeShadowChrome Grid.Row="3" x:Name="LogElement" IsShadowEnabled="True" Depth="10" Margin="5" Visibility="Collapsed">
+            <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+                    BorderBrush="{DynamicResource SystemControlBackgroundAccentBrush}"
+                    BorderThickness="1" CornerRadius="5">
+                <c:LogPanel/>
+            </Border>
+        </ui:ThemeShadowChrome>
+
+    </Grid>
+</ui:Page>

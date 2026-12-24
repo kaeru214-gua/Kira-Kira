@@ -1,0 +1,52 @@
+﻿<Window x:Class="kirakira.WPF.Pages.SongCutWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="自动歌切" Width="660" Height="735" MinWidth="570" MinHeight="645"
+ Background="{DynamicResource MacCardBrush}" Foreground="{DynamicResource MacTextPrimaryBrush}"
+ WindowStartupLocation="CenterOwner">
+ <Grid Margin="26">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <StackPanel>
+   <DockPanel><Button DockPanel.Dock="Right" Click="EditLyrics" Padding="10,6" Margin="8,0,0,0">歌词模板</Button><Button DockPanel.Dock="Right" Click="OpenLibrary" Padding="12,6" Margin="8,0,0,0" ToolTip="放入以曲名命名的伴奏或原曲，再检测录播">本地曲库</Button><Button DockPanel.Dock="Right" Name="Open" Click="Choose" Padding="16,6">选择录播</Button>
+    <TextBlock FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center">自动歌切</TextBlock></DockPanel>
+   <DockPanel Margin="0,10,0,0">
+    <Button DockPanel.Dock="Right" Click="CheckVoice" Padding="8,4" Margin="6,0,0,0">声纹比对</Button><Button DockPanel.Dock="Right" Click="RecognizeSelected" Padding="10,4">识别选中片段</Button>
+    <CheckBox Name="Online" VerticalAlignment="Center" Content="在线识曲与人声对时" Margin="0,0,10,0"/>
+    <TextBlock Text="AudD 令牌" Margin="0,0,6,0" VerticalAlignment="Center"/>
+    <PasswordBox Name="KeyBox" Margin="0,0,10,0" ToolTip="留空使用 AudD 试用额度，令牌仅本次使用"/>
+   </DockPanel>
+   <DockPanel Margin="0,6,0,0"><TextBlock VerticalAlignment="Center" Text="AcoustID 应用密钥（粘贴自动保存）" Margin="0,0,8,0"/><Button DockPanel.Dock="Right" Click="RegisterKey" Margin="6,0,0,0" Padding="10,4">申请密钥</Button>
+    <Button DockPanel.Dock="Right" Click="StoreKey" Margin="6,0,0,0" Padding="10,4" ToolTip="保存在当前 Windows 账户下，清空后保存可删除">保存</Button>
+    <PasswordBox Name="AcoustBox" ToolTip="有密钥时先用本机指纹和时长查询 AcoustID，非商业使用"/></DockPanel>
+   <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,4,0,0">先查本地缓存，填入 AcoustID 密钥后会发送指纹与时长。AudD 栏填 off 可关闭音频回退。勾选后，本地录播和边录边切中每个未知片段向 AudD 发送最多两段各 12 秒音频。令牌留空用试用额度。曲名和歌手发往 LRCLIB，人声本机对时。</TextBlock>
+   <TextBlock Name="Result" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+   <TextBlock Name="LiveState" TextWrapping="Wrap" MaxHeight="44"/>
+   <TextBlock Margin="0,12,0,8" TextTrimming="CharacterEllipsis" Name="SourceLabel">按伴奏识别歌曲。可在录播旁放置同名 LRC，时间需与整场录播对齐。</TextBlock>
+  </StackPanel>
+  <ListBox Grid.Row="1" Name="Candidates" SelectionChanged="SelectCut" FontSize="15" Padding="6"/>
+  <StackPanel Grid.Row="2">
+   <StackPanel Name="Editor" IsEnabled="False">
+    <StackPanel Orientation="Horizontal" Margin="0,12,0,8">
+     <TextBlock VerticalAlignment="Center">开始</TextBlock><TextBox Name="Begin" Width="98" Margin="8,0,16,0"/>
+     <TextBlock VerticalAlignment="Center">结束</TextBlock><TextBox Name="Finish" Width="98" Margin="8,0,16,0"/>
+     <TextBlock Name="LyricsLabel" VerticalAlignment="Center"/>
+    </StackPanel>
+    <DockPanel Margin="0,0,0,8">
+     <ComboBox Name="TypeChoice" Width="106" SelectionChanged="UpdateTitle">
+      <ComboBoxItem>待确认</ComboBoxItem><ComboBoxItem>翻唱</ComboBoxItem><ComboBoxItem>翻跳</ComboBoxItem><ComboBoxItem>唱跳</ComboBoxItem><ComboBoxItem>演唱</ComboBoxItem><ComboBoxItem>舞蹈</ComboBoxItem>
+     </ComboBox>
+     <TextBlock Text="曲名" VerticalAlignment="Center" Margin="16,0,8,0"/>
+     <TextBox Name="TrackName" MaxLength="100" TextChanged="UpdateTitle"/>
+    </DockPanel>
+    <TextBox Name="ClipTitle" IsReadOnly="True" MaxLength="80" ToolTip="片段标题"/>
+   </StackPanel>
+   <TextBlock Name="Status" TextWrapping="Wrap" Margin="0,12" MaxHeight="58">伴奏可能包含背景音乐，请在投稿前核对导出的片段。</TextBlock>
+   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+    <Button Name="Stop" IsEnabled="False" Click="Cancel" Padding="12,6">取消</Button>
+    <Button Name="Save" IsEnabled="False" Click="Export" Margin="10,0" Padding="12,6">导出选中歌曲</Button>
+    <Button Name="View" IsEnabled="False" Click="Preview" Padding="12,6">播放成片</Button>
+    <Button Name="Send" IsEnabled="False" Margin="10,0,0,0" Click="Publish" Padding="12,6">转载投稿</Button>
+   </StackPanel>
+  </StackPanel>
+ </Grid>
+</Window>

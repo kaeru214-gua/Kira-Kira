@@ -1,0 +1,39 @@
+﻿<ui:Page
+    x:Class="kirakira.WPF.Pages.ToolboxRemuxPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:ui="http://schemas.modernwpf.com/2019"
+    xmlns:l="https://github.com/XAMLMarkupExtensions/WPFLocalizationExtension"
+    l:LocalizeDictionary.DesignCulture=""
+    l:ResxLocalizationProvider.DefaultAssembly="kirakira.WPF"
+    l:ResxLocalizationProvider.DefaultDictionary="Strings"
+    xmlns:local="clr-namespace:kirakira.WPF.Pages"
+    xmlns:model="clr-namespace:kirakira.WPF.Models"
+    xmlns:c="clr-namespace:kirakira.WPF.Converters"
+    mc:Ignorable="d" 
+    d:DesignHeight="450" d:DesignWidth="800"
+    Title="ToolboxRemuxPage">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="24,14,24,20">
+            <TextBlock FontSize="21" FontWeight="SemiBold" Text="转封装"/>
+            <TextBlock Margin="0,6,0,18" Foreground="{DynamicResource MacTextSecondaryBrush}" Text="保留原有画质和音轨，无需重新编码。"/>
+            <Border CornerRadius="12" Background="{DynamicResource MacCardBrush}" Padding="24,26">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <TextBlock Text="FLV" FontSize="25" FontWeight="Bold"/>
+                        <TextBlock Text="⟶" FontSize="24" Margin="22,0" Foreground="{DynamicResource MacAccentBrush}"/>
+                        <TextBlock Text="MP4" FontSize="25" FontWeight="Bold"/>
+                    </StackPanel>
+                    <TextBlock Text="选择录播文件，再指定 MP4 保存位置" Margin="0,10,0,20" HorizontalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                    <Button x:Name="ChooseFile" Style="{StaticResource MacAccentButtonStyle}" HorizontalAlignment="Center" Padding="24,8" Content="选择 FLV 文件" Click="RemuxButton_Click"/>
+                    <ProgressBar x:Name="RemuxBusy" Height="5" Margin="0,16,0,0" Visibility="Collapsed" IsIndeterminate="True"/>
+                    <TextBlock x:Name="RemuxStatus" TextWrapping="Wrap" TextAlignment="Center" Margin="0,10,0,0"/>
+                </StackPanel>
+            </Border>
+            <TextBlock Margin="0,20,0,8" FontSize="15" FontWeight="SemiBold" Text="处理建议"/>
+            <TextBlock Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap" LineHeight="24" Text="请使用已经结束的录播。大文件会占用磁盘带宽，录制期间建议稍后再处理。若原文件有损坏，请先修复再转封装。"/>
+        </StackPanel>
+    </ScrollViewer>
+</ui:Page>
