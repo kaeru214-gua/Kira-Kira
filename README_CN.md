@@ -36,7 +36,9 @@ Kira Kira（原 Gekota）是面向 Windows 的哔哩哔哩直播观看、录制�
 - `lib/whisper/ggml-base.bin`
 - `lib/shana/ShanaEncoder.sha`
 
-在开发者 PowerShell 中运行 `msbuild kirakira.sln /restore /p:Configuration=Release`。安装包使用 Inno Setup 6 和根目录下的 make_installer.iss 构建。
+在开发者 PowerShell 中运行 `msbuild kirakira.sln /restore /p:Configuration=Release`。安装包使用 Inno Setup 6 和根目录下的 make_installer.iss 构建。安装包面向 64 位 Windows，过滤 32 位 VLC 组件。
+
+如需从原始 Demucs 权重构建紧凑版，请先复制 Release 输出到单独的暂存目录。在安装了 PyTorch 的环境中运行 `python pack_demucs.py 原模型路径 暂存目录/lib/perform/demucs.pt`。脚本只转换可逐位还原的权重，回读校验通过后，再通过 Inno Setup 的 `/DAppSource=暂存目录` 打包。使用已发布的模型时可跳过转换。
 
 ## 开源许可
 

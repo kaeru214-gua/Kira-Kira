@@ -29,7 +29,7 @@ DefaultGroupName=kirakira
 DisableProgramGroupPage=yes
 OutputDir=dist
 OutputBaseFilename=kirakira-Setup-{#MyAppVersion}
-Compression=lzma2/fast
+Compression=lzma2/max
 SolidCompression=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -54,7 +54,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式(&D)"; GroupDescripti
 
 [Files]
 ; 排除：WebView2 浏览器缓存（含 B 站登录态）、日志、pdb、本机的个人配置与背景图
-Source: "{#AppSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "VoiceTest.exe*,CacheTest.exe*,VocalQa.exe*,Grow.exe*,SongTest.exe*,FinalScan.exe*,*.previous-*,*.next-*,*.backup.*,*.partial.*,*.WebView2\*,logs\*,*.pdb,*.log,history-*.json,LivePreferences.json,VideoPreferences.json,Thumbs.db,desktop.ini,path.json,path.backup.json,AppearanceSettings.json,BiliUploadSettings.json,DanmakuConvertSettings.json,VideoCompressSettings.json,AnnouncementState.json,user_session.json,default_background.jpg"
+Source: "{#AppSource}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "\libvlc\win-x86\*,VoiceTest.exe*,CacheTest.exe*,VocalQa.exe*,Grow.exe*,SongTest.exe*,FinalScan.exe*,*.previous-*,*.next-*,*.backup.*,*.partial.*,*.WebView2\*,logs\*,*.pdb,*.log,history-*.json,LivePreferences.json,VideoPreferences.json,Thumbs.db,desktop.ini,path.json,path.backup.json,AppearanceSettings.json,BiliUploadSettings.json,DanmakuConvertSettings.json,VideoCompressSettings.json,AnnouncementState.json,user_session.json,default_background.jpg"
 
 [InstallDelete]
 Type: files; Name: "{autoprograms}\Gekota.lnk"
