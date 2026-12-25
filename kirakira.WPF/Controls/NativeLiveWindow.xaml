@@ -78,12 +78,11 @@
                         <Button x:Name="FullscreenButton"  Width="28" Height="54" HorizontalAlignment="Right" Background="#88000000" Padding="0" Foreground="White" BorderThickness="0" FontSize="17" Click="FullscreenButton_Click" ToolTip="收起聊天"><Path x:Name="FullscreenButtonIcon" Style="{StaticResource PlayerIcon}" Data="M8,5 L15,12 8,19" /></Button>
                         <Border x:Name="ToolStrip" VerticalAlignment="Bottom" Padding="12,22,12,10">
                             <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000" Offset="0"/><GradientStop Color="#D9000000" Offset="1"/></LinearGradientBrush></Border.Background>
-                            <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Right"><StackPanel Orientation="Horizontal">
+                            <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left"><StackPanel Orientation="Horizontal">
                                 <Border VerticalAlignment="Center" Background="Transparent" CornerRadius="15"><Button x:Name="PauseLive" Style="{StaticResource LiveButton}" Padding="0" MinWidth="0" Width="34" Height="34"  ToolTip="播放 / 暂停" Click="PlayButton_Click"><ann:ThemeGlyph Icon="56" GlyphSize="28"><Grid Width="28" Height="28"><Path x:Name="PauseLiveIcon" Style="{StaticResource PlayerIcon}" Data="M6,4 H10 V20 H6Z M14,4 H18 V20 H14Z" Fill="White" /></Grid></ann:ThemeGlyph></Button></Border>
-                                <Button x:Name="CaptureButton" ToolTip="截图" AutomationProperties.Name="截图" ClickMode="Press" Click="CapturePressed" Style="{StaticResource LiveButton}" Padding="0" MinWidth="0" Width="34" Height="34">
-                                    <ann:ThemeGlyph Icon="57" GlyphSize="28"><Grid Width="28" Height="28"><Path Style="{StaticResource LiveIcon24}" Data="M3,7 H7 L9,4 H15 L17,7 H21 Q23,7 23,9 V19 Q23,21 21,21 H3 Q1,21 1,19 V9 Q1,7 3,7 Z M16.5,13.5 A4.5,4.5 0 1 1 7.5,13.5 A4.5,4.5 0 1 1 16.5,13.5 Z"/>
-                                </Grid></ann:ThemeGlyph></Button>
                                 <Button  ToolTip="重新连接" Style="{StaticResource LiveButton}" Padding="0" MinWidth="0" Width="34" Height="34" Click="Reconnect"><ann:ThemeGlyph Icon="58" GlyphSize="28"><Grid Width="28" Height="28"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource PlayerRefresh}"/></Grid></ann:ThemeGlyph></Button>
+                                <Button x:Name="MuteButton"   Click="ShowVolumeLevels" PreviewMouseWheel="LiveWheel" Style="{StaticResource LiveButton}" Padding="0" MinWidth="0" Width="34" Height="34" ToolTip="音量"><ann:ThemeGlyph Icon="59" GlyphSize="28"><Grid Width="28" Height="28"><Path x:Name="MuteButtonIcon" Style="{StaticResource LiveIcon24}" Data="M2,9 H6 L12,4 V20 L6,15 H2 Z M16,8 Q20,12 16,16 M19,5 Q26,12 19,19" /></Grid></ann:ThemeGlyph></Button>
+                                <Slider DockPanel.Dock="Right" x:Name="Sound" Foreground="{DynamicResource MacAccentBrush}" Visibility="Collapsed" Maximum="100" Value="60" ValueChanged="SetVolume" VerticalAlignment="Center" Margin="8,0"/>
                         <ToggleButton x:Name="DmTab" Click="PanelClick" ToolTip="弹幕设置" Foreground="White" Style="{StaticResource LiveTool}"><ann:ThemeGlyph Icon="55" GlyphSize="26"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource PlayerDm}"/></ann:ThemeGlyph></ToggleButton>
                                 <CheckBox x:Name="PlayerDm" MinWidth="0" Width="30" Height="34" Padding="0" IsChecked="True" Click="ToggleDan" Foreground="White" ToolTip="显示弹幕" Cursor="Hand" Margin="2,0">
     <CheckBox.Template><ControlTemplate TargetType="CheckBox">
@@ -97,10 +96,9 @@
                         <ToggleButton x:Name="ScTab" Click="PanelClick" ToolTip="醒目留言设置" Style="{StaticResource LiveTool}">
                             <Border CornerRadius="4" Background="#9954EA" Padding="2"><TextBlock Text="SC" Foreground="White" FontWeight="Bold" FontSize="12"/></Border>
                         </ToggleButton>
-                                <Button x:Name="MuteButton"   Click="ShowVolumeLevels" PreviewMouseWheel="LiveWheel" Style="{StaticResource LiveButton}" Padding="0" MinWidth="0" Width="34" Height="34" ToolTip="音量"><ann:ThemeGlyph Icon="59" GlyphSize="28"><Grid Width="28" Height="28"><Path x:Name="MuteButtonIcon" Style="{StaticResource LiveIcon24}" Data="M2,9 H6 L12,4 V20 L6,15 H2 Z M16,8 Q20,12 16,16 M19,5 Q26,12 19,19" /></Grid></ann:ThemeGlyph></Button>
-                                <Slider DockPanel.Dock="Right" x:Name="Sound" Foreground="{DynamicResource MacAccentBrush}" Visibility="Collapsed" Maximum="100" Value="60" ValueChanged="SetVolume" VerticalAlignment="Center" Margin="8,0"/>
-                                
-
+                                <Button x:Name="CaptureButton" ToolTip="截图" AutomationProperties.Name="截图" ClickMode="Press" Click="CapturePressed" Style="{StaticResource LiveButton}" Padding="0" MinWidth="0" Width="34" Height="34">
+                                    <ann:ThemeGlyph Icon="57" GlyphSize="28"><Grid Width="28" Height="28"><Path Style="{StaticResource LiveIcon24}" Data="M3,7 H7 L9,4 H15 L17,7 H21 Q23,7 23,9 V19 Q23,21 21,21 H3 Q1,21 1,19 V9 Q1,7 3,7 Z M16.5,13.5 A4.5,4.5 0 1 1 7.5,13.5 A4.5,4.5 0 1 1 16.5,13.5 Z"/>
+                                </Grid></ann:ThemeGlyph></Button>
                             </StackPanel></Viewbox>
                         </Border>
                     </Grid>
@@ -108,6 +106,7 @@
             </vlc:VideoView>
         </Grid>
         <Grid x:Name="ChatPanel" Grid.Column="1" Background="{DynamicResource MacContentBrush}">
+            <Grid x:Name="ChatBody">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <Border Background="{DynamicResource MacCardBrush}" Padding="14,10">
                 <StackPanel>
@@ -180,5 +179,7 @@
                 <TextBlock x:Name="SendState" Grid.Row="3" Margin="12,5,12,8"
                            Foreground="{DynamicResource MacTextSecondaryBrush}" FontSize="11" />
             </Grid>
+            <ContentControl x:Name="SongHost" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+        </Grid>
     </Grid>
 </UserControl>

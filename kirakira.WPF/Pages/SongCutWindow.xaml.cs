@@ -1,120 +1,236 @@
-﻿using System;
-using System.Diagnostics;
+using System;
 using System.IO;
+using System.Linq;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using kirakira.WPF.Services;
+using kirakira.Core;
 using Microsoft.Win32;
 
 namespace kirakira.WPF.Pages
 {
-    public partial class SongCutWindow : Window
+    public sealed class ToolboxSongsPage : Page
     {
-        string source="", output="";
-        CancellationTokenSource work;
-        bool submitted;
-        public SongCutWindow()
-        {
+        public ToolboxSongsPage(){Content=new SongCutPanel();}
+    }
+    public partial class SongCutPanel : UserControl
+    {
+        readonly DispatcherTimer pulse=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(650)};
+        CancellationTokenSource work,watch;
+        string room="",stamp="",key="",confirmed="";
+        bool playing,setting,compact;
+        SongCut selected;
+        int shown=-1;
+        internal event Action ReturnRequested;
+        public SongCutPanel(){
             InitializeComponent();
+            Loaded+=(s,e)=>SyncSongs();
+            Kind.ItemsSource=new[]{"待确认","翻唱","翻跳","唱跳","演唱","舞蹈"};
+            Online.IsChecked=VideoCompressSettings.Current.PerformancesOnline;
+            Loaded+=(s,e)=>{Tick();pulse.Start();};
+            Unloaded+=(s,e)=>{pulse.Stop();Player.Close();playing=false;Play.Content="播放";if(room!="")watch?.Cancel();};
+            SizeChanged+=(s,e)=>ArrangeView();
+            pulse.Tick+=(s,e)=>Tick();
+            Track.TextChanged+=(s,e)=>Review.Visibility=Visibility.Collapsed;
+            Kind.SelectionChanged+=(s,e)=>Review.Visibility=Visibility.Collapsed;
             AcoustBox.Password=SongCut.ReadAppKey();
-            DataObject.AddPastingHandler(AcoustBox,(sender,args)=>{
-                if(!args.DataObject.GetDataPresent(DataFormats.UnicodeText))return;
-                var key=(args.DataObject.GetData(DataFormats.UnicodeText) as string ?? "").Trim();
-                args.CancelCommand();
-                if(key.Length==0)return;
-                AcoustBox.Password=key;
-                StoreKey(sender,args);
+            LiveState.Text="选择录播开始识别，也可以在这里复核直播切片。";
+        }
+        private void SyncSongs(){
+            DetectSongs.IsChecked=VideoCompressSettings.Current.AutoPerformances;
+            PostSongs.IsChecked=VideoCompressSettings.Current.PublishPerformances;
+            PostSongs.IsEnabled=DetectSongs.IsChecked==true;
+        }
+        private void ChangeSongs(object sender,RoutedEventArgs e){
+            var options=VideoCompressSettings.Current;
+            options.AutoPerformances=DetectSongs.IsChecked==true;
+            options.PublishPerformances=options.AutoPerformances && PostSongs.IsChecked==true;
+            VideoCompressSettings.Save();
+            SyncSongs();
+        }
+        void ArrangeView(){
+            compact=ActualWidth<730;
+            bool open=selected!=null;
+            Grid.SetColumn(Details,compact?0:1);
+            DetailWidth.Width=compact?new GridLength(0):new GridLength(.54,GridUnitType.Star);
+            Layout.ColumnDefinitions[0].Width=new GridLength(compact?1:.46,GridUnitType.Star);
+            Browse.Visibility=compact&&open?Visibility.Collapsed:Visibility.Visible;
+            Details.Visibility=open?Visibility.Visible:Visibility.Collapsed;
+            ToList.Visibility=compact?Visibility.Visible:Visibility.Collapsed;
+            Player.Height=compact?Math.Max(105,Math.Min(220,(ActualWidth-50)*.5625)):Math.Max(160,Math.Min(300,ActualHeight*.34));
+        }
+        void Tick(){
+            var cards=SongCut.Board.Values.Where(c=>!c.Ignored && (room==""||SongCut.Room(c.Source)==room))
+                .OrderByDescending(c=>c.Source).ThenByDescending(c=>c.Start).ToList();
+            var mark=string.Join("|",cards.Select(c=>c.Stem+"#"+c.Revision));
+            if(mark!=stamp){
+                stamp=mark;setting=true;
+                Candidates.ItemsSource=cards;
+                if(selected!=null && !cards.Contains(selected)){selected=null;Player.Close();}
+                Candidates.SelectedItem=selected;setting=false;
+                if(selected==null && cards.Count>0 && !compact)Candidates.SelectedIndex=0;
+                ArrangeView();
+            }
+            Empty.Visibility=cards.Count==0?Visibility.Visible:Visibility.Collapsed;
+            if(selected!=null && shown!=selected.Revision)Bind();
+            if(playing && Player.NaturalDuration.HasTimeSpan){
+                setting=true;Position.Maximum=Player.NaturalDuration.TimeSpan.TotalSeconds;Position.Value=Player.Position.TotalSeconds;setting=false;
+            }
+        }
+        void SelectCut(object sender,SelectionChangedEventArgs e){
+            if(setting || !(Candidates.SelectedItem is SongCut cut))return;
+            selected=cut;playing=false;Player.Close();Play.Content="播放";Status.Text="";Bind();ArrangeView();
+        }
+        void Bind(){
+            var c=selected;shown=c.Revision;
+            Track.Text=c.Track;Kind.SelectedItem=c.Kind;
+            Begin.Text=TimeSpan.FromSeconds(c.Start).ToString("c");Finish.Text=TimeSpan.FromSeconds(c.End).ToString("c");
+            Info.Text=Path.GetFileName(c.Source)+"\n"+c.Note+"\n"+c.Provider+" "+c.Artist+" "+c.Recognition+"\n"+c.VoiceReport;
+            Summary.Text=c.Kind=="翻跳"?"翻跳不添加歌词":File.Exists(c.PreparedAss)?"歌词字幕已准备 · 投稿前请核对":"暂未取得字幕";
+            Ass.IsEnabled=File.Exists(c.PreparedAss);
+            Editor.IsEnabled=c.Ready && work==null;
+            Review.Visibility=Visibility.Collapsed;
+            Play.IsEnabled=File.Exists(c.Saved)||File.Exists(c.Rendered);
+            if(!playing && Play.IsEnabled){
+                Player.Source=new Uri(File.Exists(c.Rendered)?c.Rendered:c.Saved); Player.ScrubbingEnabled=true;Player.Pause();
+                Position.Maximum=Math.Max(1,c.End-c.Start);
+            }
+        }
+        void ShowList(object s,RoutedEventArgs e){Player.Close();playing=false;selected=null;Candidates.SelectedIndex=-1;ArrangeView();}
+        void Back(object s,RoutedEventArgs e){watch?.Cancel();Player.Close();ReturnRequested?.Invoke();}
+        void PlayClick(object s,RoutedEventArgs e){
+            if(Player.Source==null)Bind();
+            if(playing)Player.Pause();else Player.Play();playing=!playing;Play.Content=playing?"暂停":"播放";
+        }
+        void Seek(object s,RoutedPropertyChangedEventArgs<double> e){if(!setting && Player!=null)Player.Position=TimeSpan.FromSeconds(e.NewValue);}
+        void Ended(object s,RoutedEventArgs e){Player.Stop();playing=false;Play.Content="播放";}
+        void MediaError(object s,ExceptionRoutedEventArgs e){playing=false;Play.Content="播放";Status.Text="当前系统无法预览此视频编码";}
+        void Cancel(object s,RoutedEventArgs e)=>work?.Cancel();
+        async Task Busy(Func<CancellationToken,Task> fn){
+            if(work!=null)return;
+            work=new CancellationTokenSource();Open.IsEnabled=Editor.IsEnabled=Candidates.IsEnabled=false;
+            Stop.Visibility=Visibility.Visible;
+            try{await fn(work.Token);}
+            catch(OperationCanceledException){Status.Text="已取消";}
+            catch(Exception ex){Status.Text=ex.Message;}
+            finally{work.Dispose();work=null;Open.IsEnabled=Candidates.IsEnabled=true;Stop.Visibility=Visibility.Collapsed;Tick();if(selected!=null)Bind();}
+        }
+        async void Choose(object sender,RoutedEventArgs e){
+            var d=new OpenFileDialog{Filter="录播|*.mp4;*.flv;*.mkv;*.ts;*.mov;*.m4s"};
+            if(d.ShowDialog()!=true)return;
+            string file=d.FileName;
+            var folder=Path.Combine(Path.GetDirectoryName(file),"歌舞切片",Path.GetFileNameWithoutExtension(file));
+            LiveState.Text=Path.GetFileName(file);
+            bool online=Online.IsChecked==true;key=KeyBox.Password;
+            await Busy(async ct=>{
+                Status.Text="检测伴奏…";
+                var progress=new Progress<string>(x=>Status.Text=x);
+                var cuts=await Task.Run(()=>SongCut.Scan(file,ct,progress),ct);
+                int n=0,failed=0;
+                foreach(var c in cuts){
+                    ct.ThrowIfCancellationRequested();
+                    Status.Text="正在分析 "+(++n)+" / "+cuts.Count;
+                    try{await Task.Run(()=>c.Inspect(file,folder,online,ct,key),ct);}
+                    catch(Exception) when(!ct.IsCancellationRequested){failed++;}
+                    Tick();
+                }
+                Status.Text="分析完成 · "+SongCut.Board.Values.Count(c=>c.Source==file)+" 段"+(failed>0?" · "+failed+" 段未完成":"");
             });
-            Begin.TextChanged += (s,e)=>ResetExport();
-            Finish.TextChanged += (s,e)=>ResetExport();
-            Closing += (s,e)=> {
-                if(work==null) watch.Cancel();
-                if(work!=null) { e.Cancel=true; if(Stop.IsEnabled) work.Cancel(); }
-            };
         }
 
-        readonly CancellationTokenSource watch=new CancellationTokenSource();
-        public string Watching { get; private set; }
-        bool loading;
-        void UpdateTitle(object sender,RoutedEventArgs e)
-        {
-            if(loading || !(Candidates.SelectedItem is SongCut c) || TypeChoice.SelectedIndex<0) return;
-            var oldKind=c.Kind;
-            c.Kind=((ComboBoxItem)TypeChoice.SelectedItem).Content.ToString();
-            var old=c.Track;
-            c.Track=TrackName.Text.Trim().Trim('《','》');
-            if(c.Track!=old || oldKind!=c.Kind) {c.Saved="";ResetExport();}
-            if(c.Track!=old) { c.Artist=c.Alignment=c.Recognition=Result.Text=""; }
-            ClipTitle.Text="【"+SongCut.Anchor(source)+"】"+(c.Kind=="唱跳"?"翻唱（唱跳）":c.Kind)+"《"+(c.Track==""?"曲名待确认":c.Track)+"》";
-        }
-        public async void Follow(string file,Func<bool> active)
-        {
-            Watching=source=file;
-            Open.Visibility=Visibility.Collapsed;
-            SourceLabel.Text=Path.GetFileName(file);
-            var token=watch.Token;
-            if(VideoCompressSettings.Current.AutoPerformances)
-            {
-                try
-                {
-                    Status.Text="后台自动歌切已开启，可关闭此窗口。歌词就绪后在工具箱查看压制进度。";
-                    while(active() && VideoCompressSettings.Current.AutoPerformances)
-                    {
-                        LiveState.Text=SongCut.Notice(file);
-                        await Task.Delay(1500,token);
-                    }
-                }
-                catch(OperationCanceledException) {}
-                finally { Watching=null; }
-                return;
-            }
+        internal async void Follow(IRoom host,LivePlaybackServer server,string root){
+            watch?.Cancel();watch=new CancellationTokenSource();
+            var ct=watch.Token;
+            room=host.RoomConfig.RoomId.ToString();
+            Open.Visibility=Visibility.Collapsed;ReturnChat.Visibility=Visibility.Visible;
+            Settings.IsExpanded=false;compact=true;Tick();
             var scan=new SongCut.LiveScan();
-            string folder=Path.Combine(Path.GetDirectoryName(file),"歌舞切片");
-            var cuts=new System.Collections.ObjectModel.ObservableCollection<SongCut>();
-            Candidates.ItemsSource=cuts;
-            Status.Text="边录边切已开启。可最小化此窗口，关闭会停止检测。";
-            try
-            {
-                for(;;)
-                {
-                    bool final=!active();
-                    try
-                    {
-                        LiveState.Text="正在分析录制音频…";
-                        var ready=await Task.Run(()=>scan.Poll(file,final,token),token);
-                        foreach(var c in ready)
-                        {
-                            token.ThrowIfCancellationRequested();
-                            await Match(c,token);
-                            LiveState.Text="正在保存歌舞片段 "+TimeSpan.FromSeconds(c.Start);
-                            var name=Path.GetFileNameWithoutExtension(file)+"-"+c.Start+"-"+c.End;
-                            var label=string.Join("_",(c.Kind+"-"+(c.Track==""?"曲名待确认":c.Track)).Split(Path.GetInvalidFileNameChars()));
-                            if(label.Length>48) label=label.Substring(0,48);
-                            var path=Path.Combine(folder,name+"-"+label+".mp4");
-                            if(!File.Exists(path)) await Task.Run(()=>c.Export(file,path,token,true),token);
-                            c.Saved=path;
-                            scan.Accept(c);
-                            cuts.Add(c);
-                            if(cuts.Count==1) Candidates.SelectedIndex=0;
-                        }
-                        LiveState.Text=(final?"录制已结束":"正在跟随录制")+" · 已分析 "+TimeSpan.FromSeconds(scan.Seconds)+" · 已保存 "+cuts.Count+" 段";
+            var folder=Path.Combine(root,room+"-"+string.Join("_",(host.Name??"直播").Split(Path.GetInvalidFileNameChars())),"歌舞切片",DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            try{
+                while(!ct.IsCancellationRequested){
+                    if(!VideoCompressSettings.Current.AutoPerformances){
+                        LiveState.Text="自动识别已关闭 · 已有片段可继续复核";
+                        await Task.Delay(800,ct);continue;
                     }
-                    catch(IOException ex) when(!final) { LiveState.Text="等待录制数据，稍后重试 · "+ex.Message; }
-                    if(final) break;
-                    await Task.Delay(20000,token);
+                    var path=host.CurrentRecordFilePath;
+                    if(host.Recording && !string.IsNullOrEmpty(path)){
+                        SongCut.Watch(host);LiveState.Text=SongCut.Notice(path);
+                    }else if(server!=null){
+                        string temp=null;
+                        try{
+                            var source=server.EditorSource();
+                            if(source.Dvr)temp=source.Path;
+                            LiveState.Text="持续检测中 · "+TimeSpan.FromSeconds((int)source.Duration).ToString(@"hh\:mm\:ss");
+                            if(source.Duration>scan.Seconds+10){
+                                var cuts=await Task.Run(()=>scan.Poll(source.Path,false,ct),ct);
+                                foreach(var cut in cuts){
+                                    if(!VideoCompressSettings.Current.AutoPerformances)break;
+                                    bool online=Online.IsChecked==true;var token=KeyBox.Password;
+                                    var dest=source.Dvr?folder:Path.Combine(Path.GetDirectoryName(source.Path),"歌舞切片",Path.GetFileNameWithoutExtension(source.Path));
+                                    await Task.Run(()=>cut.Inspect(source.Path,dest,online,ct,token),ct);
+                                    scan.Accept(cut);
+                                }
+                            }
+                        }catch(Exception ex) when(!ct.IsCancellationRequested){LiveState.Text=ex.Message;}
+                        finally{if(temp!=null && File.Exists(temp))File.Delete(temp);}
+                    }else LiveState.Text="等待直播回放缓存";
+                    await Task.Delay(10000,ct);
                 }
-            }
-            catch(OperationCanceledException) {}
-            catch(Exception ex) { LiveState.Text="跟随已停止 · "+ex.Message; }
-            finally { Watching=null; }
+            }catch(OperationCanceledException){}catch(Exception ex){LiveState.Text=ex.Message;}
         }
+
+        string Type=>Kind.SelectedItem as string??"待确认";
+        async void Recheck(object s,RoutedEventArgs e){
+            if(Online.IsChecked!=true){Status.Text="请先在下方开启在线识曲";return;}
+            var c=selected;string track=Track.Text.Trim(),kind=Type,token=KeyBox.Password;
+            await Busy(async ct=>{Status.Text="正在重新识别";await Task.Run(()=>c.Recheck(track,kind,token,ct),ct);Status.Text=c.Recognition;});
+        }
+        void ImportAss(object s,RoutedEventArgs e){
+            var d=new OpenFileDialog{Filter="ASS 字幕|*.ass"};
+            if(d.ShowDialog()!=true)return;
+            selected.PreparedAss=d.FileName;selected.Track=Track.Text.Trim();selected.Kind=Type;Bind();
+        }
+        void SeeAss(object s,RoutedEventArgs e){
+            try{Process.Start(new ProcessStartInfo(selected.PreparedAss){UseShellExecute=true});}catch(Exception ex){Status.Text=ex.Message;}
+        }
+        void Ignore(object s,RoutedEventArgs e){selected.Ignored=true;ShowList(s,e);Tick();}
+        void Dismiss(object s,RoutedEventArgs e)=>Review.Visibility=Visibility.Collapsed;
+        void Confirm(object s,RoutedEventArgs e){
+            try{
+                var meta=SongCut.Metadata(selected.Source,Track.Text.Trim(),Type);
+                confirmed=Track.Text.Trim()+"|"+Type;
+                Meta.Text=meta.Title+"\n"+meta.Source+"\n"+meta.Tags+"\n"+meta.Desc;
+                Review.Visibility=Visibility.Visible;
+            }catch(Exception ex){Status.Text=ex.Message;}
+        }
+        async void Submit(object s,RoutedEventArgs e){if(confirmed==Track.Text.Trim()+"|"+Type)await Queue(true);}
+        async void Encode(object s,RoutedEventArgs e)=>await Queue(false);
+        async Task Queue(bool upload){
+            var c=selected;string name=Track.Text.Trim(),kind=Type;
+            if(Begin.Text!=TimeSpan.FromSeconds(c.Start).ToString("c")||Finish.Text!=TimeSpan.FromSeconds(c.End).ToString("c")){
+                Status.Text="修改时间后请另存片段并重新识别";return;}
+            Player.Close();playing=false;
+            await Busy(async ct=>{await Task.Run(()=>c.Approve(name,kind,upload,ct),ct);Status.Text="已加入切片优先队列";});
+        }
+        async void LocalExport(object s,RoutedEventArgs e){
+            var c=selected;
+            if(!TimeSpan.TryParse(Begin.Text,out var a)||!TimeSpan.TryParse(Finish.Text,out var b)||b<=a||a.TotalSeconds<c.Start||b.TotalSeconds>c.End){
+                Status.Text="请在当前片段范围内设置起止时间";return;}
+            var other=new SongCut{Start=(int)a.TotalSeconds-c.Start,End=(int)b.TotalSeconds-c.Start,Kind=Type,Track=Track.Text.Trim()};
+            var folder=Path.Combine(Path.GetDirectoryName(c.Saved),"调整-"+DateTime.Now.ToString("yyyyMMddHHmmss"));
+            await Busy(async ct=>{await Task.Run(()=>other.Inspect(c.Saved,folder,false,ct),ct);Status.Text="已另存为新片段";});
+        }
+
         void EditLyrics(object sender,RoutedEventArgs e)
         {
             var menu=new ContextMenu{PlacementTarget=(Button)sender,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
             foreach(var item in new[]{"22632424 贝拉","22637261 嘉然","22625027 乃琳","30849777 心宜","30858592 思诺","Default 通用"})
             {
+                if(!item.StartsWith("Default") && Path.GetFileName(SongCut.StylePath(item.Split(' ')[0]))=="Default.ass")continue;
                 var entry=new MenuItem{Header=item.Split(' ')[1]+" · Aegisub"};
                 entry.Click+=(_,__)=>{
                     try
@@ -143,44 +259,6 @@ namespace kirakira.WPF.Pages
             }
             catch(Exception ex) { Status.Text=ex.Message; }
         }
-        async Task Match(SongCut cut,CancellationToken ct)
-        {
-            if(Online.IsChecked!=true) return;
-            Online.IsEnabled=false;
-            var key=KeyBox.Password;
-            cut.AcoustKey=AcoustBox.Password;
-            Result.Text="正在识曲并核对现场人声…";
-            try { await Task.Run(()=>cut.Enrich(source,key,ct),ct); }
-            finally { Online.IsEnabled=true; }
-            Result.Text=cut.Provider+" "+cut.Artist+"  "+cut.Recognition;
-        }
-
-        async void CheckVoice(object sender,RoutedEventArgs e)
-        {
-            if(!(Candidates.SelectedItem is SongCut cut)) { Status.Text="请先选择片段";return; }
-            await Busy(async ct=>{
-                Status.Text="本地人声分离与声纹分析中…";
-                await Task.Run(()=>cut.AnalyzeVoice(source,ct),ct);
-                foreach(ComboBoxItem item in TypeChoice.Items)
-                    if(item.Content.ToString()==cut.Kind) { TypeChoice.SelectedItem=item; break; }
-                Result.Text=Status.Text=cut.VoiceReport;
-            });
-        }
-
-        async void RecognizeSelected(object sender,RoutedEventArgs e)
-        {
-            if(Online.IsChecked!=true) { Status.Text="请先勾选在线识曲与人声对时"; return; }
-            if(!(Candidates.SelectedItem is SongCut cut)) { Status.Text="请先选中一个片段"; return; }
-            await Busy(async ct=>{
-                await Match(cut,ct);
-                loading=true;
-                TrackName.Text=cut.Track;
-                loading=false;
-                UpdateTitle(this,e);
-                Status.Text=cut.Alignment==""?cut.Recognition:"已匹配歌词，请重新导出以压入字幕";
-            });
-        }
-
         void RegisterKey(object sender,RoutedEventArgs e)
         {
             try
@@ -199,115 +277,6 @@ namespace kirakira.WPF.Pages
                 Status.Text=AcoustBox.Password.Length==0?"已清除应用密钥":"已保存，后台歌切和手动识曲将自动读取。";
             }
             catch(Exception ex){Status.Text=ex.Message;}
-        }
-        void ResetExport()
-        {
-            output="";
-            View.IsEnabled=Send.IsEnabled=submitted=false;
-        }
-        void Cancel(object sender,RoutedEventArgs e) => work?.Cancel();
-        async Task Busy(Func<CancellationToken,Task> action)
-        {
-            if(work!=null) return;
-            work=new CancellationTokenSource();
-            Open.IsEnabled=Candidates.IsEnabled=Editor.IsEnabled=Save.IsEnabled=View.IsEnabled=Send.IsEnabled=false;
-            Stop.IsEnabled=true;
-            try { await action(work.Token); }
-            catch(OperationCanceledException) { Status.Text="已取消"; }
-            catch(Exception ex) { Status.Text=ex.Message; }
-            finally
-            {
-                work.Dispose();
-                work=null;
-                Stop.IsEnabled=false;
-                Open.IsEnabled=Candidates.IsEnabled=true;
-                Save.IsEnabled=Editor.IsEnabled=Candidates.SelectedItem!=null;
-                submitted=(Candidates.SelectedItem as SongCut)?.Submitted==true;
-                View.IsEnabled=File.Exists(output);
-                Send.IsEnabled=View.IsEnabled && !submitted && SongCut.Room(source)!="";
-            }
-        }
-        async void Choose(object sender,RoutedEventArgs e)
-        {
-            var dialog=new OpenFileDialog{Filter="录播|*.mp4;*.flv;*.mkv;*.ts;*.mov;*.m4s"};
-            if(dialog.ShowDialog(this)!=true) return;
-            source=dialog.FileName;
-            SourceLabel.Text=Path.GetFileName(source);
-            Candidates.ItemsSource=null;
-            ResetExport();
-            await Busy(async ct=>{
-                Status.Text="正在检测伴奏…";
-                var progress=new Progress<string>(x=>Status.Text=x);
-                var cuts=await Task.Run(()=>SongCut.Scan(source,ct,progress),ct);
-                foreach(var candidate in cuts) await Match(candidate,ct);
-                Candidates.ItemsSource=cuts;
-                if(cuts.Count>0) Candidates.SelectedIndex=0;
-                Status.Text=cuts.Count==0?"未发现持续一分钟以上的明显伴奏。":$"找到 {cuts.Count} 段候选。请核对时间和标题，导出后可播放检查。";
-            });
-        }
-        void SelectCut(object sender,SelectionChangedEventArgs e)
-        {
-            ResetExport();
-            if(!(Candidates.SelectedItem is SongCut cut)) return;
-            loading=true;
-            Begin.Text=TimeSpan.FromSeconds(cut.Start).ToString("c");
-            Finish.Text=TimeSpan.FromSeconds(cut.End).ToString("c");
-            TrackName.Text=cut.Track;
-            Result.Text=cut.Provider+" "+cut.Artist+"  "+cut.Recognition;
-            foreach(ComboBoxItem item in TypeChoice.Items) if(item.Content.ToString()==cut.Kind) TypeChoice.SelectedItem=item;
-            loading=false;
-            UpdateTitle(this,e);
-            output=cut.Saved;
-            submitted=cut.Submitted;
-            Editor.IsEnabled=Save.IsEnabled=work==null;
-            View.IsEnabled=work==null && File.Exists(output);
-            Send.IsEnabled=View.IsEnabled && !submitted && SongCut.Room(source)!="";
-            LyricsLabel.Text=cut.Alignment!=""?"人声对时":File.Exists(Path.ChangeExtension(source,".lrc"))?"检测到同名 LRC":"无同名歌词";
-        }
-        async void Export(object sender,RoutedEventArgs e)
-        {
-            if(!TimeSpan.TryParse(Begin.Text,out var a)|| !TimeSpan.TryParse(Finish.Text,out var b)||
-                a.TotalSeconds<0 || b.TotalSeconds>a.TotalSeconds+1800 || b<=a || b.TotalSeconds>int.MaxValue)
-            { Status.Text="请检查起止时间，单段最长 30 分钟"; return; }
-            var dialog=new SaveFileDialog{OverwritePrompt=false,Filter="MP4 视频|*.mp4",FileName=string.Join("_",ClipTitle.Text.Split(Path.GetInvalidFileNameChars()))+".mp4"};
-            if(dialog.ShowDialog(this)!=true) return;
-            if(File.Exists(dialog.FileName)) { Status.Text="该文件已存在，请换一个文件名"; return; }
-            ResetExport();
-            await Busy(async ct=>{
-                Status.Text="正在导出，请稍候…";
-                var cut=new SongCut{Start=(int)a.TotalSeconds,End=(int)b.TotalSeconds,Kind=((SongCut)Candidates.SelectedItem).Kind,Alignment=((SongCut)Candidates.SelectedItem).Alignment};
-                bool lyrics=cut.EmbeddedLyrics;
-                await Task.Run(()=>cut.Export(source,dialog.FileName,ct),ct);
-                output=dialog.FileName;
-                var selected=(SongCut)Candidates.SelectedItem;
-                selected.Start=cut.Start; selected.End=cut.End;
-                selected.Saved=output;
-                Status.Text=(lyrics?"已压入歌词":"无匹配歌词")+" · "+output+
-                    (SongCut.Room(source)==""?"（未识别房间，请通过投稿页填写来源）":"");
-            });
-        }
-        void Preview(object sender,RoutedEventArgs e)
-        {
-            try { Process.Start(new ProcessStartInfo(output){UseShellExecute=true}); }
-            catch(Exception ex) { Status.Text=ex.Message; }
-        }
-        async void Publish(object sender,RoutedEventArgs e)
-        {
-            var selected=(SongCut)Candidates.SelectedItem;
-            if(selected.Submitted || !File.Exists(output) || output!=selected.Saved)
-            {Status.Text="请核对投稿记录和当前成片，再重新导出";return;}
-            if(selected.Kind=="待确认" || selected.Track=="") { Status.Text="请先确认表演类型并补全曲名"; return; }
-            var metadata=SongCut.Metadata(source,selected.Track,selected.Kind);
-            var title=metadata.Title;
-            var room=SongCut.Room(source);
-            if(title.Length>80 || room=="") { Status.Text="请检查标题和房间号"; return; }
-            if(MessageBox.Show(this,"确认公开转载以下成片？\n"+title+"\n"+output+"\n来源直播间 "+room+"\n标签 "+metadata.Tags+"\n简介 "+metadata.Desc,
-                "转载投稿",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
-            await Busy(async ct=>{
-                var bv=await SongCut.PublishAsync(output,metadata,new Progress<string>(x=>Status.Text=x),ct,
-                    ()=>Dispatcher.Invoke(()=>{selected.Submitted=submitted=true; Stop.IsEnabled=false;}));
-                Status.Text="投稿已提交 "+bv;
-            });
         }
     }
 }

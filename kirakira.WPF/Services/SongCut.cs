@@ -111,14 +111,21 @@ namespace kirakira.WPF.Services
         static readonly Dictionary<string,string> Themes=new Dictionary<string,string>{
             {"22632424","DB7D74"},{"22637261","E799B0"},{"22625027","576690"},
             {"30849777","C93773"},{"30858592","7252C0"}};
-        public static string Room(string path) => Themes.Keys.FirstOrDefault(id=>Regex.IsMatch(path,@"(?<!\d)"+id+@"(?!\d)")) ?? "";
+        public static string Room(string path)
+        {
+            var dvr=Regex.Match(path??"", @"[\\/](\d+)[\\/]editor-[0-9a-f]+\.m3u8$",RegexOptions.IgnoreCase);
+            if(dvr.Success)return dvr.Groups[1].Value;
+            var folder=Regex.Match(path??"", @"(?:^|[\\/])(\d{5,10})-[^\\/]+[\\/]",RegexOptions.RightToLeft);
+            if(folder.Success)return folder.Groups[1].Value;
+            return Themes.Keys.FirstOrDefault(id=>Regex.IsMatch(path??"", @"(?<!\d)"+id+@"(?!\d)")) ?? "";
+        }
         static string Time(int cs) => TimeSpan.FromMilliseconds(cs*10.0).ToString(@"h\:mm\:ss\.ff");
         // LRC timestamps are relative to the full recording, not to the exported clip.
         public bool EmbeddedLyrics {get;private set;}
         public string Lyrics(string file,CancellationToken token=default)
         {
             var lrc=Path.ChangeExtension(file,".lrc");
-            if(Alignment=="" && !File.Exists(lrc)) return "";
+            if(Alignment=="" && (vocalCheckStarted || !File.Exists(lrc))) return "";
             var cues=new SortedDictionary<int,string>();
             var stamp=new Regex(@"\[(\d{1,4}):([0-5]\d)(?:\.(\d{1,3}))?\]");
             var text=Alignment!=""?Alignment:File.ReadAllText(lrc);
@@ -313,7 +320,8 @@ namespace kirakira.WPF.Services
             var scores=pending.ToDictionary(c=>c,c=>new Dictionary<string,double>(StringComparer.OrdinalIgnoreCase));
             try
             {
-                foreach(string file in Directory.EnumerateFiles(Library))
+                foreach(string file in new[]{Library,Path.Combine(Library,"原唱")}
+                    .Where(Directory.Exists).SelectMany(dir=>Directory.EnumerateFiles(dir)))
                 {
                     token.ThrowIfCancellationRequested();
                     if(!Regex.IsMatch(file,@"\.(flac|mp3|wav|m4a|aac|ogg|mp4)$",RegexOptions.IgnoreCase)) continue;
@@ -339,7 +347,11 @@ namespace kirakira.WPF.Services
                 {
                     var ordered=scores[c].OrderByDescending(kv=>kv.Value).Take(2).ToArray();
                     if(ordered.Length>0 && ordered[0].Value>=.78 && (ordered.Length==1 || ordered[0].Value-ordered[1].Value>.08))
-                        c.Track=ordered[0].Key;
+                    {
+                        var pair=ordered[0].Key.Split(new[]{" - "},2,StringSplitOptions.None);
+                        c.Track=pair.Last().Trim();
+                        if(pair.Length==2)c.Artist=pair[0].Trim();
+                    }
                 }
             }
             catch(UnauthorizedAccessException) {}

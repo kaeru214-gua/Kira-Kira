@@ -1,0 +1,105 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Collections.Concurrent;
+using System.Windows.Media.Imaging;
+using Newtonsoft.Json;
+
+namespace kirakira.WPF.Services
+{
+    public sealed partial class SongCut
+    {
+        internal static readonly ConcurrentDictionary<string,SongCut> Board=new ConcurrentDictionary<string,SongCut>(StringComparer.OrdinalIgnoreCase);
+        internal string Source="", Stem="", Note="", Rendered="", PreparedAss="";
+        internal volatile bool Ready, Processing, Ignored;
+        internal int Revision;
+        public string Label => string.IsNullOrWhiteSpace(Track)?"曲名待确认":Track;
+        public string Range => Kind+"   "+TimeSpan.FromSeconds(Start).ToString(@"hh\:mm\:ss")+" – "+TimeSpan.FromSeconds(End).ToString(@"hh\:mm\:ss");
+        public string Badge => Note;
+        public BitmapImage ClipPoster {get;private set;}
+        internal void Mark(string text,bool ready=false){
+            Note=text;Ready=ready;Interlocked.Increment(ref Revision);
+        }
+        internal bool Register(string source,string stem){
+            Source=source;Stem=stem;
+            if(!Board.TryAdd(stem,this))return false;
+            Mark("正在提取片段");return true;
+        }
+        internal void MakePoster(string file,CancellationToken ct){
+            if(ClipPoster!=null)return;
+            try{
+                using(var ms=new MemoryStream()){
+                    Run(Path.GetDirectoryName(file),$"-ss 3 -i \"{file}\" -frames:v 1 -vf scale=320:-2 -f image2pipe -c:v mjpeg -",s=>s.CopyTo(ms),ct);
+                    ms.Position=0;
+                    var img=new BitmapImage();img.BeginInit();img.CacheOption=BitmapCacheOption.OnLoad;
+                    img.StreamSource=ms;img.EndInit();img.Freeze();ClipPoster=img;Interlocked.Increment(ref Revision);
+                }
+            }catch(Exception) when(!ct.IsCancellationRequested){}
+        }
+
+        internal async Task Inspect(string source,string folder,bool online,CancellationToken ct,string key=""){
+            if(IsOutro(source,ct))return;
+            Directory.CreateDirectory(folder);
+            var stem=Path.Combine(folder,Start+"-"+End);
+            if(File.Exists(stem+".queued") || !Register(source,stem))return;
+            try{
+                Saved=stem+".mp4";
+                if(!File.Exists(Saved))Export(source,Saved,ct,true,true);
+                if(Path.GetExtension(source).Equals(".m3u8",StringComparison.OrdinalIgnoreCase)){
+                    End-=Start;Start=0;Source=Saved;
+                    await Prepare(Saved,Saved,stem,ct,true,online,key).ConfigureAwait(false);
+                }else await Prepare(source,Saved,stem,ct,true,online,key).ConfigureAwait(false);
+            }catch(Exception e){Mark("处理未完成 · "+e.Message,File.Exists(Saved));throw;}
+        }
+
+        internal async Task Approve(string track,string kind,bool upload,CancellationToken ct){
+            lock(this){
+                if(!Ready || Processing || Submitted || Ignored)throw new InvalidOperationException("当前片段不可提交");
+                Processing=true;
+            }
+            try{
+                if(string.IsNullOrWhiteSpace(track) || !(kind=="翻唱" || kind=="翻跳" || kind=="唱跳"))
+                    throw new InvalidOperationException("请核对曲名和类型");
+                if(upload && (Room(Source)=="" || (UserSessionStore.Load()?.Uid??0)<=0))
+                    throw new InvalidOperationException("请登录并确认片段所属直播间");
+                if(File.Exists(Stem+".submitted") || File.Exists(Stem+".kiradance.submitted") || File.Exists(Stem+".queued"))
+                    throw new InvalidOperationException("请先核对已有任务，避免重复投稿");
+                if(!File.Exists(Saved))throw new IOException("片段文件不可用");
+                if(Track!=track && kind!="翻跳" && !string.IsNullOrEmpty(PreparedAss))
+                    throw new InvalidOperationException("改曲名后请重新识别字幕");
+                Track=track;Kind=kind;
+                var meta=Metadata(Source,track,kind);
+                if(meta.Title.Length>80)throw new InvalidOperationException("标题超过 80 字");
+                var ass=NeedsLyrics && File.Exists(PreparedAss)?File.ReadAllText(PreparedAss):"";
+                if(NeedsLyrics && !ass.Split('\n').Any(x=>x.StartsWith("Dialogue:")))
+                    throw new InvalidOperationException("缺少歌词，请先重新识别或导入字幕");
+                if(Math.Abs((MediaProbe.Probe(Saved)?.DurationSec??0)-(End-Start))>2)
+                    throw new InvalidOperationException("片段时长异常，不能提交");
+                ct.ThrowIfCancellationRequested();
+                await QueueClip(Source,Saved,Stem,ass,true,upload).ConfigureAwait(false);
+            }finally{Processing=false;}
+        }
+
+        internal async Task Recheck(string track,string kind,string key,CancellationToken ct){
+            if(!Ready || Processing)return;
+            Processing=true;
+            try{
+                if(track!=Track){Artist="";matchedName="";songOriginMs=null;neteaseId=0;singleSignature=false;}
+                Track=track;Kind=kind;PreparedAss="";
+                await RecognitionGate.WaitAsync(ct).ConfigureAwait(false);
+                try{await Enrich(Source,key,ct).ConfigureAwait(false);}finally{RecognitionGate.Release();}
+                SaveReview(Source,Stem,NeedsLyrics?Lyrics(Source,ct):"",ct);
+                Mark("待确认 · "+Recognition,true);
+            }finally{Processing=false;}
+        }
+        void SaveReview(string source,string stem,string ass,CancellationToken ct){
+            if(!NeedsLyrics)return;
+            var text=VocalReviewRequired && draftRows.Count>0?DraftAss(source,ct):ass;
+            if(string.IsNullOrEmpty(text))return;
+            PreparedAss=stem+".review.ass";
+            File.WriteAllText(PreparedAss,text,System.Text.Encoding.UTF8);
+        }
+    }
+}

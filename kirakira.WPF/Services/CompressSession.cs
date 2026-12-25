@@ -185,7 +185,8 @@ namespace kirakira.WPF.Services
         public void RestorePending()
         {
             var pending = CompressResumeStore.Load().Where(x=>SongCut.Performance(x.Input,x.Subtitle) ? VideoCompressSettings.Current.AutoPerformances : VideoCompressSettings.Current.AutoCompressEnabled).ToList();
-            if (pending.Count == 0) return;
+            SongCut.RestoreJobs(this);
+            if (pending.Count == 0 && this.Items.Count == 0) return;
             foreach (var (input, subtitle) in pending)
                 this.AddForAutoCompress(input, subtitle);
             this.Start(VideoCompressSettings.Current);
@@ -378,6 +379,14 @@ namespace kirakira.WPF.Services
                             released=true;
                             break;
                         }
+                    }
+                    await EncodeOne(item).ConfigureAwait(false);
+                }
+
+                async Task EncodeOne(CompressFileItem item)
+                {
+                    lock(sync)
+                    {
                         total = Math.Max(total, this.Items.Count);
                         currentPercent = 0;
                         currentName = item.Name;
@@ -406,14 +415,45 @@ namespace kirakira.WPF.Services
                         if(SongCut.IsLyricTask(item.SubtitlePath) && (!File.Exists(item.SubtitlePath) ||
                             !File.ReadLines(item.SubtitlePath!).Any(x=>x.StartsWith("Dialogue:"))))
                             throw new InvalidDataException("歌词文件缺失或无有效字幕");
-                        code = await VideoCompressService.RunAsync(
+                        var encoding = VideoCompressService.RunAsync(
                             options, item.FilePath, partial, item.SubtitlePath,
                             p =>
                             {
-                                lock (sync) { progress = p; currentPercent = p.Percent; }
+                                lock (sync) { if(activeItem!=item)return; progress = p; currentPercent = p.Percent; }
                                 this.NotifyProgress();
                                 this.Tick?.Invoke(this, p);
-                            }, ct).ConfigureAwait(false);
+                            }, ct);
+                        if(!SongCut.Performance(item.FilePath,item.SubtitlePath)){
+                            while(!encoding.IsCompleted && !ct.IsCancellationRequested){
+                                if(await Task.WhenAny(encoding,Task.Delay(500)).ConfigureAwait(false)==encoding)break;
+                                CompressFileItem? NextClip()=>Items.FirstOrDefault(x=>!processed.Contains(x)
+                                    && x.StatusText!="完成" && x.StatusText!="失败" && SongCut.Performance(x.FilePath,x.SubtitlePath));
+                                CompressFileItem? clip;
+                                lock(sync){
+                                    clip=NextClip();
+                                    if(clip==null || paused || !VideoCompressService.ParkRecording())continue;
+                                }
+                                var saved=(progress,currentPercent,fileStarted);
+                                var parkedAt=DateTime.UtcNow;
+                                try{
+                                    SetStatus(item,"暂停 · 切片优先");
+                                    while(clip!=null && !ct.IsCancellationRequested){
+                                        await EncodeOne(clip).ConfigureAwait(false);
+                                        lock(sync)clip=NextClip();
+                                    }
+                                }finally{
+                                    lock(sync){
+                                        activeItem=item;currentName=item.Name;outputPath=output;
+                                        progress=saved.progress;currentPercent=saved.currentPercent;
+                                        fileStarted=saved.fileStarted+(DateTime.UtcNow-parkedAt);
+                                        paused=false;
+                                        VideoCompressService.RestoreRecording();
+                                    }
+                                    SetStatus(item,"压制中");Notify();
+                                }
+                            }
+                        }
+                        code=await encoding.ConfigureAwait(false);
                         ct.ThrowIfCancellationRequested();
                         if (code == 0)
                         {

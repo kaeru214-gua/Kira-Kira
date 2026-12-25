@@ -211,6 +211,7 @@ namespace kirakira.WPF.Pages
                 this.AutoCompressCheckBox.IsChecked = VideoCompressSettings.Current.AutoCompressEnabled;
                 Performances.IsChecked=VideoCompressSettings.Current.AutoPerformances;
                 MatchMusic.IsChecked=VideoCompressSettings.Current.PerformancesOnline;
+                SendMusic.IsEnabled=Performances.IsChecked==true;
                 SendMusic.IsChecked=VideoCompressSettings.Current.PublishPerformances;
                 this.AutoUploadCheckBox.IsChecked = BiliUploadSettings.AutoUploadEnabled;
                 this.AutoUploadTitleTemplateBox.Text = BiliUploadSettings.VideoTitleTemplate;
@@ -320,10 +321,8 @@ namespace kirakira.WPF.Pages
         private void PerformanceOptions(object sender,RoutedEventArgs e)
         {
             var o=VideoCompressSettings.Current;
-            if(sender==Performances){
-                SendMusic.IsChecked=Performances.IsChecked==true;
-                AutoCompressCheckBox.IsChecked=true;
-            }
+            SendMusic.IsEnabled=Performances.IsChecked==true;
+            if(!SendMusic.IsEnabled)SendMusic.IsChecked=false;
             o.AutoPerformances=Performances.IsChecked==true;
             o.PerformancesOnline=MatchMusic.IsChecked==true;
             o.PublishPerformances=SendMusic.IsChecked==true;

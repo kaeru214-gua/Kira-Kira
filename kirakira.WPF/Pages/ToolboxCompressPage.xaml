@@ -99,7 +99,10 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 
-                <TextBlock Grid.Column="1" Text="输出到源文件所在目录" VerticalAlignment="Center"/>
+                <WrapPanel Grid.Column="1" ToolTip="切片优先压制，输出到源文件所在目录" VerticalAlignment="Center">
+     <CheckBox Name="DetectSongs" Content="自动识别歌舞" Margin="0,3,10,3" Click="ChangeSongs"/>
+     <CheckBox Name="PostSongs" Content="通过复核后自动公开投稿" Margin="0,3" Click="ChangeSongs"/>
+    </WrapPanel>
                 <Button Style="{StaticResource MacAccentButtonStyle}" Grid.Column="2" Content="开始压制" Width="140" Height="34" Click="Start_Click"/>
             </Grid>
         </Grid>

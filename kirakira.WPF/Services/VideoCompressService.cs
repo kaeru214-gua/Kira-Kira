@@ -36,7 +36,31 @@ namespace kirakira.WPF.Services
         public static string FfmpegDir => Path.Combine(AppContext.BaseDirectory, "lib", "shana");
         public static string FfmpegPath => Path.Combine(FfmpegDir, "ShanaEncoder.sha");
 
-        private static Process? currentProcess;
+        private static volatile Process? currentProcess;
+        private static Process? parked;
+        private static readonly object processLock=new object();
+
+        internal static bool ParkRecording()
+        {
+            lock(processLock){
+                var p=currentProcess;
+                if(parked!=null || p==null)return false;
+                try{
+                    if(p.HasExited || NtSuspendProcess(p.Handle)!=0)return false;
+                    parked=p;currentProcess=null;return true;
+                }catch{return false;}
+            }
+        }
+        internal static void RestoreRecording()
+        {
+            lock(processLock){
+                var p=parked;parked=null;
+                if(p==null)return;
+                currentProcess=p;
+                try{if(!p.HasExited && NtResumeProcess(p.Handle)!=0)KillTree(p);}
+                catch{if(!p.HasExited)KillTree(p);}
+            }
+        }
 
         [System.Runtime.InteropServices.DllImport("ntdll.dll")]
         private static extern int NtSuspendProcess(IntPtr handle);
@@ -65,9 +89,10 @@ namespace kirakira.WPF.Services
         /// <summary>强制终止当前压制，并连同 ShanaEncoder 拉起的子进程一起结束。</summary>
         public static void KillCurrent()
         {
-            var p = currentProcess;
-            currentProcess = null;
+            Process? p,other;
+            lock(processLock){p=currentProcess;other=parked;currentProcess=null;parked=null;}
             if (p != null) KillTree(p);
+            if(other!=null)KillTree(other);
         }
 
         /// <summary>清理上次异常退出遗留的 ShanaEncoder 进程。</summary>
@@ -188,13 +213,15 @@ namespace kirakira.WPF.Services
 
                 logger.Information("[压制] 开始 {Input} -> {Output}", input, output);
 
-                proc.Start();
-                currentProcess = proc;
-                proc.BeginOutputReadLine();
-                proc.BeginErrorReadLine();
-
+                lock(processLock){
+                    ct.ThrowIfCancellationRequested();
+                    proc.Start();
+                    currentProcess=proc;
+                }
                 try
                 {
+                    proc.BeginOutputReadLine();
+                    proc.BeginErrorReadLine();
                     while (!proc.WaitForExit(500))
                     {
                         if (ct.IsCancellationRequested)
@@ -206,7 +233,10 @@ namespace kirakira.WPF.Services
                 }
                 finally
                 {
-                    currentProcess = null;
+                    lock(processLock){
+                        if(currentProcess==proc)currentProcess=null;
+                        if(parked==proc)parked=null;
+                    }
                 }
 
                 proc.CancelOutputRead();

@@ -48,6 +48,7 @@ namespace kirakira.WPF.Pages
             ["ToolboxAutoFixPage"] = "录播修复",
             ["ToolboxDanmakuMergerPage"] = "弹幕合并",
             ["ToolboxDanmakuConvertPage"] = "弹幕转换",
+            ["ToolboxSongsPage"] = "歌舞切片",
             ["ToolboxCompressPage"] = "视频压制",
             ["ToolboxRemuxPage"] = "转封装",
         };
@@ -79,6 +80,7 @@ namespace kirakira.WPF.Pages
             AddType(typeof(ToolboxDanmakuMergerPage));
             AddType(typeof(ToolboxDanmakuConvertPage));
             AddType(typeof(ToolboxCompressPage));
+            AddType(typeof(ToolboxSongsPage));
             AddType(typeof(ToolboxRemuxPage));
             AddType(typeof(ToolboxHomePage));
             // SkinPage is disabled for 2.0.

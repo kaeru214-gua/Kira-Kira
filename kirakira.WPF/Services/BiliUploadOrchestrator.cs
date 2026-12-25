@@ -202,11 +202,11 @@ namespace kirakira.WPF.Services
                 {
                     var url = ex.Response["data"]?["url"]?.ToString() ?? ex.Response["url"]?.ToString();
                     if (string.IsNullOrWhiteSpace(url))
-                        throw new Exception("投稿需要验证码，但未返回验证码地址，请到网页版手动投稿");
+                        throw new ArchiveRejectedException("投稿需要验证码，但未返回验证码地址，请到网页版手动投稿");
 
                     var resultCookie = await ShowCaptchaAsync(url!).ConfigureAwait(false);
                     if (string.IsNullOrWhiteSpace(resultCookie))
-                        throw new Exception("验证码未完成，已取消投稿");
+                        throw new ArchiveRejectedException("验证码未完成，已取消投稿");
 
                     cookie = MergeCookies(cookie, resultCookie!);
                     svc = new BiliUploadService(cookie);

@@ -171,15 +171,8 @@ namespace kirakira.WPF.Pages
             if (_selectedRoom != null && _selectedRoom != viewing)
             {
                 var roomToFollow=_selectedRoom;
-                Add("边录边切 · 歌舞",(_,__)=>{
-                    var path=roomToFollow.CurrentRecordFilePath;
-                    if(string.IsNullOrEmpty(path)) { MessageBox.Show("请先开启该房间的直播录制。"); return; }
-                    var open=Application.Current.Windows.OfType<SongCutWindow>().FirstOrDefault(w=>w.Watching==path);
-                    if(open!=null) { open.WindowState=WindowState.Normal; open.Activate(); return; }
-                    var window=new SongCutWindow{Owner=Window.GetWindow(this)};
-                    window.Show();
-                    window.Follow(path,()=>roomToFollow.CurrentRecordFilePath==path);
-                });
+                Add("歌舞切片",(_,__)=>Live?.OpenSongs(roomToFollow,_playbackServer,
+                    ResolveCurrentRecordingFolder()??Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)));
             }
             if (_selectedRoom != null && _selectedRoom != viewing) Add("直播剪辑",ShowClip);
             Add("打开录制目录",OpenFolderButton_Click);

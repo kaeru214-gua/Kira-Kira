@@ -836,7 +836,7 @@ namespace kirakira.Core
                 try
                 {
                     this.DanmakuReceived?.Invoke(this, new RoomDanmakuEventArgs(
-                        d.CommentText!, d.UserName ?? "", d.UserID, imageUrl: d.RawObject?.SelectToken("info[0][13].url")?.ToString() ?? d.RawObject?.SelectToken("data.emoticon.url")?.ToString()));
+                        d.CommentText!, d.UserName ?? "", d.UserID, imageUrl: d.RawObject?.SelectToken("info[0][13].url")?.ToString() ?? d.RawObject?.SelectToken("data.emoticon.url")?.ToString()).WithBadges(d.RawObject));
                 }
                 catch (Exception ex)
                 {
@@ -849,7 +849,7 @@ namespace kirakira.Core
                 try
                 {
                     this.DanmakuReceived?.Invoke(this, new RoomDanmakuEventArgs(
-                        d.CommentText!, d.UserName ?? "", d.UserID, true, d.Price, d.SCKeepTime));
+                        d.CommentText!, d.UserName ?? "", d.UserID, true, d.Price, d.SCKeepTime).WithBadges(d.RawObject));
                 }
                 catch (Exception ex)
                 {

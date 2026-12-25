@@ -88,6 +88,7 @@
     <Compile Include="Controls\StartupLogo.cs" />
     <Compile Include="Controls\FollowImport.cs" />
     <Compile Include="Services\SongCut.Netease.cs" />
+    <Compile Include="Services\SongCut.Catalog.cs" />
     <Compile Include="Services\SongCut.Staff.cs" />
     <None Include="Assets\NodeRuntime\node.exe;Assets\NodeRuntime\LICENSE.txt"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
     <None Include="Assets\NcmFingerprint\*"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
@@ -110,15 +111,21 @@
     <Compile Include="Services\StreamerTagPresetStore.cs" />
     <Compile Include="Services\BiliUploadOrchestrator.cs" />
     <Compile Include="Services\SongCut.cs" />
+    <Compile Include="Services\SongCut.LocalText.cs" />
+    <Compile Include="Services\SongCut.Reading.cs" />
+    <Compile Include="Services\SongCut.Stem.cs" />
+
     <Compile Include="Services\SongCut.Art.cs" />
+    <Compile Include="Services\SongCut.Board.cs" />
     <Compile Include="Services\SongCut.Auto.cs" />
     <Compile Include="Services\SongCut.Voice.cs" />
     <Compile Include="Services\SongCut.Lookup.cs" />
+    <Compile Include="Services\SongCut.Shazam.cs" />
     <None Include="lib\chromaprint\*"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <None Include="lib\perform\analyze.py;lib\perform\*.pt;lib\perform\*.onnx;lib\perform\onnxruntime\**\*" Exclude="lib\perform\**\*.pyc">
+    <None Include="lib\perform\reading.py;lib\perform\reading_deps\**\*;lib\perform\stem.py;lib\perform\signature.py;lib\perform\shazamio_core\*;lib\perform\analyze.py;lib\perform\*.pt;lib\perform\*.onnx;lib\perform\onnxruntime\**\*" Exclude="lib\perform\**\*.pyc">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Include="Assets\SongStyles\*.ass"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
+    <None Include="Assets\SongStyles\Default.ass"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
     <Compile Include="Services\SongCut.Online.cs" />
     <None Include="lib\whisper\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

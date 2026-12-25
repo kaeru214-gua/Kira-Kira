@@ -49,7 +49,6 @@ namespace kirakira.WPF.Pages
         private readonly ObservableCollection<DynamicItem> allItems = new();
         private readonly ObservableCollection<DynamicItem> visibleItems = new();
         private readonly ObservableCollection<StreamerTile> streamerTiles = new();
-        private readonly Dictionary<string, Color> themeByRoom = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Brush> avatarByRoom = new(StringComparer.Ordinal);
         private readonly DispatcherTimer refreshTimer;
         private string? selectedRoomName;
@@ -57,6 +56,21 @@ namespace kirakira.WPF.Pages
         private bool initialized;
         private bool loadingImages, reloadImages;
         private int lastErrors;
+        private long displayedWeek;
+        internal static long Monday(DateTime local)
+        {
+            var day=local.Date.AddDays(-(((int)local.DayOfWeek+6)%7));
+            return new DateTimeOffset(day).ToUnixTimeSeconds();
+        }
+        internal static bool InWeek(long stamp,long monday,long now)=>stamp>=monday && stamp<=now;
+        private void ResetWeek()
+        {
+            displayedWeek=Monday(DateTime.Now);
+            cursors.Clear();
+            allItems.Clear();
+            lastErrors=0;
+            ApplyFilter();
+        }
         private INotifyCollectionChanged? subscribedRooms;
 
         public DynamicsPage()
@@ -67,7 +81,7 @@ namespace kirakira.WPF.Pages
             FeedList.SizeChanged+=(s,e)=>AlignCard();
             FeedScroll.SizeChanged+=(s,e)=>AlignCard();
             this.refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(10) };
-            this.refreshTimer.Tick += async (s, e) => { if(FeedScroll.VerticalOffset<1 && !refreshing && IsVisible) await LoadAsync(); };
+            this.refreshTimer.Tick += async (s, e) => { if(IsVisible && !refreshing && (FeedScroll.VerticalOffset<1 || displayedWeek!=Monday(DateTime.Now))) await LoadAsync(); };
             this.Loaded += this.DynamicsPage_Loaded;
             this.DataContextChanged += (s, e) => this.SubscribeRooms();
             this.Unloaded += (s, e) => this.refreshTimer.Stop();
@@ -95,6 +109,7 @@ namespace kirakira.WPF.Pages
             if (this.initialized)
             {
                 this.refreshTimer.Start();
+                if(displayedWeek!=Monday(DateTime.Now))await LoadAsync();
                 return;
             }
             this.initialized = true;
@@ -129,7 +144,6 @@ namespace kirakira.WPF.Pages
         private async Task BuildStreamerTilesAsync()
         {
             this.streamerTiles.Clear();
-            this.themeByRoom.Clear();
             this.avatarByRoom.Clear();
             var rec = this.DataContext as IRecorder;
             var rooms = rec?.Rooms.ToList() ?? new List<IRoom>();
@@ -143,7 +157,6 @@ namespace kirakira.WPF.Pages
                 var room = rooms[i];
                 var name = string.IsNullOrWhiteSpace(room.Name) ? "房间 " + room.RoomConfig.RoomId : room.Name;
                 var avatar = avatars[i];
-                this.themeByRoom[name] = PickTheme(name);
                 var brush = avatar != null
                     ? new ImageBrush(avatar) { Stretch = Stretch.UniformToFill }
                     : accent;
@@ -189,7 +202,7 @@ namespace kirakira.WPF.Pages
             if (name.IndexOf("乃琳", StringComparison.OrdinalIgnoreCase) >= 0) return Color.FromRgb(0x57, 0x66, 0x90);
             if (name.IndexOf("心宜", StringComparison.OrdinalIgnoreCase) >= 0) return Color.FromRgb(0xC9, 0x37, 0x73);
             if (name.IndexOf("思诺", StringComparison.OrdinalIgnoreCase) >= 0) return Color.FromRgb(0x72, 0x52, 0xC0);
-            var index = Math.Abs((name ?? "").GetHashCode()) % Palette.Length;
+            var index = ((name ?? "").GetHashCode() & int.MaxValue) % Palette.Length;
             return Palette[index];
         }
 
@@ -256,7 +269,10 @@ namespace kirakira.WPF.Pages
             cardIndex=0;
             if(anchor==null)FeedScroll.ScrollToTop();
             this.visibleItems.Clear();
-            foreach (var item in this.allItems.Where(i => kind.Length == 0 || i.Kind == kind)
+            var current=DateTimeOffset.Now;
+            var monday=Monday(current.LocalDateTime);
+            foreach (var item in this.allItems.Where(i=>InWeek(i.PubTs,monday,current.ToUnixTimeSeconds()))
+                         .Where(i => kind.Length == 0 || i.Kind == kind)
                          .Where(x => string.IsNullOrEmpty(this.selectedRoomName)
                                      || string.Equals(x.RoomName, this.selectedRoomName, StringComparison.Ordinal))
                          .OrderByDescending(x => x.PubTs))
@@ -265,9 +281,8 @@ namespace kirakira.WPF.Pages
             }
             if(!string.IsNullOrEmpty(anchor))cardIndex=Math.Max(0,visibleItems.ToList().FindIndex(i=>i.DynamicId==anchor));
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(AlignCard));
-            this.StatusText.Text = this.visibleItems.Count == 0
-                ? "暂时没有动态" + (this.lastErrors > 0 ? $"（{this.lastErrors} 项读取失败）" : "")
-                : "" + (this.lastErrors > 0 ? $"（{this.lastErrors} 项读取失败）" : "");
+            this.StatusText.Text = visibleItems.Count>0 ? "" :
+                lastErrors>0 ? $"本周动态暂时无法完整读取（{lastErrors} 位主播请求失败）" : "本周暂无动态";
         }
 
         private static async Task<ImageSource?> LoadImageAsync(string url)
@@ -501,7 +516,157 @@ namespace kirakira.WPF.Pages
             if (!string.IsNullOrWhiteSpace(requestCookie))
                 request.Headers.TryAddWithoutValidation("Cookie", requestCookie);
             using var response = await http.SendAsync(request, token);
+            if((int)response.StatusCode==412 || (int)response.StatusCode==429)
+                return new JObject{["code"]=-(int)response.StatusCode};
+            response.EnsureSuccessStatusCode();
             return JObject.Parse(await response.Content.ReadAsStringAsync());
+        }
+
+        private static bool IsLiked(JToken? value) => value?.ToString()=="1" || bool.TryParse(value?.ToString(),out var liked) && liked;
+
+        internal static DynamicItem ParseEntry(JObject item,string? name,Brush avatarBrush,bool hasAvatar)
+        {
+            int Count(string key)=>int.TryParse(item.SelectToken(key)?.ToString(),out var n)?n:0;
+            var author = GetString(item, "modules", "module_author", "name")
+                         ?? name ?? "主播";
+            var tsToken = GetToken(item, "modules", "module_author", "pub_ts");
+            long ts = 0;
+            long.TryParse(tsToken?.ToString(), out ts);
+            var desc = GetToken(item, "modules", "module_dynamic", "desc");
+            var opus = GetToken(item, "modules", "module_dynamic", "major", "opus");
+            var summary = GetToken(opus, "summary");
+            var nodes = GetToken(desc, "rich_text_nodes") as JArray
+                        ?? GetToken(summary, "rich_text_nodes") as JArray;
+
+            var text = GetString(desc, "text")
+                       ?? GetString(summary, "text")
+                       ?? GetString(item, "modules", "module_dynamic", "major", "archive", "title")
+                       ?? GetString(opus, "title")
+                       ?? GetString(item, "modules", "module_dynamic", "major", "article", "title")
+                       ?? GetString(item, "modules", "module_dynamic", "major", "draw", "items", "description")
+                       ?? GetString(item, "modules", "module_dynamic", "additional", "reserve", "title")
+                       ?? GetString(item, "modules", "module_dynamic", "topic", "name")
+                       ?? "";
+
+            var emojis = new List<string>();
+            var parts = new List<RichPart>();
+            var emojiTokens = new HashSet<string>(StringComparer.Ordinal);
+            if (nodes != null)
+            {
+                foreach (var node in nodes.OfType<JObject>())
+                {
+                    if (!string.Equals(node.Value<string>("type"), "RICH_TEXT_NODE_TYPE_EMOJI",
+                            StringComparison.Ordinal))
+                    {
+                        var value = node.Value<string>("text") ?? "";
+                        if (value.Length > 0) parts.Add(new RichPart { Text = value });
+                        continue;
+                    }
+
+                    var emoji = node.SelectToken("emoji") as JObject;
+                    var token = emoji?.Value<string>("text") ?? node.Value<string>("text");
+                    if (!string.IsNullOrWhiteSpace(token)) emojiTokens.Add(token);
+                    var icon = emoji?.Value<string>("icon_url")
+                               ?? emoji?.Value<string>("webp_url")
+                               ?? node.Value<string>("icon_url");
+                        if (!string.IsNullOrWhiteSpace(icon))
+                        {
+                            icon = NormalizeUrl(icon);
+                            parts.Add(new RichPart { EmojiUrl = icon });
+                            if (!emojis.Contains(icon)) emojis.Add(icon);
+                        }
+                }
+                if (string.IsNullOrWhiteSpace(text))
+                    text = string.Join("", nodes.OfType<JObject>()
+                        .Where(n => !string.Equals(n.Value<string>("type"),
+                            "RICH_TEXT_NODE_TYPE_EMOJI", StringComparison.Ordinal))
+                        .Select(n => n.Value<string>("text") ?? ""));
+            }
+            foreach (var token in emojiTokens)
+                if(!string.IsNullOrEmpty(token))text = text.Replace(token, "");
+            text = text.Trim();
+            var major = item.SelectToken("modules.module_dynamic.major") as JObject;
+            var liveCard=GetString(major,"live_rcmd","content");
+            JObject? live=null;
+            if(!string.IsNullOrWhiteSpace(liveCard)) try {live=JObject.Parse(liveCard!);} catch(Newtonsoft.Json.JsonException) { }
+            if (string.IsNullOrWhiteSpace(text)) text=(string?)live?.SelectToken("live_play_info.title")
+                ?? (string?)major?.SelectToken("live.title") ?? (string?)major?.SelectToken("common.title")
+                ?? (string?)major?.SelectToken("article.title") ?? (string?)major?.SelectToken("archive.title")
+                ?? (string?)major?.SelectToken("blocked.hint_message") ?? "";
+            if (parts.Count == 0 && text.Length>0) parts.Add(new RichPart { Text = text });
+
+            var drawItems = GetToken(item, "modules", "module_dynamic", "major",
+                "draw", "items") as JArray;
+            var opusPics = GetToken(opus, "pics") as JArray;
+            var imageUrl = (drawItems?.First as JObject)?["src"]?.ToString()
+                           ?? (opusPics?.First as JObject)?["url"]?.ToString()
+                           ?? GetString(item, "modules", "module_dynamic", "major", "archive", "cover")
+                           ?? "";
+            if (string.IsNullOrWhiteSpace(imageUrl)) imageUrl = (string?)live?.SelectToken("live_play_info.cover")
+                ?? (string?)major?.SelectToken("live.cover") ?? (string?)major?.SelectToken("common.cover")
+                ?? (string?)major?.SelectToken("article.covers[0]") ?? (string?)major?.SelectToken("ugc_season.cover") ?? "";
+            if (!string.IsNullOrWhiteSpace(imageUrl))
+                imageUrl = NormalizeUrl(imageUrl);
+
+            var original = item["orig"] as JObject;
+            var originalMajor = original?.SelectToken("modules.module_dynamic.major");
+            if (original != null)
+            {
+                var body = original.SelectToken("modules.module_dynamic.desc.text")?.ToString()
+                    ?? originalMajor?.SelectToken("opus.summary.text")?.ToString()
+                    ?? originalMajor?.SelectToken("archive.title")?.ToString() ?? "";
+                var quote = "\n\n转发自 " + original.SelectToken("modules.module_author.name") + "  " + body;
+                parts.Add(new RichPart { Text = quote });
+                text += quote;
+            }
+            var pictures = new[] { drawItems, opusPics, originalMajor?.SelectToken("draw.items") as JArray,
+                originalMajor?.SelectToken("opus.pics") as JArray }
+                .OfType<JArray>().SelectMany(arr => arr.Children<JObject>())
+                .Select(pic => (string?)pic["src"] ?? (string?)pic["url"] ?? "")
+                .Where(url => url.Length > 0).Select(NormalizeUrl).Distinct().ToList();
+            if (imageUrl.Length == 0) imageUrl = pictures.FirstOrDefault() ?? (string?)originalMajor?.SelectToken("archive.cover") ?? "";
+            if (text.Length==0 && imageUrl.Length==0 && parts.Count==0)
+            {
+                text="暂时无法显示此动态，点击查看原文";
+                parts.Add(new RichPart { Text=text });
+            }
+            var itemRoomName = name ?? author;
+            var theme = PickTheme(itemRoomName);
+            var link = GetString(item, "modules", "module_dynamic", "major", "archive", "bvid") ?? GetString(opus, "jump_url") ?? "";
+            if (string.IsNullOrWhiteSpace(link))
+            {
+                var id = item.Value<string>("id_str") ?? item.Value<string>("id") ?? "";
+                if (!string.IsNullOrWhiteSpace(id))
+                    link = "https://www.bilibili.com/opus/" + id;
+            }
+            if (link.StartsWith("//", StringComparison.Ordinal))
+                link = "https:" + link;
+            return new DynamicItem(
+                itemRoomName,
+                InitialOf(author),
+                ts > 0 && ts <= 253402300799
+                    ? DateTimeOffset.FromUnixTimeSeconds(ts).LocalDateTime.ToString("MM-dd HH:mm")
+                    : "",
+                text,
+                imageUrl,
+                null,
+                emojis,
+                parts,
+                avatarBrush,
+                hasAvatar,
+                new SolidColorBrush(Color.FromArgb(0x66, theme.R, theme.G, theme.B)),
+                new SolidColorBrush(Color.FromArgb(0xC0, theme.R, theme.G, theme.B)),
+                link,
+                ts) { Kind = original != null || (string?)item["type"] == "DYNAMIC_TYPE_FORWARD" ? "forward" :
+                    link.Contains("BV") ? "video" : imageUrl.Length > 0 || (string?)item["type"] == "DYNAMIC_TYPE_ARTICLE" ? "picture" : "text",
+                    ExtraUrls = pictures.Where(url => url != imageUrl).ToList(),
+                    DynamicId = (string?)item["id_str"] ?? (string?)item["id"] ?? "",
+                    Oid = (string?)item.SelectToken("basic.comment_id_str") ?? (string?)item.SelectToken("basic.comment_id") ?? "",
+                    ReplyType = Count("basic.comment_type"),
+                    Forwards = Count("modules.module_stat.forward.count"),
+                    Comments = Count("modules.module_stat.comment.count"),
+                    Likes = Count("modules.module_stat.like.count"),
+                    Liked = IsLiked(item.SelectToken("modules.module_stat.like.status")) };
         }
 
         private async Task LoadAsync(bool older=false)
@@ -510,6 +675,8 @@ namespace kirakira.WPF.Pages
             this.refreshing = true;
             try
             {
+                if(displayedWeek!=Monday(DateTime.Now)){ResetWeek();older=false;}
+                long monday=displayedWeek;
                 this.StatusText.Text = "正在读取…";
                 var rec = this.DataContext as IRecorder;
                 var rooms = rec?.Rooms.ToList() ?? new List<IRoom>();
@@ -524,6 +691,7 @@ namespace kirakira.WPF.Pages
                 var requestCookie = await GetFeedCookieAsync();
                 var results = new List<DynamicItem>();
                 var errors = 0;
+                int malformed=0;
                 var blocked=false;
                 foreach (var room in rooms)
                 {
@@ -545,195 +713,72 @@ namespace kirakira.WPF.Pages
                         {
                             json = await GetFeedAsync(uid, offset, requestCookie, CancellationToken.None);
                             if (json.Value<int?>("code") == 0) break;
-                            if(json.Value<int?>("code")==-352 || json.Value<int?>("code")==-412){blocked=true;break;}
+                            if(json.Value<int?>("code") is -352 or -412 or -429 or -101){blocked=true;break;}
                             if (attempt < 2) await Task.Delay(700);
                         }
                         if (json == null || json.Value<int?>("code") != 0)
                         {
                             errors++;
+                            Serilog.Log.Warning("动态接口返回错误 UID {Uid} 代码 {Code}",uid,json?["code"]?.ToString());
+                            if(blocked)break;
                             continue;
                         }
 
+                        if(json.SelectToken("data.items") is not JArray feed){errors++;continue;}
                         var next=(string?)json.SelectToken("data.offset");
-                        if((bool?)json.SelectToken("data.has_more")!=false && !string.IsNullOrEmpty(next) && next!=offset)nextCursors[uid]=next!;
+                        long now=DateTimeOffset.Now.ToUnixTimeSeconds();
+                        bool currentPage=false, crossedMonday=false;
+                        foreach(var entry in feed.OfType<JObject>()){
+                            if(!long.TryParse(entry.SelectToken("modules.module_author.pub_ts")?.ToString(),out long timestamp))continue;
+                            if(InWeek(timestamp,monday,now))currentPage=true;
+                            else if(timestamp>0 && timestamp<monday && entry.SelectToken("modules.module_tag.text")?.ToString()!="置顶")crossedMonday=true;
+                        }
+                        if(currentPage && !crossedMonday && (bool?)json.SelectToken("data.has_more")!=false && !string.IsNullOrEmpty(next) && next!=offset)nextCursors[uid]=next!;
                         else nextCursors.Remove(uid);
-                        foreach (var item in json.SelectToken("data.items") as JArray ?? new JArray())
+                        foreach (var item in feed)
                         {
                             try
                             {
-                            var author = GetString(item, "modules", "module_author", "name")
-                                         ?? room.Name ?? "主播";
-                            var tsToken = GetToken(item, "modules", "module_author", "pub_ts");
-                            long ts = 0;
-                            long.TryParse(tsToken?.ToString(), out ts);
-                            var desc = GetToken(item, "modules", "module_dynamic", "desc");
-                            var opus = GetToken(item, "modules", "module_dynamic", "major", "opus");
-                            var summary = GetToken(opus, "summary");
-                            var nodes = GetToken(desc, "rich_text_nodes") as JArray
-                                        ?? GetToken(summary, "rich_text_nodes") as JArray;
-
-                            var text = GetString(desc, "text")
-                                       ?? GetString(summary, "text")
-                                       ?? GetString(item, "modules", "module_dynamic", "major", "archive", "title")
-                                       ?? GetString(opus, "title")
-                                       ?? GetString(item, "modules", "module_dynamic", "major", "article", "title")
-                                       ?? GetString(item, "modules", "module_dynamic", "major", "draw", "items", "description")
-                                       ?? GetString(item, "modules", "module_dynamic", "additional", "reserve", "title")
-                                       ?? GetString(item, "modules", "module_dynamic", "topic", "name")
-                                       ?? "";
-
-                            var emojis = new List<string>();
-                            var parts = new List<RichPart>();
-                            var emojiTokens = new HashSet<string>(StringComparer.Ordinal);
-                            if (nodes != null)
-                            {
-                                foreach (var node in nodes)
-                                {
-                                    if (!string.Equals(node.Value<string>("type"), "RICH_TEXT_NODE_TYPE_EMOJI",
-                                            StringComparison.Ordinal))
-                                    {
-                                        var value = node.Value<string>("text") ?? "";
-                                        if (value.Length > 0) parts.Add(new RichPart { Text = value });
-                                        continue;
-                                    }
-
-                                    var emoji = node.SelectToken("emoji");
-                                    var token = emoji?.Value<string>("text") ?? node.Value<string>("text");
-                                    if (!string.IsNullOrWhiteSpace(token)) emojiTokens.Add(token);
-                                    var icon = emoji?.Value<string>("icon_url")
-                                               ?? emoji?.Value<string>("webp_url")
-                                               ?? node.Value<string>("icon_url");
-                                        if (!string.IsNullOrWhiteSpace(icon))
-                                        {
-                                            icon = NormalizeUrl(icon);
-                                            parts.Add(new RichPart { EmojiUrl = icon });
-                                            if (!emojis.Contains(icon)) emojis.Add(icon);
-                                        }
+                                if(item is not JObject entry || !long.TryParse(entry.SelectToken("modules.module_author.pub_ts")?.ToString(),out long stamp)){
+                                    malformed++;continue;
                                 }
-                                if (string.IsNullOrWhiteSpace(text))
-                                    text = string.Join("", nodes
-                                        .Where(n => !string.Equals(n.Value<string>("type"),
-                                            "RICH_TEXT_NODE_TYPE_EMOJI", StringComparison.Ordinal))
-                                        .Select(n => n.Value<string>("text") ?? ""));
+                                if(InWeek(stamp,monday,now))results.Add(ParseEntry(entry,roomName,avatarBrush,hasAvatar));
                             }
-                            foreach (var token in emojiTokens)
-                                text = text.Replace(token, "");
-                            text = text.Trim();
-                            var major = item.SelectToken("modules.module_dynamic.major") as JObject;
-                            var liveCard=major?["live_rcmd"]?["content"]?.ToString();
-                            JObject? live=null;
-                            if(!string.IsNullOrWhiteSpace(liveCard)) try {live=JObject.Parse(liveCard!);} catch(Newtonsoft.Json.JsonException) { }
-                            if (string.IsNullOrWhiteSpace(text)) text=(string?)live?.SelectToken("live_play_info.title")
-                                ?? (string?)major?.SelectToken("live.title") ?? (string?)major?.SelectToken("common.title")
-                                ?? (string?)major?.SelectToken("article.title") ?? (string?)major?.SelectToken("archive.title")
-                                ?? (string?)major?.SelectToken("blocked.hint_message") ?? "";
-                            if (parts.Count == 0 && text.Length>0) parts.Add(new RichPart { Text = text });
-
-                            var drawItems = GetToken(item, "modules", "module_dynamic", "major",
-                                "draw", "items") as JArray;
-                            var opusPics = GetToken(opus, "pics") as JArray;
-                            var imageUrl = drawItems?.First?["src"]?.ToString()
-                                           ?? opusPics?.First?["url"]?.ToString()
-                                           ?? GetString(item, "modules", "module_dynamic", "major", "archive", "cover")
-                                           ?? "";
-                            if (string.IsNullOrWhiteSpace(imageUrl)) imageUrl = (string?)live?.SelectToken("live_play_info.cover")
-                                ?? (string?)major?.SelectToken("live.cover") ?? (string?)major?.SelectToken("common.cover")
-                                ?? (string?)major?.SelectToken("article.covers[0]") ?? (string?)major?.SelectToken("ugc_season.cover") ?? "";
-                            if (!string.IsNullOrWhiteSpace(imageUrl))
-                                imageUrl = NormalizeUrl(imageUrl);
-
-                            var original = item["orig"] as JObject;
-                            var originalMajor = original?.SelectToken("modules.module_dynamic.major");
-                            if (original != null)
+                            catch(Exception ex)
                             {
-                                var body = original.SelectToken("modules.module_dynamic.desc.text")?.ToString()
-                                    ?? originalMajor?.SelectToken("opus.summary.text")?.ToString()
-                                    ?? originalMajor?.SelectToken("archive.title")?.ToString() ?? "";
-                                var quote = "\n\n转发自 " + original.SelectToken("modules.module_author.name") + "  " + body;
-                                parts.Add(new RichPart { Text = quote });
-                                text += quote;
-                            }
-                            var pictures = new[] { drawItems, opusPics, originalMajor?.SelectToken("draw.items") as JArray,
-                                originalMajor?.SelectToken("opus.pics") as JArray }
-                                .OfType<JArray>().SelectMany(arr => arr.Children<JObject>())
-                                .Select(pic => (string?)pic["src"] ?? (string?)pic["url"] ?? "")
-                                .Where(url => url.Length > 0).Select(NormalizeUrl).Distinct().ToList();
-                            if (imageUrl.Length == 0) imageUrl = pictures.FirstOrDefault() ?? (string?)originalMajor?.SelectToken("archive.cover") ?? "";
-                            if (text.Length==0 && imageUrl.Length==0 && parts.Count==0)
-                            {
-                                text="暂时无法显示此动态，点击查看原文";
-                                parts.Add(new RichPart { Text=text });
-                            }
-                            var itemRoomName = room.Name ?? author;
-                            var theme = this.themeByRoom.TryGetValue(itemRoomName, out var themed)
-                                ? themed
-                                : PickTheme(itemRoomName);
-                            var link = GetString(item, "modules", "module_dynamic", "major", "archive", "bvid") ?? GetString(opus, "jump_url") ?? "";
-                            if (string.IsNullOrWhiteSpace(link))
-                            {
-                                var id = item.Value<string>("id_str") ?? item.Value<string>("id") ?? "";
-                                if (!string.IsNullOrWhiteSpace(id))
-                                    link = "https://www.bilibili.com/opus/" + id;
-                            }
-                            if (link.StartsWith("//", StringComparison.Ordinal))
-                                link = "https:" + link;
-                            results.Add(new DynamicItem(
-                                itemRoomName,
-                                InitialOf(author),
-                                ts > 0
-                                    ? DateTimeOffset.FromUnixTimeSeconds(ts).LocalDateTime.ToString("MM-dd HH:mm")
-                                    : "",
-                                text,
-                                imageUrl,
-                                null,
-                                emojis,
-                                parts,
-                                avatarBrush,
-                                hasAvatar,
-                                new SolidColorBrush(Color.FromArgb(0x66, theme.R, theme.G, theme.B)),
-                                new SolidColorBrush(Color.FromArgb(0xC0, theme.R, theme.G, theme.B)),
-                                link,
-                                ts) { Kind = original != null || (string?)item["type"] == "DYNAMIC_TYPE_FORWARD" ? "forward" :
-                                    link.Contains("BV") ? "video" : imageUrl.Length > 0 || (string?)item["type"] == "DYNAMIC_TYPE_ARTICLE" ? "picture" : "text",
-                                    ExtraUrls = pictures.Where(url => url != imageUrl).ToList(),
-                                    DynamicId = (string?)item["id_str"] ?? (string?)item["id"] ?? "",
-                                    Oid = (string?)item.SelectToken("basic.comment_id_str") ?? (string?)item.SelectToken("basic.comment_id") ?? "",
-                                    ReplyType = (int?)item.SelectToken("basic.comment_type") ?? 0,
-                                    Forwards = (int?)item.SelectToken("modules.module_stat.forward.count") ?? 0,
-                                    Comments = (int?)item.SelectToken("modules.module_stat.comment.count") ?? 0,
-                                    Likes = (int?)item.SelectToken("modules.module_stat.like.count") ?? 0,
-                                    Liked = (bool?)item.SelectToken("modules.module_stat.like.status") ?? false });
-                            }
-                            catch
-                            {
-                                errors++;
+                                malformed++;
+                                Serilog.Log.Warning("动态内容解析失败 UID {Uid} 类型 {Type} 原因 {Reason}",uid,(item as JObject)?["type"]?.ToString(),ex.GetType().Name);
                             }
                         }
                     }
-                    catch
+                    catch(Exception ex)
                     {
                         errors++;
+                        Serilog.Log.Warning("动态请求失败 UID {Uid} 原因 {Reason}",uid,ex.GetType().Name);
                     }
                     await Task.Delay(280);
                 }
 
+                if(monday!=Monday(DateTime.Now)){ResetWeek();reloadRequested=true;return;}
                 if(errors>0 && !older)
                     foreach(var room in rooms){
                         var uid=ResolveUid(room);
-                        if(!nextCursors.ContainsKey(uid) && !results.Any(x=>x.RoomName==room.Name))
-                            nextCursors[uid]=cursors.TryGetValue(uid,out var retained)?retained:"";
+                        if(!nextCursors.ContainsKey(uid) && !results.Any(x=>x.RoomName==room.Name) && cursors.TryGetValue(uid,out var retained))
+                            nextCursors[uid]=retained;
                     }
                 cursors.Clear();
                 foreach(var pair in nextCursors)cursors[pair.Key]=pair.Value;
                 this.lastErrors = errors;
+                if(malformed>0)Serilog.Log.Warning("跳过格式异常的动态 {Count} 条",malformed);
                 var anchor=older?visibleItems.ElementAtOrDefault(cardIndex)?.DynamicId:null;
-                if(older || errors>0)results.AddRange(allItems.Where(i=>rooms.Any(r=>r.Name==i.RoomName)));
+                if(older || errors>0)results.AddRange(allItems.Where(i=>i.PubTs>=monday && rooms.Any(r=>r.Name==i.RoomName)));
                 this.allItems.Clear();
                 var ids=new HashSet<string>();
                 foreach (var item in results.Where(i=>i.DynamicId=="" || ids.Add(i.DynamicId)).OrderByDescending(x => x.PubTs))
                     this.allItems.Add(item);
                 this.ApplyFilter(anchor);
-                if(blocked)StatusText.Text="部分动态暂时无法读取，请检查登录状态或稍后刷新";
+                if(blocked && visibleItems.Count==0)StatusText.Text="动态请求受限，请检查登录状态或稍后刷新";
+                else if(malformed>0 && visibleItems.Count==0)StatusText.Text="部分动态格式异常，请稍后刷新";
                 _ = this.LoadImagesAsync();
             }
             catch (Exception ex)

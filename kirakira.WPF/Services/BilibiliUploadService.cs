@@ -38,6 +38,11 @@ namespace kirakira.WPF.Services
         public bool CloseReply { get; set; }
     }
 
+    internal sealed class ArchiveRejectedException : Exception
+    {
+        internal ArchiveRejectedException(string message) : base(message) { }
+    }
+
     public sealed class BiliCaptchaRequiredException : Exception
     {
         public BiliCaptchaRequiredException(JObject response) : base("投稿需要验证码") { this.Response = response; }
@@ -385,24 +390,9 @@ namespace kirakira.WPF.Services
             }, "预测分区", CancellationToken.None).ConfigureAwait(false);
         }
 
-        public async Task<(long aid, string bvid)> SubmitArchiveAsync(BiliArchivePayload p)
-        {
-            Exception? last = null;
-            for (var attempt = 1; attempt <= MaxAttempts; attempt++)
-            {
-                try { return await this.SubmitArchiveCoreAsync(p).ConfigureAwait(false); }
-                catch (BiliCaptchaRequiredException) { throw; }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception ex)
-                {
-                    last = ex;
-                    if (attempt == MaxAttempts) break;
-                    logger.Warning("[上传] 投稿第 {Attempt}/{Max} 次失败，重试: {Msg}", attempt, MaxAttempts, ex.Message);
-                    await Task.Delay(TimeSpan.FromSeconds(attempt * 2)).ConfigureAwait(false);
-                }
-            }
-            throw last!;
-        }
+        // A timeout after POST can mean the archive was accepted. Never replay it blindly.
+        public Task<(long aid, string bvid)> SubmitArchiveAsync(BiliArchivePayload p)
+            => SubmitArchiveCoreAsync(p);
 
         private async Task<(long aid, string bvid)> SubmitArchiveCoreAsync(BiliArchivePayload p)
         {
@@ -436,7 +426,9 @@ namespace kirakira.WPF.Services
             var code = jo["code"]?.ToObject<int>() ?? -1;
 
             if (code == -210 || code == -352 || jo["data"]?["gt"] != null) throw new BiliCaptchaRequiredException(jo);
-            if (code != 0) throw new Exception("投稿失败(code " + code + "): " + (jo["message"]?.ToString() ?? respBody));
+            if (jo["code"]?.Type != JTokenType.Integer || !resp.IsSuccessStatusCode)
+                throw new InvalidDataException("投稿结果未知，请核对创作中心");
+            if (code != 0) throw new ArchiveRejectedException("投稿失败(code " + code + "): " + (jo["message"]?.ToString() ?? respBody));
 
             var aid = jo["data"]?["aid"]?.ToObject<long>() ?? 0;
             var bvid = jo["data"]?["bvid"]?.ToString() ?? string.Empty;

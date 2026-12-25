@@ -31,6 +31,11 @@ dist/
 /kirakira.WPF/Assets/NodeRuntime/node.exe
 /kirakira.WPF/lib/perform/*
 !/kirakira.WPF/lib/perform/analyze.py
+!/kirakira.WPF/lib/perform/stem.py
+!/kirakira.WPF/lib/perform/reading.py
+/kirakira.WPF/lib/whisper/ggml-*.bin
+!/kirakira.WPF/lib/perform/signature.py
+!/kirakira.WPF/lib/perform/shazamio_core/
 /kirakira.WPF/lib/whisper/ggml-base.bin
 /kirakira.WPF/lib/shana/ShanaEncoder.sha
 __pycache__/

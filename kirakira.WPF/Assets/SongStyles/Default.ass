@@ -1,6 +1,5 @@
 ﻿[Script Info]
 Title: kirakira · Default
-; kirakira 五线谱 · 编辑 Song 样式可更换字体，逐字位置由程序生成。
 WrapStyle: 2
 ScriptType: v4.00+
 PlayResX: 1920
@@ -8,23 +7,6 @@ PlayResY: 1080
 ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding
-Style: Song,Microsoft YaHei,56,&H00FFFFFF,&H00FFFFFF,&H009972FB,&H601B132B,-1,0,0,0,100,100,4,0,1,4,2,2,50,50,72,1
+Style: Song,Microsoft YaHei,56,&H00FFFFFF,&H00FFFFFF,&H00FFC764,&H601B132B,-1,0,0,0,100,100,4,0,1,4,2,2,50,50,72,1
 [Events]
 Format: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text
-Dialogue: 0,0:00:00.22,0:00:02.62,Song,,0,0,0,,{\an7\pos(0,0)\p1\shad0\bord1\3c&H251626&\1c&HFFC764&\alpha&H52&\fad(60,80)}m 58 905 l 554 905 554 907 58 907 m 58 928 l 554 928 554 930 58 930 m 58 951 l 554 951 554 953 58 953 m 58 974 l 554 974 554 976 58 976 m 58 997 l 554 997 554 999 58 999 
-Dialogue: 2,0:00:00.22,0:00:02.62,Song,,0,0,0,,{\an5\pos(103,977)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(0,300,\1c&HFFC764&)\t(0,100,\fscx110\fscy110)\t(100,300,\fscx100\fscy100)}灯
-Dialogue: 2,0:00:00.22,0:00:02.62,Song,,0,0,0,,{\an5\pos(161,971)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(300,600,\1c&HFFC764&)\t(300,400,\fscx110\fscy110)\t(400,600,\fscx100\fscy100)}光
-Dialogue: 2,0:00:00.22,0:00:02.62,Song,,0,0,0,,{\an5\pos(219,958)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(600,900,\1c&HFFC764&)\t(600,700,\fscx110\fscy110)\t(700,900,\fscx100\fscy100)}落
-Dialogue: 2,0:00:00.22,0:00:02.62,Song,,0,0,0,,{\an5\pos(277,953)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(900,1200,\1c&HFFC764&)\t(900,1000,\fscx110\fscy110)\t(1000,1200,\fscx100\fscy100)}在
-Dialogue: 2,0:00:00.22,0:00:02.62,Song,,0,0,0,,{\an5\pos(335,952)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(1200,1500,\1c&HFFC764&)\t(1200,1300,\fscx110\fscy110)\t(1300,1500,\fscx100\fscy100)}舞
-Dialogue: 2,0:00:00.22,0:00:02.62,Song,,0,0,0,,{\an5\pos(393,951)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(1500,1800,\1c&HFFC764&)\t(1500,1600,\fscx110\fscy110)\t(1600,1800,\fscx100\fscy100)}台
-Dialogue: 2,0:00:00.22,0:00:02.62,Song,,0,0,0,,{\an5\pos(451,951)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(1800,2100,\1c&HFFC764&)\t(1800,1900,\fscx110\fscy110)\t(1900,2100,\fscx100\fscy100)}中
-Dialogue: 2,0:00:00.22,0:00:02.62,Song,,0,0,0,,{\an5\pos(509,951)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(2100,2400,\1c&HFFC764&)\t(2100,2200,\fscx110\fscy110)\t(2200,2400,\fscx100\fscy100)}央
-Dialogue: 0,0:00:04.46,0:00:06.90,Song,,0,0,0,,{\an7\pos(0,0)\p1\shad0\bord1\3c&H251626&\1c&HFFC764&\alpha&H52&\fad(60,80)}m 58 905 l 496 905 496 907 58 907 m 58 928 l 496 928 496 930 58 930 m 58 951 l 496 951 496 953 58 953 m 58 974 l 496 974 496 976 58 976 m 58 997 l 496 997 496 999 58 999 
-Dialogue: 2,0:00:04.46,0:00:06.90,Song,,0,0,0,,{\an5\pos(103,977)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(0,340,\1c&HFFC764&)\t(0,113,\fscx110\fscy110)\t(113,340,\fscx100\fscy100)}与
-Dialogue: 2,0:00:04.46,0:00:06.90,Song,,0,0,0,,{\an5\pos(161,986)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(340,700,\1c&HFFC764&)\t(340,460,\fscx110\fscy110)\t(460,700,\fscx100\fscy100)}你
-Dialogue: 2,0:00:04.46,0:00:06.90,Song,,0,0,0,,{\an5\pos(219,989)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(700,1020,\1c&HFFC764&)\t(700,806,\fscx110\fscy110)\t(806,1020,\fscx100\fscy100)}相
-Dialogue: 2,0:00:04.46,0:00:06.90,Song,,0,0,0,,{\an5\pos(277,951)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(1020,1380,\1c&HFFC764&)\t(1020,1140,\fscx100\fscy100)\t(1140,1380,\fscx100\fscy100)}遇
-Dialogue: 2,0:00:04.46,0:00:06.90,Song,,0,0,0,,{\an5\pos(335,943)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(1380,1740,\1c&HFFC764&)\t(1380,1500,\fscx110\fscy110)\t(1500,1740,\fscx100\fscy100)}的
-Dialogue: 2,0:00:04.46,0:00:06.90,Song,,0,0,0,,{\an5\pos(393,940)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(1740,2020,\1c&HFFC764&)\t(1740,1833,\fscx110\fscy110)\t(1833,2020,\fscx100\fscy100)}瞬
-Dialogue: 2,0:00:04.46,0:00:06.90,Song,,0,0,0,,{\an5\pos(451,973)\fsp0\bord4\3c&H261A22&\shad1\4c&H140F18&\1c&HFFFFFF&\2c&HFFFFFF&\fad(55,75)\t(2020,2440,\1c&HFFC764&)\t(2020,2160,\fscx110\fscy110)\t(2160,2440,\fscx100\fscy100)}间

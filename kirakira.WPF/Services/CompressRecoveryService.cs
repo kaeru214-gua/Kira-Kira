@@ -21,46 +21,63 @@ namespace kirakira.WPF.Services
             {
                 try
                 {
-                    if (Directory.GetLastWriteTime(streamerDir) < cutoff) continue;
                     foreach (var titleDir in Directory.EnumerateDirectories(streamerDir))
                     {
-                        if (Directory.GetLastWriteTime(titleDir) < cutoff) continue;
-                        var flvs = Directory.EnumerateFiles(titleDir, "*.flv")
-                            .Where(p => Path.GetFileName(p).IndexOf("-merged-", StringComparison.OrdinalIgnoreCase) < 0)
-                            .ToList();
-                        var merged = Directory.EnumerateFiles(titleDir, "*-merged-*.flv")
-                            .OrderByDescending(File.GetLastWriteTime)
-                            .FirstOrDefault();
-                        if (merged == null && flvs.Count > 1) continue; // 等自动合并先处理
-
-                        var basePath = merged ?? flvs.FirstOrDefault();
-                        // 没有 FLV 时也支持已经保留下来的 MP4 源。
-                        if (basePath == null)
-                            basePath = Directory.EnumerateFiles(titleDir, "*.mp4")
-                                .Where(p => !Path.GetFileName(p).Contains("【纯净版】")
-                                            && !Path.GetFileName(p).Contains("【弹幕版】"))
-                                .OrderByDescending(File.GetLastWriteTime)
-                                .FirstOrDefault();
-                        if (basePath == null) continue;
-                        var mp4Path = Path.ChangeExtension(basePath, ".mp4");
-                        if (basePath != mp4Path && IsFullVideo(basePath, mp4Path)) basePath = mp4Path;
-                        // 仍在写入的录制文件、损坏的源文件不要抢先压制。
-                        if (File.GetLastWriteTime(basePath) > DateTime.Now.AddMinutes(-1)) continue;
-                        if (!IsComplete(basePath)) continue;
-
-                        var dir = Path.GetDirectoryName(basePath) ?? titleDir;
-                        var baseName = Path.GetFileNameWithoutExtension(basePath);
-                        var ass = Path.ChangeExtension(basePath, ".ass");
-
-                        if (!HasVariant(basePath, dir, baseName, "【纯净版】"))
-                            result.Add((basePath, null));
-                        if (!HasVariant(basePath, dir, baseName, "【弹幕版】") && File.Exists(ass))
-                            result.Add((basePath, ass));
+                        var files = Directory.EnumerateFiles(titleDir).Where(IsRecording).ToArray();
+                        var mp4s = files.Where(p => p.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)).ToList();
+                        var flvs = files.Except(mp4s).ToList();
+                        var merged = flvs.Where(IsMerged).ToList();
+                        // Unmerged FLV fragments must first pass through the recorder's merge queue.
+                        var candidates = new HashSet<string>(mp4s, StringComparer.OrdinalIgnoreCase);
+                        foreach (var flv in flvs)
+                        {
+                            var mp4 = Path.ChangeExtension(flv, ".mp4");
+                            if (candidates.Contains(mp4) && IsFullVideo(flv, mp4)) continue;
+                            candidates.Remove(mp4);
+                            if (IsMerged(flv) || (merged.Count == 0 && flvs.Count == 1 && !mp4s.Any(IsMerged)))
+                                candidates.Add(flv);
+                        }
+                        foreach (var source in candidates)
+                        {
+                            try
+                            {
+                                var written = File.GetLastWriteTime(source);
+                                if (written < cutoff || written > DateTime.Now.AddMinutes(-1) || !IsComplete(source)) continue;
+                                var name = Path.GetFileNameWithoutExtension(source);
+                                var ass = Path.ChangeExtension(source, ".ass");
+                                if (!HasVariant(source, titleDir, name, "【纯净版】"))
+                                    result.Add((source, null));
+                                if (File.Exists(ass) && !HasVariant(source, titleDir, name, "【弹幕版】"))
+                                    result.Add((source, ass));
+                            }
+                            catch (IOException) { }
+                            catch (UnauthorizedAccessException) { }
+                        }
                     }
                 }
                 catch { }
             }
             return result;
+        }
+
+        private static bool IsMerged(string path) =>
+            Path.GetFileName(path).IndexOf("-merged-", StringComparison.OrdinalIgnoreCase) >= 0;
+
+        internal static bool IsTemporary(string path)
+        {
+            var name = Path.GetFileName(path);
+            return name.StartsWith("~", StringComparison.Ordinal) ||
+                new[] { ".partial.", ".part.", ".tmp.", ".temp.", ".incomplete-" }
+                    .Any(marker => name.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        private static bool IsRecording(string path)
+        {
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            var name = Path.GetFileNameWithoutExtension(path);
+            return (ext == ".mp4" || ext == ".flv") && !IsTemporary(path) &&
+                !name.EndsWith(".kiradance", StringComparison.OrdinalIgnoreCase) && !name.Equals("防撞", StringComparison.OrdinalIgnoreCase) &&
+                !new[] { "【纯净版】", "【弹幕版】", "【歌词版】", "【翻跳版】" }.Any(name.Contains);
         }
 
         internal static bool HasVariant(string source, string dir, string baseName, string suffix)

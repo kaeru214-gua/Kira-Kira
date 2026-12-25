@@ -30,6 +30,7 @@ namespace kirakira.WPF.Pages
         public ToolboxCompressPage()
         {
             this.InitializeComponent();
+            Loaded+=(s,e)=>SyncSongs();
             this.FileList.ItemsSource = Session.Items;
             this.ProgressFileList.ItemsSource = Session.Items;
             this.BitrateBars.ItemsSource = this.Bars;
@@ -189,6 +190,18 @@ namespace kirakira.WPF.Pages
 
         // ================= 开始压制 =================
 
+        private void SyncSongs(){
+            DetectSongs.IsChecked=VideoCompressSettings.Current.AutoPerformances;
+            PostSongs.IsChecked=VideoCompressSettings.Current.PublishPerformances;
+            PostSongs.IsEnabled=DetectSongs.IsChecked==true;
+        }
+        private void ChangeSongs(object sender,RoutedEventArgs e){
+            var options=VideoCompressSettings.Current;
+            options.AutoPerformances=DetectSongs.IsChecked==true;
+            options.PublishPerformances=options.AutoPerformances && PostSongs.IsChecked==true;
+            VideoCompressSettings.Save();
+            SyncSongs();
+        }
         private void Start_Click(object sender, RoutedEventArgs e)
         {
             if (Session.IsBusy) return;

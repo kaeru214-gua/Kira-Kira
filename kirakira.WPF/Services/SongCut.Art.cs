@@ -36,9 +36,11 @@ namespace kirakira.WPF.Services
         public static string StylePath(string room,bool edit=false)
         {
             if(!StyleFiles.TryGetValue(room,out string name))name="Default";
-            string original=Path.Combine(AppContext.BaseDirectory,"Assets","SongStyles",name+".ass");
+            string original=Path.Combine(AppContext.BaseDirectory,"Assets","SongStyles","Default.ass");
             string local=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
                 kirakiraVersion.ProfileName,"SongStyles",name+".ass");
+            if(!File.Exists(local) && name!="Default")
+                local=Path.Combine(Path.GetDirectoryName(local),"Default.ass");
             if(edit && !File.Exists(local))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(local));

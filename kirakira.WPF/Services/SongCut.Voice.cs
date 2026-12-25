@@ -26,6 +26,7 @@ namespace kirakira.WPF.Services
         public static void PrepareLibrary()
         {
             Directory.CreateDirectory(Path.Combine(Library,"原唱"));
+            Directory.CreateDirectory(Path.Combine(Library,"歌词"));
             foreach(var room in Themes.Keys) Directory.CreateDirectory(Path.Combine(VoiceRoot,room));
         }
         internal void DecideVoice(JObject data)
@@ -64,7 +65,7 @@ namespace kirakira.WPF.Services
                 PrepareLibrary();
                 var matches=Directory.EnumerateFiles(Path.Combine(Library,"原唱"))
                     .Where(p=>new[]{".mp3",".wav",".flac",".mp4",".m4a",".aac",".ogg"}.Contains(Path.GetExtension(p).ToLowerInvariant())
-                        && Clean(Track)!="" && Clean(Path.GetFileNameWithoutExtension(p))==Clean(Track)).Take(2).ToList();
+                        && Clean(Track)!="" && Clean(Path.GetFileNameWithoutExtension(p).Split(new[]{" - "},2,StringSplitOptions.None).Last())==Clean(Track)).Take(2).ToList();
                 string reference=matches.Count==1?matches[0]:null;
                 double duration=reference==null?0:MediaProbe.Probe(reference)?.DurationSec??0;
                 string folder=Path.Combine(AppContext.BaseDirectory,"lib","perform");

@@ -1,4 +1,5 @@
 ﻿using System;
+using Newtonsoft.Json.Linq;
 
 #nullable enable
 namespace kirakira.Core
@@ -16,6 +17,28 @@ namespace kirakira.Core
             this.IsSuperChat = isSuperChat;
             this.Price = price;
             this.KeepTime = keepTime;
+        }
+
+        public string MedalName { get; private set; } = "";
+        public int MedalLevel { get; private set; }
+        public int UserLevel { get; private set; }
+
+        internal RoomDanmakuEventArgs WithBadges(JObject? raw)
+        {
+            if (raw == null) return this;
+            static int Level(JToken? value) =>
+                int.TryParse(value?.ToString(), out int n) && n > 0 && n <= 999 ? n : 0;
+            var medal = raw.SelectToken("info[0][15].user.medal") as JObject
+                ?? raw.SelectToken("data.uinfo.medal") as JObject
+                ?? raw.SelectToken("data.medal_info") as JObject;
+            var name = (medal?["name"] ?? medal?["medal_name"] ?? raw.SelectToken("info[3][1]"))?.ToString().Trim();
+            if (!string.IsNullOrEmpty(name) && name.Length <= 24 && name.IndexOfAny(new[] {'\r','\n'}) < 0)
+            {
+                MedalName = name;
+                MedalLevel = Level(medal?["level"] ?? medal?["medal_level"] ?? raw.SelectToken("info[3][0]"));
+            }
+            UserLevel = Level(raw.SelectToken("info[4][0]") ?? raw.SelectToken("data.user_info.user_level"));
+            return this;
         }
 
         public string? ImageUrl { get; }

@@ -169,7 +169,7 @@
                                          Data="M 8,3 L 21,0 21,16 A 4,3 0 1 1 19,13 L 19,5 10,7 10,19 A 4,3 0 1 1 8,16 Z" />
                         </Border>
                         <StackPanel Grid.Column="1" Margin="14,0,10,0" VerticalAlignment="Center">
-                            <TextBlock Text="自动歌切" Style="{StaticResource MacHeadlineTextStyle}" />
+                            <TextBlock Text="歌舞切片" Style="{StaticResource MacHeadlineTextStyle}" />
                             <TextBlock Text="识别伴奏，分段导出并匹配歌词"
                                        Style="{StaticResource MacCaptionTextStyle}"
                                        Margin="0,3,0,0" TextWrapping="Wrap" />

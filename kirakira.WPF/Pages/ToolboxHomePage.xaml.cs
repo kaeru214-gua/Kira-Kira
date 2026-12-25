@@ -23,7 +23,7 @@ namespace kirakira.WPF.Pages
         {
             if (sender is not FrameworkElement { Tag: string tag }) return;
             e.Handled = true;
-            if (tag == "SongCut") { new SongCutWindow { Owner = Window.GetWindow(this) }.ShowDialog(); return; }
+            if (tag == "SongCut") tag="ToolboxSongsPage";
             RootPage.Current?.NavigateToPage(tag);
         }
 

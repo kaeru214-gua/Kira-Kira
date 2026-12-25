@@ -13,11 +13,32 @@ namespace kirakira.WPF.Services
             "Chat",typeof(object),typeof(EmojiText),new PropertyMetadata(null,Changed));
         public static object GetChat(DependencyObject owner)=>owner.GetValue(ChatProperty);
         public static void SetChat(DependencyObject owner,object value)=>owner.SetValue(ChatProperty,value);
+        static void AddBadge(TextBlock block,string label,string hint,Color color)
+        {
+            var badge=new Border
+            {
+                Background=new SolidColorBrush(color), CornerRadius=new CornerRadius(4),
+                Padding=new Thickness(4,1,4,1), Margin=new Thickness(0,0,4,0),
+                ToolTip=hint+" · "+label,
+                Child=new TextBlock { Text=label, Foreground=Brushes.White, FontSize=11,
+                    FontWeight=FontWeights.SemiBold, MaxWidth=100, TextTrimming=TextTrimming.CharacterEllipsis }
+            };
+            block.Inlines.Add(new InlineUIContainer(badge){BaselineAlignment=BaselineAlignment.Center});
+        }
+
         static void Changed(DependencyObject owner,DependencyPropertyChangedEventArgs e)
         {
             var block=(TextBlock)owner;
             block.Inlines.Clear();
             if(e.NewValue is not Controls.NativeLiveWindow.ChatEntry entry)return;
+            if(entry.UserLevel>0)
+                AddBadge(block,"UL " + entry.UserLevel,"直播用户等级",Color.FromRgb(56,95,153));
+            if(entry.MedalName.Length>0)
+            {
+                var color=entry.MedalLevel>=30 ? Color.FromRgb(161,65,106)
+                    : entry.MedalLevel>=20 ? Color.FromRgb(105,76,174) : Color.FromRgb(15,116,131);
+                AddBadge(block,entry.MedalName+(entry.MedalLevel>0 ? " "+entry.MedalLevel : ""),"粉丝勋章",color);
+            }
             var user=new Run(entry.User+"："){FontWeight=FontWeights.SemiBold};
             user.SetResourceReference(TextElement.ForegroundProperty,"MacAccentBrush");
             block.Inlines.Add(user);

@@ -37,20 +37,21 @@ namespace kirakira.WPF.Services
                 if(!VideoCompressSettings.Current.AutoPerformances)break;
                 try
                 {
-                    if(c.Kind=="待确认" || c.Conflicting)continue;
                     Directory.CreateDirectory(dir);
                     bool done=Directory.EnumerateFiles(dir,"*.queued").Any(p=>{
                         var pair=Path.GetFileNameWithoutExtension(p).Split('-');
                         return pair.Length==2 && int.TryParse(pair[0],out int a) && int.TryParse(pair[1],out int b)
                             && Math.Min(c.End,b)-Math.Max(c.Start,a)>.75*(c.End-c.Start);
                     });
-                    if(done)continue;
+                    if(done || c.IsOutro(mp4,token))continue;
                     var stem=Path.Combine(dir,c.Start+"-"+c.End);
+                    if(File.Exists(stem+".review.txt") || Board.ContainsKey(stem))continue;
                     var raw=stem+".mp4";
+                    if(!c.Register(mp4,stem))continue;
                     if(!File.Exists(raw))c.Export(mp4,raw,token,true,true);
                     await c.Prepare(mp4,raw,stem,token).ConfigureAwait(false);
                 }
-                catch(Exception ex){Log.Warning(ex,"下播后歌舞分析失败 {Start}",c.Start);}
+                catch(Exception ex){c.Mark("分析失败 · "+ex.Message,File.Exists(c.Saved));Log.Warning(ex,"下播后歌舞分析失败 {Start}",c.Start);}
             }
         }
         internal static bool IsFollowing(string path)=>Following.ContainsKey(path);
@@ -74,16 +75,17 @@ namespace kirakira.WPF.Services
                             var ready=scan.Poll(path,final && !room.Streaming,ct);
                             foreach(var cut in ready)
                             {
-                                if(cut.Kind=="待确认" || cut.Conflicting) {scan.Accept(cut);continue;}
                                 if(!VideoCompressSettings.Current.AutoPerformances) break;
+                                if(cut.IsOutro(path,ct)){scan.Accept(cut);continue;}
                                 Directory.CreateDirectory(dir);
                                 string stem=Path.Combine(dir,cut.Start+"-"+cut.End);
-                                if(!File.Exists(stem+".queued") && !File.Exists(stem+".review.txt"))
+                                if(!Board.ContainsKey(stem) && !File.Exists(stem+".queued") && !File.Exists(stem+".review.txt"))
                                 {
+                                    if(!cut.Register(path,stem)){scan.Accept(cut);continue;}
                                     var raw=stem+".mp4";
                                     Notices[path]="提取片段 "+cut;
-                                    if(!File.Exists(raw)) cut.Export(path,raw,ct,true,true);
-                                    await cut.Prepare(path,raw,stem,ct);
+                                    try{if(!File.Exists(raw)) cut.Export(path,raw,ct,true,true);
+                                    await cut.Prepare(path,raw,stem,ct);}catch(Exception ex){cut.Mark("分析失败 · "+ex.Message,File.Exists(raw));throw;}
                                 }
                                 scan.Accept(cut);
                             }
@@ -102,22 +104,47 @@ namespace kirakira.WPF.Services
         }
 
         internal bool CanEncode()=>Track.Trim().Length>0 && (Kind=="翻唱" || Kind=="翻跳" || Kind=="唱跳");
-        async Task Prepare(string source,string raw,string stem,CancellationToken ct)
+        // Low-resolution luma fingerprint of Bella's illustrated ending card.
+        // Small particles or scrolling end credits must not turn it into a live performance.
+        static readonly byte[] BellaOutro=Convert.FromBase64String(
+            "gX+Hj4N7gp3HzMvM2ubp236Xpah7ZIapxsvKzMDH39iMp6GvVoGOn8fKw9a2xdnXhaRxU2J3rcHN0MHbyNbd4W9STGaLg1XE3+XR45y38PKHZYZ9cbW21ubqx+vM3OviipOPVEJ+psft69Tr7evh24Wrhj03SGKe4+jj7fDr6dp/imtIL1Fdndvs6+jn4M7h");
+        bool IsOutro(string file,CancellationToken ct){
+            if(Room(file)!="22632424" || End-Start<30)return false;
+            try{
+                foreach(int percent in new[]{50,20,80}){
+                    int t=Start+(End-Start)*percent/100;
+                    using(var buffer=new MemoryStream()){
+                        Run(Path.GetDirectoryName(file),$"-ss {t} -i \"{file}\" -frames:v 1 -an -vf scale=16:9:flags=area,format=gray -f rawvideo -",s=>s.CopyTo(buffer),ct);
+                        var image=buffer.ToArray();
+                        if(image.Length!=BellaOutro.Length || image.Zip(BellaOutro,(a,b)=>Math.Abs(a-b)).Average()>16)return false;
+                    }
+                }
+                return true;
+            }catch(Exception e) when(!ct.IsCancellationRequested){Log.Debug(e,"Outro frame check failed");return false;}
+        }
+
+        async Task Prepare(string source,string raw,string stem,CancellationToken ct,bool manual=false,bool online=false,string key="")
         {
             string room=Room(source);
             var config=VideoCompressSettings.Current;
-            if(config.PerformancesOnline)
+            Saved=raw;
+            MakePoster(raw,ct);
+            Mark("正在识曲");
+            bool lookup=manual?online:config.PerformancesOnline;
+            if(lookup)
             {
                 Notices[source]="正在识曲并对齐现场歌词";
                 await RecognitionGate.WaitAsync(ct);
-                try { await Enrich(source,Environment.GetEnvironmentVariable("AUDD_API_TOKEN")??"",ct,true); }
+                try { await Enrich(source,manual?key:Environment.GetEnvironmentVariable("AUDD_API_TOKEN")??"",ct,true); }
                 finally { RecognitionGate.Release(); }
             }
             Notices[source]="本地分离人声并核对声纹和动作";
+            Mark("正在核对声纹与动作");
             await AnalyzeVoice(source,ct);
             if(Conflicting) Kind="待确认";
-            if(config.PerformancesOnline && NeedsLyrics && Track!="" && !Conflicting)
+            if(lookup && NeedsLyrics && Track!="" && !Conflicting)
             {
+                Mark("正在准备歌词与字幕");
                 Notices[source]="匹配歌词并按人声对时";
                 await RecognitionGate.WaitAsync(ct);
                 try {await Enrich(source,"",ct);}
@@ -128,13 +155,29 @@ namespace kirakira.WPF.Services
             void Review(string reason)
             {
                 File.WriteAllText(stem+".review.txt",meta.Title+"\r\n"+reason+"\r\n"+Recognition+"\r\n"+VoiceReport,Encoding.UTF8);
+                Mark(reason,true);
                 Notices[source]=reason+"，已留在歌舞切片目录";
+            }
+            SaveReview(source,stem,ass,ct);
+            if(supportedLines>0)Recognition+=" · 复听 "+string.Join(", ",assistedAt.Select(t=>TimeSpan.FromMilliseconds(t*10).ToString(@"mm\:ss")));
+            if(ReviewVoice || Conflicting){Review("表演类型待核对");return;}
+            if(singleSignature){ Review("仅单点识曲命中，需要确认曲名");return; }
+            if(NeedsLyrics && VocalReviewRequired){
+                Review("歌词未全部通过人声核对，暂停自动投稿");return;
             }
             if(!CanEncode() || (NeedsLyrics && ass=="") || meta.Title.Length>80)
             { Review("需要核对曲名、歌词或表演类型"); return; }
             var duration=MediaProbe.Probe(raw)?.DurationSec??0;
             if(Math.Abs(duration-(End-Start))>2) {Review("片段时长异常");return;}
-            if(!config.AutoPerformances) return;
+            if(manual || !config.AutoPerformances || Regex.IsMatch(source,"游戏|主线|看视频|一起看|谁是卧底|鉴赏|观影") || (config.PublishPerformances && (UserSessionStore.Load()?.Uid??0)<=0)){
+                Review("已识别，等待确认");return;
+            }
+            await QueueClip(source,raw,stem,ass,false,config.PublishPerformances);
+        }
+        async Task QueueClip(string source,string raw,string stem,string ass,bool manual,bool upload)
+        {
+            var config=VideoCompressSettings.Current;
+            var meta=Metadata(source,Track,Kind);
             string subtitle=null;
             if(NeedsLyrics)
             {
@@ -144,15 +187,16 @@ namespace kirakira.WPF.Services
             else
             {
                 var dance=stem+".kiradance.mp4";
-                if(!File.Exists(dance))File.Move(raw,dance);
+                if(raw!=dance)File.Move(raw,dance);
                 raw=dance;
             }
             Directory.CreateDirectory(Jobs);
             var job=new PerformanceJob { Input=raw, Subtitle=subtitle, Track=Track, Kind=Kind,
-                Source=source, Upload=!ReviewVoice && config.PublishPerformances && !Regex.IsMatch(source,"游戏|主线|看视频|一起看|谁是卧底|鉴赏|观影") && (Kind=="翻唱" || Kind=="翻跳" || Kind=="唱跳"), Created=File.GetLastWriteTimeUtc(raw).Ticks };
-            if(ReviewVoice) Review("声纹或动作证据不足，压制后不自动投稿");
+                Source=source, OwnerUid=UserSessionStore.Load()?.Uid??0, Manual=manual, Upload=upload, Created=File.GetLastWriteTimeUtc(raw).Ticks };
+            Saved=raw;PreparedAss=subtitle;
+            Mark(upload?"排队压制 · 完成后投稿":"排队压制");
             var manifest=JobPath(raw);
-            File.WriteAllText(manifest,JsonConvert.SerializeObject(job));
+            kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(manifest,JsonConvert.SerializeObject(job));
             var session=CompressSession.Instance;
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(()=>{
                 session.AddForAutoCompress(raw,subtitle);
@@ -165,14 +209,59 @@ namespace kirakira.WPF.Services
         sealed class PerformanceJob
         {
             public string Input,Subtitle,Track,Kind,Source;
-            public long Created;
-            public bool Upload;
+            public long Created, OwnerUid;
+            public bool Upload,Manual;
         }
         static string JobPath(string input)
         {
             using(var sha=System.Security.Cryptography.SHA256.Create())
                 return Path.Combine(Jobs,BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(Path.GetFullPath(input).ToUpperInvariant())))+".json");
         }
+        internal static void RestoreJobs(CompressSession session)
+        {
+            if(!VideoCompressSettings.Current.AutoPerformances || !Directory.Exists(Jobs))return;
+            string[] paths;
+            try { paths=Directory.GetFiles(Jobs,"*.json"); }
+            catch(Exception ex){Log.Warning(ex,"读取歌切队列失败");return;}
+            foreach(var path in paths)
+            {
+                try
+                {
+                    var job=JsonConvert.DeserializeObject<PerformanceJob>(File.ReadAllText(path));
+                    if(job==null || !File.Exists(job.Input) ||
+                       !string.Equals(path,JobPath(job.Input),StringComparison.OrdinalIgnoreCase) ||
+                       !Performance(job.Input,job.Subtitle) || job.Created!=File.GetLastWriteTimeUtc(job.Input).Ticks ||
+                       (!IsDance(job.Input) && !File.Exists(job.Subtitle)))continue;
+                    if(!CanResumeSubmission(Path.ChangeExtension(job.Input,".submitted")))continue;
+                    session.AddForAutoCompress(job.Input,job.Subtitle);
+                }
+                catch(Exception ex){Log.Warning(ex,"恢复歌切任务失败 {Path}",path);}
+            }
+        }
+
+        static bool CanResumeSubmission(string receipt)
+        {
+            if(!File.Exists(receipt))return true;
+            if(!File.ReadAllText(receipt).Trim().StartsWith("BV",StringComparison.OrdinalIgnoreCase))
+                RequestReview(receipt,"上次投稿结果未知，请先在创作中心核对，确认未发布后才可移除 .submitted 标记重试。");
+            return false;
+        }
+
+        static void RequestReview(string receipt,string reason)
+        {
+            Log.Warning("{Reason} {Receipt}",reason,receipt);
+            var note=receipt+".review.txt";
+            if(!File.Exists(note))File.WriteAllText(note,reason,Encoding.UTF8);
+        }
+
+        static void ReleaseRejected(string receipt)
+        {
+            if(File.Exists(receipt) && File.ReadAllText(receipt)=="提交结果待核对")
+                File.Delete(receipt);
+        }
+
+        static bool SameOwner(long owner) => owner>0 && UserSessionStore.Load()?.Uid==owner;
+
         internal static void Encoded(string input,string subtitle,string output)
         {
             if(!Performance(input,subtitle))return;
@@ -187,17 +276,41 @@ namespace kirakira.WPF.Services
                 var meta=Metadata(job.Source,job.Track,job.Kind);
                 var stem=Path.Combine(Path.GetDirectoryName(input),Path.GetFileNameWithoutExtension(input));
                 var receipt=stem+".submitted";
-                if(File.Exists(receipt))return;
+                if(!CanResumeSubmission(receipt))return;
+                if(job.Upload && !SameOwner(job.OwnerUid)){
+                    RequestReview(receipt,"无法确认原投稿账号，已暂停自动投稿。请核对账号及稿件。");
+                    return;
+                }
                 var cover=MakeCover(output,Path.GetDirectoryName(input),Anchor(job.Source)+" · "+job.Kind,job.Track,Room(job.Source),true,CancellationToken.None);
                 if(cover==null) return;
                 meta.CoverPath=cover;
-                if(!job.Upload || !config.AutoPerformances || !config.PublishPerformances) {File.Delete(manifest);return;}
-                var bv=await PublishAsync(output,meta,new Progress<string>(msg=>Log.Information("歌切 {Message}",msg)),CancellationToken.None,()=>{
-                    if(!config.PublishPerformances || !config.AutoPerformances) throw new OperationCanceledException();
-                    using(var stream=new FileStream(receipt,FileMode.CreateNew))
-                    using(var writer=new StreamWriter(stream))writer.Write("提交结果待核对");
-                });
-                if(!string.IsNullOrWhiteSpace(bv)) {File.WriteAllText(receipt,bv);File.Delete(manifest);}
+                var card=Board.Values.FirstOrDefault(c=>c.Saved==input);
+                if(card!=null){card.Rendered=output;card.Mark(job.Upload?"压制完成 · 等待投稿":"压制完成");}
+                if(!job.Upload){File.Delete(manifest);return;}
+                if(!job.Manual && (!config.AutoPerformances || !config.PublishPerformances)){card?.Mark("已压制 · 自动投稿已关闭");return;}
+                bool reserved=false;
+                try
+                {
+                    var bv=await PublishAsync(output,meta,new Progress<string>(msg=>Log.Information("歌切 {Message}",msg)),CancellationToken.None,()=>{
+                        if(!SameOwner(job.OwnerUid) || (!job.Manual && (!VideoCompressSettings.Current.PublishPerformances || !VideoCompressSettings.Current.AutoPerformances))) throw new OperationCanceledException();
+                        using(var stream=new FileStream(receipt,FileMode.CreateNew))
+                        using(var writer=new StreamWriter(stream))writer.Write("提交结果待核对");
+                        reserved=true;
+                    });
+                    if(!string.IsNullOrWhiteSpace(bv)) {File.WriteAllText(receipt,bv);File.Delete(manifest);if(card!=null){card.Submitted=true;card.Mark("已投稿 · "+bv);}}
+                    else RequestReview(receipt,"投稿响应缺少 BV 号，请核对创作中心。");
+                }
+                catch(ArchiveRejectedException)
+                {
+                    // Only a definite rejection may release our own reservation.
+                    if(reserved)ReleaseRejected(receipt);
+                    throw;
+                }
+                catch
+                {
+                    if(reserved)CanResumeSubmission(receipt);
+                    throw;
+                }
             });
         }
     }

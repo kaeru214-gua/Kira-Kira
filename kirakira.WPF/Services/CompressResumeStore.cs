@@ -41,8 +41,11 @@ namespace kirakira.WPF.Services
                     : token.ToObject<Entry>() is { } single
                         ? new List<Entry> { single }
                         : new List<Entry>();
+                foreach (var entry in list)
+                    if (!string.IsNullOrEmpty(entry.Input) && !File.Exists(entry.Input))
+                        entry.Input = PreferMp4(entry.Input);
                 // Preserve missing paths in a separate recovery file; never discard the last copy.
-                var unavailable = list.Where(x => !File.Exists(x.Input) ||
+                var unavailable = list.Where(x => !File.Exists(x.Input) || CompressRecoveryService.IsTemporary(x.Input) ||
                     (!string.IsNullOrEmpty(x.Subtitle) && !File.Exists(x.Subtitle))).ToList();
                 if (unavailable.Count != 0)
                 {
@@ -79,6 +82,12 @@ namespace kirakira.WPF.Services
         {
             if (!input.EndsWith(".flv", StringComparison.OrdinalIgnoreCase)) return input;
             var mp4 = Path.ChangeExtension(input, ".mp4");
+            if (!File.Exists(input))
+            {
+                if (CompressRecoveryService.IsTemporary(mp4) || !File.Exists(mp4)) return input;
+                var probe = MediaProbe.Probe(mp4);
+                return probe != null && probe.DurationSec > .5 && !string.IsNullOrEmpty(probe.VideoCodec) ? mp4 : input;
+            }
             return CompressRecoveryService.IsFullVideo(input, mp4) ? mp4 : input;
         }
 

@@ -270,8 +270,8 @@ namespace kirakira.WPF.Pages
                 this.busy ? "" : this.errors > 0 ? "暂时无法读取公开投稿，请稍后重试" :
                 this.offsets.Count == 0 ? "稍后刷新，或前往直播间检查主播信息" :
                 this.HasMore ? "可继续加载更早的投稿" : "可切换主播或稍后刷新";
-            this.More.Visibility = !this.busy && this.HasMore && (this.errors > 0 || items.Length == 0) ? Visibility.Visible : Visibility.Collapsed;
-            this.More.Content = this.errors > 0 ? "重试" : "加载更多";
+            this.More.Visibility = !this.busy && this.HasMore && this.errors == 0 && items.Length == 0 && this.query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            this.Refresh.ToolTip = this.errors>0 ? "部分投稿暂时无法读取，点击刷新" : "刷新投稿";
             this.Refresh.IsEnabled = true;
             this.Status.Text = this.busy ? "正在加载…" : this.offsets.Count == 0 ? "" :
                 $"{items.Length} 个视频" + (this.errors > 0 ? $"   ·   {this.errors} 位主播加载失败" :
@@ -445,7 +445,8 @@ namespace kirakira.WPF.Pages
                     {
                         if (token.IsCancellationRequested) return;
                         errors++;
-                        Log.Debug(ex, "历史投稿索引未完成 {Uid}", uid);
+                        Log.Warning("历史投稿索引未完成 {Uid} {Reason}",uid,ex.GetType().Name);
+                        if(ex is HttpRequestException || ex.Message.Contains("-352") || ex.Message.Contains("-412") || ex.Message.Contains("-429"))break;
                     }
                 }
 

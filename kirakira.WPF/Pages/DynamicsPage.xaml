@@ -32,6 +32,9 @@
             </ListBox>
         </Border>
         <Grid Grid.Column="1" MaxWidth="1080" Margin="20,12,24,0">
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <TextBlock Grid.Row="1" Text="动态页面只能查看本周的动态" HorizontalAlignment="Center"
+                       FontSize="12" Margin="0,5,0,9" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
             <TextBlock x:Name="StatusText" HorizontalAlignment="Center" Margin="0,40" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
             <ScrollViewer x:Name="FeedScroll" Tag="OwnTopButton" ScrollChanged="FeedScrolled" VerticalScrollBarVisibility="Auto" PreviewMouseWheel="FeedScroll_PreviewMouseWheel">
                     <ItemsControl x:Name="FeedList">

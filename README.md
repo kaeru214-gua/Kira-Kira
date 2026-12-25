@@ -17,8 +17,8 @@ Kira Kira（原 Gekota）是面向 Windows 的哔哩哔哩直播观看、录制�
 - **推荐和动态**　从本地添加的主播中浏览历史投稿，支持随机刷新、播放量和时间排序。视频播放页支持弹幕、评论和楼中楼回复。
 - **日程与录制**　查看周日程、订阅日历并设置跳过场次。在房间卡片查看监控状态、录制状态和实时速率。
 - **剪辑与工具箱**　通过时间轴和缩略图选取片段。在工具箱查看压制队列和进度，处理弹幕字幕、录播和投稿。
-- **自动歌舞切片（实验性）**　支持边录边切及本地录播分析，区分翻唱、翻跳。联网识曲优先尝试网易云，另有 AcoustID 和 AudD 回退选项。Windows 安装包内置网易云指纹计算需要的 Node.js。
-- **歌词字幕**　翻唱片段可匹配原文歌词，按人声时间和相对音高生成五线谱 ASS。提供贝拉、嘉然、乃琳、心宜、思诺五套应援样式及一套通用样式。
+- **自动歌舞切片（实验性）**　支持边录边切及本地录播分析，区分翻唱、翻跳和唱跳。直播侧栏和工具箱均可预览片段、复核字幕并确认投稿。切片优先压制，完成后继续录播。联网识曲支持网易云、Shazam、AcoustID 和 AudD。Windows 安装包内置网易云指纹计算需要的 Node.js。
+- **歌词字幕**　翻唱片段可匹配原文歌词，根据人声时间和相对音高生成逐字扫光与星光效果。安装包只含通用蓝色 ASS 模板。
 - **界面主题**　提供默认、贝拉、嘉然、乃琳四种外观，应用图标、开屏与播放器控件随主题切换。
 
 ## 使用提醒
@@ -29,11 +29,11 @@ Kira Kira（原 Gekota）是面向 Windows 的哔哩哔哩直播观看、录制�
 
 ## 从源码构建
 
-安装 Visual Studio 2022 或更新版本的 .NET 桌面开发工作负载及 .NET Framework 4.7.2 开发包。大型运行时和模型随对应版本安装包发布。构建前从安装目录复制以下文件或目录到源码的 kirakira.WPF 同名相对位置，保留仓库中的 analyze.py。
+安装 Visual Studio 2022 或更新版本的 .NET 桌面开发工作负载及 .NET Framework 4.7.2 开发包。大型运行时和模型随对应版本安装包发布。构建前从安装目录复制以下文件或目录到源码的 kirakira.WPF 同名相对位置，保留仓库中的 Python 脚本。
 
 - `Assets/NodeRuntime/node.exe`
 - `lib/perform/`
-- `lib/whisper/ggml-base.bin`
+- `lib/whisper/ggml-*.bin`
 - `lib/shana/ShanaEncoder.sha`
 
 在开发者 PowerShell 中运行 `msbuild kirakira.sln /restore /p:Configuration=Release`。安装包使用 Inno Setup 6 和根目录下的 make_installer.iss 构建。安装包面向 64 位 Windows，过滤 32 位 VLC 组件。

@@ -352,7 +352,7 @@
                               Checked="AutoConvertCheckBox_Changed" Unchecked="AutoConvertCheckBox_Changed"/>
                     <CheckBox x:Name="AutoCompressCheckBox" Content="下播后自动压制整场录播（纯净版 + 弹幕版）" Margin="0,7,0,0"
                               Checked="AutoCompressCheckBox_Changed" Unchecked="AutoCompressCheckBox_Changed"/>
-                    <CheckBox x:Name="Performances" Content="自动歌切 · 识别歌舞、优先压制并自动公开投稿" Margin="0,7,0,0" Click="PerformanceOptions"/>
+                    <CheckBox x:Name="Performances" Content="自动识别歌舞 · 通过复核的切片优先压制" Margin="0,7,0,0" Click="PerformanceOptions"/>
                     <Button HorizontalAlignment="Left" Margin="22,6,0,3" Padding="10,5" Click="OpenAcoust" Content="AcoustID 官网 · 申请应用密钥 ↗"/>
                     <CheckBox x:Name="MatchMusic" Content="在线识曲和歌词对时（网易云优先，AudD 每段最多两次 12 秒音频，LRCLIB 查询曲名）" Margin="22,7,0,0" Click="PerformanceOptions"/>
                     <CheckBox x:Name="SendMusic" Content="自动公开转载已确认的歌舞片段，其余保存在歌舞切片目录" Margin="22,7,0,0" Click="PerformanceOptions"/>

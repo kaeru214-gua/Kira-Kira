@@ -71,7 +71,7 @@ namespace kirakira.WPF.Controls
             {
                 if (isPreview) return;
                 if (ChatPanel.Visibility == Visibility.Visible)
-                    ChatWidth.Width = new GridLength(args.NewSize.Width < 850 ? 256 : 284);
+                    ChatWidth.Width = new GridLength(PanelWidth);
 
             };
             if (!preview)
@@ -458,7 +458,7 @@ namespace kirakira.WPF.Controls
                 if (!isPreview)
                 {
                     updated = true;
-                    chat.Add(new ChatEntry(e.IsSuperChat ? $"SC ¥{e.Price} · {e.UserName}" : e.UserName, e.Text, e.ImageUrl, e.IsSuperChat ? (double)e.Price : 0));
+                    chat.Add(new ChatEntry(e.IsSuperChat ? $"SC ¥{e.Price} · {e.UserName}" : e.UserName, e.Text, e.ImageUrl, e.IsSuperChat ? (double)e.Price : 0, e));
                     if (chat.Count > 120) chat.RemoveAt(0);
                     if (e.IsSuperChat) { _ = DisplaySc(e); continue; }
                 }
@@ -687,10 +687,27 @@ namespace kirakira.WPF.Controls
             }
             bool hide = enabled || hiddenBeforeEdit;
             TopHeight.Height = new GridLength(hide ? 0 : 44);
-            ChatWidth.Width = new GridLength(hide ? 0 : ActualWidth < 850 ? 256 : 284);
+            ChatWidth.Width = new GridLength(hide ? 0 : PanelWidth);
             TopBar.Visibility = ChatPanel.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
             HoverTools.Visibility = ScStack.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
             DanmakuCanvas.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+        }
+        private double PanelWidth=>SongHost.Visibility==Visibility.Visible ? Math.Max(275,Math.Min(416,ActualWidth*.34)) : ActualWidth<850?256:284;
+        internal void OpenSongs(kirakira.Core.IRoom host,kirakira.WPF.Services.LivePlaybackServer? server,string folder)
+        {
+            if(SongHost.Content!=null)return;
+            var panel=new kirakira.WPF.Pages.SongCutPanel();
+            panel.ReturnRequested+=()=>{
+                SongHost.Content=null;
+                SongHost.Visibility=Visibility.Collapsed;
+                ChatBody.Visibility=Visibility.Visible;
+                ChatWidth.Width=new GridLength(PanelWidth);
+            };
+            ChatBody.Visibility=Visibility.Collapsed;
+            SongHost.Content=panel;
+            SongHost.Visibility=Visibility.Visible;
+            ChatWidth.Width=new GridLength(PanelWidth);
+            panel.Follow(host,server!,folder);
         }
         internal event Action<Button>? MenuRequested;
         private void MoreLive(object sender,RoutedEventArgs e) => MenuRequested?.Invoke((Button)sender);
@@ -698,7 +715,7 @@ namespace kirakira.WPF.Controls
         internal void ToggleChat()
         {
             bool hide = ChatPanel.Visibility == Visibility.Visible;
-            ChatWidth.Width = new GridLength(hide ? 0 : ActualWidth < 850 ? 256 : 284);
+            ChatWidth.Width = new GridLength(hide ? 0 : PanelWidth);
 
             TopHeight.Height = new GridLength(hide ? 0 : 44);
             TopBar.Visibility = ChatPanel.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
@@ -848,10 +865,11 @@ namespace kirakira.WPF.Controls
         private void CapturePressed(object sender,RoutedEventArgs e) => CaptureRequested?.Invoke();
         internal bool Snapshot(string file) => player?.TakeSnapshot(0,file,0,0)==true;
         int noticeSerial;
-        internal async void CaptureResult(bool success)
+        internal void CaptureResult(bool success) => ShowLiveNotice(success ? "截图已保存" : "截图失败，请确认当前有画面");
+        private async void ShowLiveNotice(string message)
         {
             var serial=++noticeSerial;
-            CaptureText.Text=success?"截图已保存":"截图失败，请确认当前有画面";
+            CaptureText.Text=message;
             CaptureNotice.Visibility=Visibility.Visible;
             await Task.Delay(1300);
             if(serial==noticeSerial) CaptureNotice.Visibility=Visibility.Collapsed;
@@ -944,14 +962,20 @@ namespace kirakira.WPF.Controls
             public Brush Tint => highlight ?? (Picture == null ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(35,32,158,191)));
             public Uri? Picture { get; }
             public Visibility HasPicture => Picture == null ? Visibility.Collapsed : Visibility.Visible;
-            public ChatEntry(string user, string text, string? url = null,double amount=0)
+            public ChatEntry(string user, string text, string? url = null,double amount=0, RoomDanmakuEventArgs? message=null)
             {
                 if(amount>0) { var tint=SuperColor(amount); tint.A=75; highlight=new SolidColorBrush(tint); }
+                MedalName = message?.MedalName ?? "";
+                MedalLevel = message?.MedalLevel ?? 0;
+                UserLevel = message?.UserLevel ?? 0;
                 Picture = LiveEmoticon.LiveImage(url);
                 this.User = user;
                 this.Text = text;
             }
 
+            public string MedalName { get; }
+            public int MedalLevel { get; }
+            public int UserLevel { get; }
             public string User { get; }
             public string Text { get; }
         }

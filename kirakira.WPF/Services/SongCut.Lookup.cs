@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -94,20 +94,28 @@ namespace kirakira.WPF.Services
                 try {fp=Fingerprint(path,ct);}
                 catch(Exception ex) when(!ct.IsCancellationRequested) {Serilog.Log.Warning(ex,"本地指纹不可用");}
                 Directory.CreateDirectory(CacheFolder);
-                string id=Digest(string.IsNullOrWhiteSpace(fp)?path+"|"+Start+"|"+End:fp);
+                string id=Digest("v5|"+(string.IsNullOrWhiteSpace(fp)?Path.GetFullPath(path):fp)+"|"+Start+"|"+End+"|"+File.GetLastWriteTimeUtc(path).Ticks);
                 string cache=Path.Combine(CacheFolder,id+".json");
                 if(File.Exists(cache))
                 {
-                    try {var cached=JObject.Parse(File.ReadAllText(cache));if((long?)cached["neteaseId"]>0 && !string.IsNullOrWhiteSpace((string)cached["title"])){Provider="本地缓存";return cached;}}
+                    try {var cached=JObject.Parse(File.ReadAllText(cache));if(!string.IsNullOrWhiteSpace((string)cached["title"])){Provider="本地缓存";return cached;}}
                     catch(Newtonsoft.Json.JsonException){}
                 }
                 JToken hit=null;
-                try{hit=await NcmLookup(path,ct).ConfigureAwait(false);}
-                catch(Exception) when(!ct.IsCancellationRequested){}
-                if(hit!=null)Provider="网易云音乐";
-                if(hit==null && File.Exists(cache)){
-                    try{var prior=JObject.Parse(File.ReadAllText(cache));if(!string.IsNullOrWhiteSpace((string)prior["title"])){Provider="本地缓存";return prior;}}
-                    catch(Newtonsoft.Json.JsonException){}
+                try{hit=await ShazamLookup(path,ct).ConfigureAwait(false);}
+                catch(Exception ex) when(!ct.IsCancellationRequested){Serilog.Log.Debug("Shazam 查询未完成 {Kind}",ex.GetType().Name);}
+                if(hit!=null)Provider="Shazam";
+                if(hit==null || hit["neteaseId"]==null){
+                    JToken other=null;
+                    try{other=await NcmLookup(path,ct).ConfigureAwait(false);}
+                    catch(Exception) when(!ct.IsCancellationRequested){}
+                    if(other!=null){
+                        if(hit!=null && SameRelease((string)hit["title"],(string)hit["artist"],(string)other["title"],(string)other["artist"])){
+                            other["confirmed"]=true;Provider="Shazam + NetEase";hit=other;
+                        }else if(hit==null || ((bool?)hit["confirmed"]!=true && (bool?)other["confirmed"]==true)){
+                            Provider="NetEase";hit=other;
+                        }
+                    }
                 }
                 if(hit==null && !string.IsNullOrWhiteSpace(fp) && !string.IsNullOrWhiteSpace(ak))
                 {
@@ -117,7 +125,7 @@ namespace kirakira.WPF.Services
                 }
                 if(hit==null)
                 {
-                    if(string.Equals(key?.Trim(),"off",StringComparison.OrdinalIgnoreCase))
+                    if(string.IsNullOrWhiteSpace(key) || string.Equals(key?.Trim(),"off",StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException("指纹未匹配，AudD 已关闭");
                     string cap=Path.Combine(CacheFolder,"pause-"+Digest(key??"")+".txt");
                     if(DateTime.UtcNow<auddWait || (File.Exists(cap) && File.GetLastWriteTimeUtc(cap)>DateTime.UtcNow.AddHours(-1)))
@@ -139,8 +147,8 @@ namespace kirakira.WPF.Services
                     if(hit==null){File.WriteAllText(miss,"");return null;}
                     Provider="AudD";
                 }
-                if(!string.IsNullOrWhiteSpace((string)hit["title"]))
-                    File.WriteAllText(cache,new JObject{["title"]=hit["title"],["artist"]=hit["artist"],["neteaseId"]=hit["neteaseId"]}.ToString());
+                if(!string.IsNullOrWhiteSpace((string)hit["title"]) && (hit["recording"]==null && hit["neteaseId"]==null || (bool?)hit["confirmed"]==true))
+                    File.WriteAllText(cache,hit.ToString());
                 return hit;
             }
             finally {LookupGate.Release();}
