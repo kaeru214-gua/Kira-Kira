@@ -57,7 +57,7 @@ namespace kirakira.WPF.Services
             try{
                 var matches=Directory.EnumerateFiles(dir,"*.lrc")
                     .Select(p=>new {Path=p,Parts=Path.GetFileNameWithoutExtension(p).Split(new[]{" - "},StringSplitOptions.None)})
-                    .Where(x=>(x.Parts.Length==1 || Artist=="")?Clean(x.Parts.Last())==Clean(Track):SameRelease(Track,Artist,x.Parts.Last(),x.Parts[0]))
+                    .Where(x=>(x.Parts.Length==1 || Artist=="")?SameTitle(x.Parts.Last(),Track):SameRelease(Track,Artist,x.Parts.Last(),x.Parts[0]))
                     .OrderByDescending(x=>x.Parts.Length).Take(2).ToArray();
                 if(matches.Length==0 || (matches.Length>1 && matches[0].Parts.Length==matches[1].Parts.Length))return Array.Empty<string>();
                 return File.ReadAllText(matches[0].Path).Split('\n');

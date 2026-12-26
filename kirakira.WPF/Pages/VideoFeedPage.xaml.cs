@@ -168,6 +168,7 @@ namespace kirakira.WPF.Pages
                     if(id<0) sortMode=(int)-id;
                     else { this.selected=id; if(id==0)sortMode=0; }
                     this.DrawChannels();
+                    if(id==-2){RefreshFeed();return;}
                     this.BackToTop();
                     this.Render();
                 };
@@ -248,14 +249,14 @@ namespace kirakira.WPF.Pages
             }
             if(randomFeed) MixFeed(false);
             var localIds = new HashSet<long>(rooms.Select(r => r.Uid).Where(id => id > 0 && offsets.ContainsKey(id)));
-            var matches = videos.Values.Where(v => verified.Contains(v) && localIds.Contains(v.Uid) && localIds.Contains(v.Publisher) && (selected == 0 || v.Uid == selected) && Matches(v))
+            var matches = videos.Values.Where(v=>verified.Contains(v)).Concat(freshPosts.Values).Where(v => localIds.Contains(v.Uid) && localIds.Contains(v.Publisher) && (selected == 0 || v.Uid == selected) && Matches(v))
                 .GroupBy(v => v.Id).Select(g => g.FirstOrDefault(v => v.Publisher == v.Uid) ?? g.First());
             var items = (sortMode==1 ? matches.OrderByDescending(v=>v.PlayCount).ThenByDescending(v=>v.Time) : randomFeed ? matches.OrderBy(v => feedOrder.TryGetValue(v.Id,out var rank) ? rank : int.MaxValue) :
                 matches.OrderByDescending(v => v.Time).ThenBy(v => v.Id)).ToArray();
             var names = rooms.GroupBy(r => r.Uid).ToDictionary(g => g.Key, g => g.First().Name);
             foreach (var v in items)
                 if (names.TryGetValue(v.Publisher, out var name))
-                    v.CardByline = name + " · " + DateTimeOffset.FromUnixTimeSeconds(v.Time).LocalDateTime.ToString("MM-dd");
+                    v.CardByline = name + " · " + DateTimeOffset.FromUnixTimeSeconds(v.Time).LocalDateTime.ToString("yyyy年MM月dd日");
             if (this.Cards.ItemsSource == null) this.Cards.ItemsSource = this.visibleVideos;
             if (items.Length < visibleVideos.Count || !visibleVideos.SequenceEqual(items.Take(visibleVideos.Count)))
                 visibleVideos.Clear();
@@ -350,10 +351,37 @@ namespace kirakira.WPF.Pages
                     Cover = cover.StartsWith("//") ? "https:" + cover : cover,
                     Duration = (string?)row["length"] ?? "", Plays = play, CommentsOnScreen = dm,
                     Stats = play + " 播放   " + dm + " 弹幕",
-                    Byline = "UP  " + (string?)row["author"] + " · " + DateTimeOffset.FromUnixTimeSeconds(ts).LocalDateTime.ToString("MM-dd")
+                    Byline = "UP  " + (string?)row["author"] + " · " + DateTimeOffset.FromUnixTimeSeconds(ts).LocalDateTime.ToString("yyyy年MM月dd日")
                 });
             }
             return (result, (int)json.SelectToken("data.page.count")!);
+        }
+
+        private readonly Dictionary<string,Video> freshPosts=new();
+        private async Task RecentPosts(long[] ids,CancellationToken token)
+        {
+            foreach(var uid in ids){
+                try{
+                    token.ThrowIfCancellationRequested();
+                    var response=await DynamicsPage.GetFeedAsync(uid,"","",token);
+                    if(response.SelectToken("data.items") is not JArray rows)continue;
+                    foreach(var row in rows){
+                        var post=row.SelectToken("modules.module_dynamic.major.archive");
+                        string id=(string?)post?["bvid"]??"";
+                        if(!Regex.IsMatch(id,"^BV[a-zA-Z0-9]{10}$") || (long?)row.SelectToken("modules.module_author.mid")!=uid || row["orig"] is JObject)continue;
+                        long ts=(long?)row.SelectToken("modules.module_author.pub_ts")??0;
+                        if(ts<=0)continue;
+                        var v=new Video{Id=id,Uid=uid,Publisher=uid,Time=ts,Title=(string?)post!["title"]??id,
+                            Cover=(string?)post["cover"]??"",Duration=(string?)post["duration_text"]??"",
+                            Plays=(string?)post.SelectToken("stat.play")??"",CommentsOnScreen=(string?)post.SelectToken("stat.danmaku")??""};
+                        v.Stats=v.Plays+" 播放   "+v.CommentsOnScreen+" 弹幕";
+                        token.ThrowIfCancellationRequested();
+                        freshPosts[SpaceKey(v)]=v;
+                    }
+                    if(sortMode==2)Render();
+                    await Task.Delay(450,token);
+                }catch(OperationCanceledException){return;}catch(Exception ex){Log.Debug(ex,"动态投稿补充失败");}
+            }
         }
 
         private bool HasMore => this.Pending().Any();
@@ -372,6 +400,7 @@ namespace kirakira.WPF.Pages
             try
             {
                 var queue = new Queue<long>(ids);
+                if(sortMode==2)_=RecentPosts(ids,token);
                 var states = await Task.Run(() => ids.ToDictionary(id => id, id =>
                 {
                     token.ThrowIfCancellationRequested();

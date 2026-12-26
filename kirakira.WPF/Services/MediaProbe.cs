@@ -21,6 +21,7 @@ namespace kirakira.WPF.Services
         public string AudioCodec { get; set; } = "";
         public int SampleRate { get; set; }
         public int Channels { get; set; }
+        public int VideoKbps {get;set;}
         public string AudioBitrate { get; set; } = "";
 
         public string DurationText => MediaProbe.FormatDuration(DurationSec);
@@ -98,6 +99,8 @@ namespace kirakira.WPF.Services
 
                     if (line.Contains(": Video:"))
                     {
+                        var rate=Regex.Match(line,@"(\d+)\s*kb/s");
+                        if(rate.Success && int.TryParse(rate.Groups[1].Value,out var kb))info.VideoKbps=kb;
                         var mv = Regex.Match(line, @": Video:\s*([A-Za-z0-9_]+)(?:\s*\(([^)]*)\))?");
                         if (mv.Success)
                         {

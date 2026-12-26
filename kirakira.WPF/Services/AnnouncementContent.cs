@@ -7,16 +7,16 @@
     public static class AnnouncementContent
     {
         /// <summary>本次更新对应的版本号。</summary>
-        public const string Version = "2.0.1";
+        public const string Version = "2.0.2";
 
         /// <summary>更新主题（卡片标题后半段）。</summary>
-        public const string Headline = "时间轴剪辑与多语言识别";
-        public const string Intro = "从直播或本地录播中找到想保留的片段，选择导出或投稿。";
+        public const string Headline = "边分析边看片段，按画面设置压制";
+        public const string Intro = "启动后先显示房间卡片，切换到推荐可按时间查看新投稿。";
         public static readonly string[] Items = {
-            "缩放时间轴，试听精华片段，按需截取弹幕。",
-            "新增多语言转写、声纹辅助署名和画面歌词检测。",
-            "录制模式自动准备独立环境。打开「设置 → 模型管理」下载或删除模型。",
-            "修复首次教程和更新地址，下载后自动校验文件。"
+            "歌舞切片改用 16∶9 预览。扫描继续时，已发现的片段可以先播放。",
+            "歌词支持别名和日语罗马音检索。待确认的表演也可匹配歌词，投稿前请复核。",
+            "竖屏电台默认 1080×1920、60 帧。普通直播按 5000 kbps 向上取整，弹幕版默认翻倍。",
+            "优化弹幕渲染和提前断流恢复，精华摘要分段显示，缩小离线环境包。"
         };
         public const string Footer = "可在设置的声明页面重看使用教程。";
     }

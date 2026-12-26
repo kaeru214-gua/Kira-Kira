@@ -21,7 +21,7 @@ namespace kirakira.WPF.Services
             var part=path+Guid.NewGuid().ToString("N")+".partial";
             try{
                 using var client=new HttpClient();
-                client.DefaultRequestHeaders.UserAgent.ParseAdd("kirakira/2.0.1");
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("kirakira/"+kirakiraVersion.FullSemVer);
                 using var timer=new System.Threading.CancellationTokenSource(TimeSpan.FromHours(1));
                 using var resp=await client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,timer.Token).ConfigureAwait(false);
                 resp.EnsureSuccessStatusCode();

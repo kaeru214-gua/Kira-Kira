@@ -7,7 +7,7 @@ cache=root/'kirakira.WPF/obj/pyqa'
 dest=root/'kirakira.WPF/bin/Release/lib/record-runtime.zip'
 dest.parent.mkdir(parents=True,exist_ok=True)
 seen=set()
-with zipfile.ZipFile(dest.with_suffix('.partial'),'w',zipfile.ZIP_DEFLATED,compresslevel=2) as out:
+with zipfile.ZipFile(dest.with_suffix('.partial'),'w',zipfile.ZIP_DEFLATED,compresslevel=6) as out:
  for name,(url,sha) in json.loads((root/'runtime-lock.json').read_bytes()).items():
     archive=cache/name if name=='python.zip' else cache/'wheels'/name
     if not archive.exists():urllib.request.urlretrieve(url,archive)
@@ -18,12 +18,15 @@ with zipfile.ZipFile(dest.with_suffix('.partial'),'w',zipfile.ZIP_DEFLATED,compr
     with zipfile.ZipFile(archive) as z:
         for item in z.infolist():
             if item.is_dir():continue
+            # CPU inference does not build custom extensions or run upstream test suites.
+            if item.filename.startswith(('torch/include/','torch/share/cmake/','torch/test/')):continue
+            if item.filename.startswith(('numpy/','sympy/','networkx/')) and '/tests/' in item.filename:continue
             key=('' if name=='python.zip' else 'site/')+item.filename
             if key in seen or '..' in key.split('/') or ':' in key or key.startswith('/'):raise ValueError(key)
             seen.add(key)
             data=z.read(item)
             item.filename=key
             item.compress_type=zipfile.ZIP_DEFLATED
-            out.writestr(item,data,compresslevel=2)
+            out.writestr(item,data,compresslevel=6)
 dest.with_suffix('.partial').replace(dest)
 print(dest.stat().st_size)

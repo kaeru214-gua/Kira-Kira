@@ -24,6 +24,29 @@ namespace kirakira.WPF.Services
 
         // ===== 码率 =====
         public string RateMode { get; set; } = "bitrate";        // quality|quantizer|bitrate
+        public bool DefaultRates {get;set;}=true;
+        public int BulletKbps {get;set;}=20000;
+        public int HorizontalPreset {get;set;}=2160;
+        public int VerticalPreset {get;set;}=1080;
+        public int RadioWidth {get;set;}=1080;
+        public int RadioHeight {get;set;}=1920;
+        public bool CustomRadio {get;set;}
+        internal VideoCompressOptions ForInput(MediaInfo? info,bool bullets)
+        {
+            var copy=(VideoCompressOptions)MemberwiseClone();
+            bool radio=info!=null && info.Width>0 && info.Height>info.Width;
+            if(radio){copy.Fps=60;copy.FpsMode="cfr";}
+            if(DefaultRates){
+                double kb=info?.VideoKbps??0;
+                if(kb<=0 && info!=null && info.DurationSec>0){
+                    int.TryParse(info.AudioBitrate?.Replace("Kbps",""),out int audio);
+                    kb=info.SizeBytes*.008/info.DurationSec-audio;
+                }
+                int clean=radio?1000:5000*(int)Math.Max(1,Math.Min(20000,Math.Ceiling(kb/5000)));
+                copy.VideoBitrateKbps=clean*(bullets?2:1);
+            }else if(bullets)copy.VideoBitrateKbps=BulletKbps;
+            return copy;
+        }
         public int VideoBitrateKbps { get; set; } = 10000;
         public int Quality { get; set; } = 23;                   // 质量模式（NVENC: -cq / x264: -crf）
         public int Quantizer { get; set; } = 23;                 // 量化器模式（-qp）
@@ -57,6 +80,10 @@ namespace kirakira.WPF.Services
         /// <summary>按当前模式 + 源尺寸算出输出尺寸；返回 null 表示沿用源尺寸。</summary>
         public (int W, int H)? ResolveOutputSize(int sourceWidth, int sourceHeight)
         {
+            if(sourceHeight>sourceWidth && sourceWidth>0){
+                if(CustomRadio)return (Even(RadioWidth,1080),Even(RadioHeight,1920));
+                return VerticalPreset switch{480=>(480,854),720=>(720,1280),_=>(1080,1920)};
+            }
             switch ((this.ResolutionMode ?? "auto").Trim().ToLowerInvariant())
             {
                 case "source":
@@ -66,9 +93,7 @@ namespace kirakira.WPF.Services
                 default:
                     // 探测不到源尺寸时保持源分辨率，避免把竖屏误判成横屏拉成 4K
                     if (sourceWidth <= 0 || sourceHeight <= 0) return null;
-                    return sourceHeight > sourceWidth
-                        ? (PortraitWidth, PortraitHeight)   // 竖屏
-                        : (LandscapeWidth, LandscapeHeight); // 横屏
+                    return HorizontalPreset switch{480=>(854,480),720=>(1280,720),1080=>(1920,1080),1440=>(2560,1440),_=>(3840,2160)};
             }
         }
 

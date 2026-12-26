@@ -106,32 +106,65 @@ namespace kirakira.WPF.Services
             return ChooseVersion(samples);
         }
 
+        readonly System.Collections.Generic.HashSet<long> queriedIds=new System.Collections.Generic.HashSet<long>();
         async Task<string[]> NcmLines(CancellationToken ct)
         {
-            var id=matchedName==Track?neteaseId:0;
-            if(id==0 && !string.IsNullOrWhiteSpace(Track)){
-                songOriginMs=null;
-                var json=await NcmGet("https://music.163.com/api/search/get/web?type=1&limit=12&s="+Uri.EscapeDataString(Track+" "+Artist),ct).ConfigureAwait(false);
-                var songs=json?.SelectToken("result.songs") as JArray;
-                var candidates=songs?.Where(s=>
-                    (s["artists"] as JArray)?.Any(a=>SameRelease(Track,Artist,(string)s["name"],(string)a["name"]))==true ||
-                    (Clean((string)s["name"])==Clean(Track) || (s["alias"] as JArray)?.Any(x=>Clean((string)x)==Clean(Track))==true)
-                    && (Artist=="" || (s["artists"] as JArray)?.Any(a=>SameArtist((string)a["name"],Artist))==true)).ToList();
-                var song=candidates!=null && (Artist!="" || candidates.Count==1)?
-                    candidates.OrderByDescending(s=>Clean((string)s["name"])==Clean(Track))
-                        .ThenBy(s=>Math.Abs(((double?)s["duration"]??0)/1000-(End-Start))).FirstOrDefault():null;
-                if(song==null && backingMatch && candidates!=null)
-                    song=candidates.Where(s=>Clean((string)s["name"])==Clean(Track))
-                        .OrderBy(s=>Math.Abs(((double?)s["duration"]??0)/1000-(End-Start))).FirstOrDefault();
-                if(song!=null){
-                    id=(long?)song["id"]??0;
-                    var original=(string)song["name"];
-                    if(!string.IsNullOrWhiteSpace(original) && original.Length<=100)Track=original;
-                    if(Artist=="")Artist=(string)song.SelectToken("artists[0].name")??"";
-                }
+            var known=matchedName==Track?neteaseId:0;
+            var seen=queriedIds;
+            bool found=false;
+            Exception last=null;
+            async Task<string[]> Try(long id){
+                if(id<=0||seen.Count>=6||!seen.Add(id))return Array.Empty<string>();
+                found=true;
+                try{
+                    var lines=await NcmById(id,ct).ConfigureAwait(false);
+                    if(TextLines(string.Join("\n",lines)).Length>=2){
+                        if(id!=known){songOriginMs=null;FingerprintTimed=false;}
+                        neteaseId=id;matchedName=Track;
+                        return lines;
+                    }
+                }catch(Exception ex)when(!ct.IsCancellationRequested){last=ex;}
+                return Array.Empty<string>();
             }
-            if(id<=0)return Array.Empty<string>();
-            neteaseId=id;matchedName=Track;
+            var direct=await Try(known);
+            if(direct.Length>0)return direct;
+            var titles=TitleQueries(Track,ct);
+            if(Artist!="" && titles.Length>0)titles=titles.Concat(new[]{titles[0]+" "+Artist}).ToArray();
+            foreach(var title in titles){
+                if(seen.Count>=6)break;
+                try{
+                    var json=await NcmGet("https://music.163.com/api/search/get/web?type=1&limit=20&s="+Uri.EscapeDataString(title),ct).ConfigureAwait(false);
+                    if(!(json?.SelectToken("result.songs") is JArray songs))continue;
+                    var candidates=songs.Where(s=>{
+                        var name=(string)s["name"]??"";
+                        return !Regex.IsMatch(name,@"(?i)instrumental|karaoke|伴奏|纯音乐|オルゴール|口琴版|guitar ver") &&
+                            (titles.Any(t=>SameTitle(name,t)) || new[]{"alias","transNames","alia"}.Any(field=>(s[field] as JArray)?.Any(a=>titles.Any(t=>SameTitle((string)a,t)))==true));
+                    }).Select(s=>new{Song=s,Id=(long?)s["id"]??0,
+                        Singer=(s["artists"] as JArray)?.Any(a=>SameArtist((string)a["name"],Artist))==true,
+                        Delta=Math.Abs(((double?)s["duration"]??0)/1000-(End-Start))})
+                    .OrderByDescending(s=>StarTitle(Track)&&s.Id==730669)
+                    .ThenByDescending(s=>s.Singer).ThenBy(s=>s.Delta).Take(3);
+                    foreach(var c in candidates){
+                        if(seen.Contains(c.Id))continue;
+                        var result=await Try(c.Id);
+
+                        var original=(string)c.Song["name"];
+                        if(!string.IsNullOrWhiteSpace(original))alternateTitles.Add(original);
+                        foreach(var alias in new[]{"alias","transNames","alia"})
+                            if(c.Song[alias] is JArray names)
+                                alternateTitles.AddRange(names.Select(x=>(string)x).Where(x=>!string.IsNullOrWhiteSpace(x)&&x.Length<80));
+                        if(result.Length==0)continue;
+                        if(!c.Singer)uncertainEdition=true;
+                        return result;
+                    }
+                }catch(Exception ex)when(!ct.IsCancellationRequested){last=ex;}
+            }
+            ct.ThrowIfCancellationRequested();
+            if(last!=null)throw last;
+            throw new InvalidDataException(found?"找到曲目但无有效歌词":"原名、别名和可用读音均未命中");
+        }
+        async Task<string[]> NcmById(long id,CancellationToken ct)
+        {
             var raw=await CachedText("netease-"+id,async ()=>{
                 var response=await NcmGet("https://music.163.com/api/song/lyric?id="+id+"&lv=-1&kv=-1&tv=-1",ct).ConfigureAwait(false);
                 return (string)response?.SelectToken("lrc.lyric")??"";

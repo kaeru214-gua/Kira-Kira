@@ -244,7 +244,7 @@
                         <StackPanel x:Name="PrimaryNav" VerticalAlignment="Top" Margin="0,14,0,0">
                             <controls:DockIcon x:Name="DockHome" ClientIcon="{StaticResource ClientHome}"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Label="首页" Tag="VideoFeedPage" IsEnabled="False"
+                                               Label="首页" Tag="RoomListPage" IsEnabled="False"
                                                IconStyle="{StaticResource PathIconDataHomeOutline}" Activated="DockIcon_Activated" />
                             <controls:DockIcon x:Name="DockPlayback" ClientIcon="{StaticResource ClientPlay}"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"

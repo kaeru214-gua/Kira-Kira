@@ -49,10 +49,10 @@ namespace kirakira.WPF.Services
             var scores=hints.Select(h=>new{lang=h.Key,n=Regex.Matches(s,@"\b(?:"+h.Value+@")\b").Cast<Match>().Select(x=>x.Value).Distinct().Count()}).OrderByDescending(x=>x.n).ToArray();
             return scores[0].n>=3 && scores[0].n>scores[1].n?scores[0].lang:"auto";
         }
-        static string[] Readings(string[] text,string lang,CancellationToken ct){
+        static string[] Readings(string[] text,string lang,CancellationToken ct,bool roman=false){
             if(lang=="ja" && File.Exists(Python())){
                 try{
-                    using(var p=Process.Start(new ProcessStartInfo(Python(),"-B reading.py"){
+                    using(var p=Process.Start(new ProcessStartInfo(Python(),roman?"-B reading.py --romaji":"-B reading.py"){
                         WorkingDirectory=Path.Combine(AppContext.BaseDirectory,"lib","perform"),
                         UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true}))
                     using(var timer=CancellationTokenSource.CreateLinkedTokenSource(ct))

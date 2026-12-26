@@ -794,14 +794,14 @@ namespace kirakira.WPF.Pages
                     bool recent=live&&(duration-tail>=24||(!running&&duration>tail));
                     if(!recent&&history>=limit)break;
                     int start=recent?tail:history;
-                    int end=recent?Math.Min(duration,tail+48):Math.Min(limit,history+(live?40:90));
+                    int end=recent?Math.Min(duration,tail+28):Math.Min(limit,history+(history==0?18:36));
                     if(end<=start)break;
                     var input=source;
                     SpeechStatus.Text=(recent?"正在跟进直播 ":"正在分析录播 ")+Stamp(start)+" / "+Stamp(duration);
                     try{
                         var lines=await Task.Run(()=>{
                             var clip=input.Dvr&&server!=null?server.EditorSource():input;
-                            try{return SpeechChunk(clip.Path,Math.Max(0,start-2),end,token,live);}
+                            try{return SpeechChunk(clip.Path,Math.Max(0,start-2),end,token,true);}
                             finally{if(clip.Path!=input.Path)RemoveSnapshot(clip);}
                         },token);
                         token.ThrowIfCancellationRequested();
@@ -816,6 +816,7 @@ namespace kirakira.WPF.Pages
                         }
                         RefreshMoments();
                         await ImproveMoments(start,end,false,token);
+                        RefreshMoments();
                     }catch(Exception ex)when(!token.IsCancellationRequested){
                         logger.Debug(ex,"语音摘要失败");failures++;
                         if(failures>=3&&speech.Count==0)throw;

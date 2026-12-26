@@ -11,10 +11,32 @@ namespace kirakira.WPF.Services
     public sealed partial class SongCut
     {
         static bool Snsd(string artist)=>new[]{"girlsgeneration","소녀시대","少女时代","snsd"}.Select(Clean).Contains(Clean(artist));
+        internal static bool StarTitle(string title)
+        {
+            var key=Clean(title);
+            return key=="星之所在" || key=="星の在り処" || key=="星の在り处" ||
+                key=="星の在処" || key=="星の在处" || key=="星のありか" || key=="星の在りか" ||
+                key=="hoshinoarika" || key=="星の在り処星之所在" || key=="星之所在星の在り処";
+        }
+        static bool SameTitle(string left,string right)
+        {
+            var a=Clean(left);var b=Clean(right);
+            if(a.Length==0||b.Length==0)return false;
+            if(a==b||StarTitle(left)&&StarTitle(right))return true;
+            bool Variant(string raw,string expected){
+                if(Regex.IsMatch(raw,@"(?i)\b(?:bgm|karaoke|instrumental|piano|guitar|remix|acoustic)\b|口琴|伴奏|纯音乐|オルゴール"))return false;
+                foreach(var part in Regex.Split(raw,@"[（()）【】\[\]]")){
+                    if(Regex.IsMatch(part,@"(?i)^(live|ver\.?|version|edit|cover|official)$"))continue;
+                    if(Clean(part)==expected)return true;
+                }
+                return false;
+            }
+            return Variant(left,b)||Variant(right,a);
+        }
         static bool SameRelease(string a,string singer,string b,string other){
             bool group=Snsd(singer)&&Snsd(other);
             if(!group && !SameArtist(singer,other))return false;
-            if(Clean(a)==Clean(b))return true;
+            if(SameTitle(a,b))return true;
             bool Genie(string name)=>new[]{"genie","说出你的愿望","说出你的愿望吧","소원을말해봐","소원을말해봐genie","genie소원을말해봐"}.Select(Clean).Contains(Clean(name));
             return group && Genie(a) && Genie(b);
         }

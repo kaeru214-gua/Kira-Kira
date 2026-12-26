@@ -82,16 +82,12 @@ namespace kirakira.WPF.Services
             {
                 var i = this.Info;
                 if (i == null) return "输出：-";
-                var o = VideoCompressSettings.Current;
+                var o = VideoCompressSettings.Current.ForInput(i,!string.IsNullOrWhiteSpace(SubtitlePath) && !SongCut.IsLyricTask(SubtitlePath));
 
                 var v = (o.VideoCodec ?? "").ToUpperInvariant();
                 if (v.EndsWith("_NVENC")) v = v.Replace("_NVENC", " (NVENC)");
-                var res = (o.ResolutionMode ?? "auto").Trim().ToLowerInvariant() switch
-                {
-                    "manual" => o.OutputWidth + "x" + o.OutputHeight,
-                    "source" => i.Width > 0 ? i.Width + "x" + i.Height : "源分辨率",
-                    _ => i.Height > i.Width ? "1080x1920（竖屏）" : "3840x2160（4K）",
-                };
+                var size=o.ResolveOutputSize(i.Width,i.Height);
+                var res=size.HasValue?$"{size.Value.W}×{size.Value.H}":"源分辨率";
                 var fps = o.Fps > 0 ? o.Fps + "fps(" + (o.FpsMode == "cfr" ? "CFR" : "VFR") + ")"
                                     : i.Fps.ToString("0.##") + "fps";
                 var br = o.RateMode switch
@@ -116,7 +112,7 @@ namespace kirakira.WPF.Services
             {
                 var i = this.Info;
                 if (i == null || i.DurationSec <= 0) return "-";
-                var o = VideoCompressSettings.Current;
+                var o = VideoCompressSettings.Current.ForInput(i,!string.IsNullOrWhiteSpace(SubtitlePath) && !SongCut.IsLyricTask(SubtitlePath));
                 var kbps = o.RateMode == "bitrate" ? o.VideoBitrateKbps : 0;
                 if (kbps <= 0) return "（质量模式）";
                 var bytes = (long)((kbps + o.AudioBitrateKbps) * 1000.0 / 8.0 * i.DurationSec);

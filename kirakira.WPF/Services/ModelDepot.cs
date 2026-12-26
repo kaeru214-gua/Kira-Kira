@@ -47,7 +47,7 @@ namespace kirakira.WPF.Services
                     {
                         long offset=File.Exists(partial)?new FileInfo(partial).Length:0;
                         using var request=new HttpRequestMessage(HttpMethod.Get,source);
-                        request.Headers.UserAgent.ParseAdd("kirakira/2.0.1");
+                        request.Headers.UserAgent.ParseAdd("kirakira/"+kirakiraVersion.FullSemVer);
                         if(offset>0)request.Headers.Range=new RangeHeaderValue(offset,null);
                         var host=new Uri(source).Host;
                         show("连接 "+host);
@@ -166,7 +166,7 @@ namespace kirakira.WPF.Services
         {
             var archive=Path.Combine(AppContext.BaseDirectory,"lib","record-runtime.zip");
             show("检查离线环境包");
-            if(!await Valid(archive,"400E320DA158C12CF20CEE722500ECBF21F0A341EADF4B09537D0719186AED32"))
+            if(!await Valid(archive,"B280F2D2727A3361E6D30B3A86DDEF17F2422196F0EC455FE1EFC03A6552E0D1"))
                 throw new InvalidDataException("运行环境校验失败，请重新安装客户端");
             Directory.CreateDirectory(Home);
             var stage=Runtime+".new";

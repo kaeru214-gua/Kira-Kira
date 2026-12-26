@@ -405,11 +405,11 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                         await Task.Delay(150);
                         _ = this.Dispatcher.BeginInvoke(DispatcherPriority.Normal, method: new Action(async () =>
                         {
-                            this.NavigateToPage("VideoFeedPage");
+                            this.NavigateToPage("RoomListPage");
                             if (Window.GetWindow(this) is NewMainWindow owner)
                             {
                                 if (!owner.Opening.Finished.IsCompleted)
-                                    owner.Opening.Ready = () => MainFrame.Content is VideoFeedPage feed && feed.StartupReady;
+                                    owner.Opening.Ready = () => MainFrame.Content is RoomListPage;
                                 await owner.Opening.Finished;
                                 if (!owner.IsVisible && !CommandArgumentHide) return;
                             }
@@ -494,10 +494,6 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             {
                 live.ShowMonitor();
                 return;
-            }
-            if (sender == this.DockHome)
-            {
-                if (this.MainFrame.Content is VideoFeedPage feed) feed.RefreshChannel();
             }
             if (sender is DockIcon { Tag: string tag })
                 this.NavigateToPage(tag);
@@ -1078,7 +1074,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 ToggleWindowMaximize(window);
         }
 
-        private void DockMenuHome_Click(object sender, RoutedEventArgs e) => this.NavigateToPage("VideoFeedPage");
+        private void DockMenuHome_Click(object sender, RoutedEventArgs e) => this.NavigateToPage("RoomListPage");
 
         private void DockMenuSkin_Click(object sender, RoutedEventArgs e) => this.NavigateToPage("SettingsPage");
 

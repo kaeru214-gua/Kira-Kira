@@ -39,6 +39,25 @@ namespace kirakira.WPF.Services
         }
 
         // 4 kHz PCM, second-order Butterworth low-pass at 105 Hz. Keep only per-second energy.
+        internal static IEnumerable<SongCut> ScanSequential(string file,CancellationToken token,IProgress<string> progress)
+        {
+            var levels=new List<double>();var bass=new List<double>();
+            int through=0;
+            while(true){
+                token.ThrowIfCancellationRequested();
+                int before=levels.Count;
+                ReadAudio(file,before,levels,bass,token,progress,180);
+                bool final=levels.Count-before<180;
+                foreach(var cut in Detect(levels,bass).Where(x=>x.Start>=through && (final || x.End+24<=levels.Count))){
+                    var single=new List<SongCut>{cut};
+                    Identify(file,single,token);
+                    MatchLibrary(single,bass,token);
+                    through=cut.End;
+                    yield return cut;
+                }
+                if(final)yield break;
+            }
+        }
         public static List<SongCut> Scan(string file, CancellationToken token, IProgress<string> progress=null)
         {
             var level=new List<double>();

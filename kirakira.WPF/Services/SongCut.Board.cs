@@ -90,7 +90,7 @@ namespace kirakira.WPF.Services
                 Track=track;Kind=kind;PreparedAss="";
                 await RecognitionGate.WaitAsync(ct).ConfigureAwait(false);
                 try{
-                    if(NeedsLyrics)SourceLyrics=await HasScreenLyrics(Source,ct).ConfigureAwait(false);
+                    SourceLyrics=false; // Explicit recheck requests vocal alignment even when OCR saw captions.
                     await Enrich(Source,key,ct).ConfigureAwait(false);
                 }finally{RecognitionGate.Release();}
                 SaveReview(Source,Stem,NeedsLyrics?Lyrics(Source,ct):"",ct);
@@ -99,7 +99,7 @@ namespace kirakira.WPF.Services
         }
         void SaveReview(string source,string stem,string ass,CancellationToken ct){
             if(!NeedsLyrics)return;
-            var text=VocalReviewRequired && draftRows.Count>0?DraftAss(source,ct):ass;
+            var text=string.IsNullOrEmpty(ass) && draftRows.Count>0 && Recognition.Contains("现场双轨转写")?DraftAss(source,ct):ass;
             if(string.IsNullOrEmpty(text))return;
             PreparedAss=stem+".review.ass";
             File.WriteAllText(PreparedAss,text,System.Text.Encoding.UTF8);

@@ -151,7 +151,7 @@ namespace kirakira.WPF.Services
                 var psi = new ProcessStartInfo
                 {
                     FileName = FfmpegPath,
-                    Arguments = opts.BuildArguments(input, output, subtitle, srcW, srcH),
+                    Arguments = opts.ForInput(probe,!string.IsNullOrWhiteSpace(subtitle) && !SongCut.IsLyricTask(subtitle)).BuildArguments(input, output, subtitle, srcW, srcH),
                     UseShellExecute = false,
                     CreateNoWindow = true,
                     RedirectStandardOutput = true,

@@ -45,8 +45,12 @@ namespace kirakira.WPF.Controls
             this.CfrBox.IsChecked = string.Equals(o.FpsMode, "cfr", StringComparison.OrdinalIgnoreCase);
             this.KeyframeIntervalBox.Text = o.KeyframeInterval.ToString(CultureInfo.InvariantCulture);
 
-            this.SelectCombo(this.ResolutionModeBox,
-                string.IsNullOrWhiteSpace(o.ResolutionMode) ? "auto" : o.ResolutionMode);
+            SelectCombo(ResolutionModeBox,o.HorizontalPreset.ToString());
+            SelectCombo(RadioPreset,o.VerticalPreset.ToString());
+            CustomSize.IsChecked=o.ResolutionMode=="manual";
+            CustomRadio.IsChecked=o.CustomRadio;
+            RadioW.Text=o.RadioWidth.ToString();RadioH.Text=o.RadioHeight.ToString();
+            BulletRate.Text=o.BulletKbps.ToString();AutoRates.IsChecked=o.DefaultRates;
             this.OutputWidthBox.Text = o.OutputWidth.ToString(CultureInfo.InvariantCulture);
             this.OutputHeightBox.Text = o.OutputHeight.ToString(CultureInfo.InvariantCulture);
             this.SelectCombo(this.ScaleFilterBox, o.ScaleFilter);
@@ -84,7 +88,13 @@ namespace kirakira.WPF.Controls
             o.FpsMode = this.CfrBox.IsChecked == true ? "cfr" : "vfr";
             o.KeyframeInterval = this.ParseInt(this.KeyframeIntervalBox.Text, 10);
 
-            o.ResolutionMode = this.ComboTag(this.ResolutionModeBox) ?? "auto";
+            o.ResolutionMode=CustomSize.IsChecked==true?"manual":"auto";
+            o.HorizontalPreset=ParseInt(ComboTag(ResolutionModeBox),2160);
+            o.VerticalPreset=ParseInt(ComboTag(RadioPreset),1080);
+            o.CustomRadio=CustomRadio.IsChecked==true;
+            o.RadioWidth=ParseInt(RadioW.Text,1080);o.RadioHeight=ParseInt(RadioH.Text,1920);
+            o.DefaultRates=AutoRates.IsChecked==true;
+            o.BulletKbps=ParseInt(BulletRate.Text,20000);
             o.OutputWidth = this.ParseInt(this.OutputWidthBox.Text, 1920);
             o.OutputHeight = this.ParseInt(this.OutputHeightBox.Text, 1080);
             o.ScaleFilter = this.ComboTag(this.ScaleFilterBox) ?? "bicubic";
@@ -118,12 +128,12 @@ namespace kirakira.WPF.Controls
 
         private void UpdateEnabledState()
         {
-            // 只有「固定尺寸」时才允许手填宽高
-            var manual = string.Equals(this.ComboTag(this.ResolutionModeBox), "manual",
-                StringComparison.OrdinalIgnoreCase);
-            this.OutputWidthBox.IsEnabled = manual;
-            this.OutputHeightBox.IsEnabled = manual;
-
+            if(AutoRates==null || RadioSize==null || ManualSize==null)return;
+            VideoBitrateBox.IsEnabled=BulletRate.IsEnabled=AutoRates.IsChecked!=true;
+            ManualSize.Visibility=CustomSize.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+            ResolutionModeBox.IsEnabled=CustomSize.IsChecked!=true;
+            RadioSize.Visibility=CustomRadio.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+            RadioPreset.IsEnabled=CustomRadio.IsChecked!=true;
             var quality = this.RateQualityRadio.IsChecked == true;
             var quant = this.RateQuantRadio.IsChecked == true;
 

@@ -21,7 +21,7 @@ namespace kirakira.WPF.Pages
 {
     public partial class VideoFeedPage
     {
-        private static readonly Lazy<LibVLC> engine = new(() =>
+        internal static readonly Lazy<LibVLC> engine = new(() =>
         {
             LibVLCSharp.Shared.Core.Initialize();
             return new LibVLC("--no-video-title-show");
@@ -136,7 +136,7 @@ namespace kirakira.WPF.Pages
                 var cid = SelectPart(video, info);
                 QueuePanel.DataContext = null;
                 QueuePanel.DataContext = video;
-                resume = video.StartMs;
+                lastGoodTime=0;recoveries=0;resume = video.StartMs;
                 video.StartMs = 0;
                 video.PartId = cid;
                 contentId = cid;
@@ -174,6 +174,13 @@ namespace kirakira.WPF.Pages
         };
         private int PreferredVideoQuality()=>VideoQuality((DataContext as kirakira.Core.IRecorder)?.Config.Global.RecordingQuality);
 
+        private async Task RecoverStream(long cid,CancellationToken token)
+        {
+            try{await OpenStream(cid,token);}
+            catch(OperationCanceledException){}
+            catch(Exception ex){if(!token.IsCancellationRequested)ViewerHint.Text="恢复失败 · "+ex.Message;}
+        }
+
         private async Task OpenStream(long cid, CancellationToken ct)
         {
             try
@@ -184,6 +191,7 @@ namespace kirakira.WPF.Pages
                 if (tracks.Count > 0 && streams.SelectToken("dash.audio[0]") != null)
                 {
                     switching = true;
+                    Quality.Items.Clear();
                     foreach (var track in tracks)
                         Quality.Items.Add(new ComboBoxItem { Content = $"{track["height"]}P", Tag = track });
                     var selected = tracks.FindIndex(t => (int?)t["id"] <= PreferredVideoQuality());
@@ -212,6 +220,9 @@ namespace kirakira.WPF.Pages
             return uri;
         }
 
+        private bool? lastPauseState;
+        private long lastGoodTime;
+        private int recoveries;
         private long resume;
         private void PlayTrack(JToken track)
         {
@@ -249,6 +260,8 @@ namespace kirakira.WPF.Pages
         private void BeginMedia(Media media)
         {
                 ReleasePlayer();
+                media.AddOption(":network-caching=2400");
+                media.AddOption(":http-reconnect");
                 media.AddOption(":http-referrer=https://www.bilibili.com/");
                 media.AddOption(":http-user-agent=Mozilla/5.0");
                 player = new LibVLCSharp.Shared.MediaPlayer(engine.Value);
@@ -493,6 +506,15 @@ namespace kirakira.WPF.Pages
         {
             var mp = player;
             if (mp == null) return;
+            if(mp.IsPlaying && mp.Time>0)lastGoodTime=mp.Time;
+            bool cutShort=mp.State==VLCState.Ended && !songActive && !radioActive && lastGoodTime>0 &&
+                Math.Max(Progress.Maximum,mp.Length)>lastGoodTime+3500;
+            if(cutShort && recoveries++<2 && viewing!=null && !viewing.IsCancellationRequested){
+                ticker.Stop();resume=Math.Max(1,lastGoodTime-500);
+                ViewerHint.Text="正在恢复播放…";
+                _=RecoverStream(contentId,viewing.Token);return;
+            }
+            if(cutShort){ticker.Stop();ViewerHint.Text="视频提前断开，请重新打开";return;}
             if (mp.State == VLCState.Error)
             {
                 ticker.Stop();
@@ -528,7 +550,10 @@ namespace kirakira.WPF.Pages
             Progress.Maximum = Math.Max(1, mp.Length);
             if (!Progress.IsMouseCaptureWithin) Progress.Value = now;
             ClockLabel.Text = FormatTime(now) + " / " + FormatTime(mp.Length);
-            PauseMark.Text = mp.State == VLCState.Ended ? "\uE72C" : mp.IsPlaying ? "\uE769" : "\uE768";
+            if(lastPauseState!=mp.IsPlaying){
+                lastPauseState=mp.IsPlaying;
+                PauseMark.Data=System.Windows.Media.Geometry.Parse(mp.IsPlaying?"M0,0 H5 V18 H0 Z M11,0 H16 V18 H11 Z":"M0,0 L16,9 0,18 Z");
+            }
             if (resume > 0 && mp.IsSeekable && mp.IsPlaying) { mp.Time = resume; resume = 0; }
         }
 
@@ -537,7 +562,7 @@ namespace kirakira.WPF.Pages
         private double renderPosition, correction;
         private void RenderFrame(object sender, EventArgs e)
         {
-            if (player == null) return;
+            if (player == null || (DanEnabled.IsChecked!=true && DanLayer.Children.Count==0)) return;
             long time = Math.Max(0, player.Time);
             // Advance on render frames and ease small corrections from VLC's coarse time samples.
             var elapsed = clock.Elapsed.TotalMilliseconds;
@@ -597,7 +622,8 @@ namespace kirakira.WPF.Pages
             double bottom = Math.Min(height * (preferences.ProtectCaptions ? .82 : 1),top + height * DisplayPercent / 100);
             int lanes = Math.Max(1, (int)((bottom - top - 6) / pitch));
             double speed = DanLayer.ActualWidth / (preferences.Seconds * 1000);
-            while (nextBullet < bullets.Count && bullets[nextBullet].Time <= now)
+            int budget=6;
+            while (budget-->0 && nextBullet < bullets.Count && bullets[nextBullet].Time <= now)
             {
                 var b = bullets[nextBullet++];
                 if (now - b.Time > 800 || DanLayer.Children.Count >= lanes * 5) continue;
@@ -627,7 +653,7 @@ namespace kirakira.WPF.Pages
                     Opacity = Math.Max(.1,preferences.Opacity / 100.0), FontWeight = FontWeights.Bold,
                     Foreground = new SolidColorBrush(Color.FromRgb((byte)(b.Color >> 16), (byte)(b.Color >> 8), (byte)b.Color)),
                     Effect = preferences.Stroke ? new System.Windows.Media.Effects.DropShadowEffect { ShadowDepth = 1, BlurRadius = 3 } : null,
-                    RenderTransform = new TranslateTransform() };
+                    CacheMode=new System.Windows.Media.BitmapCache{SnapsToDevicePixels=false}, RenderTransform = new TranslateTransform() };
                 EmojiText.Append(label,body);
                 label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                 if (pinned) fixedSlots[chosen] = now + 4000;

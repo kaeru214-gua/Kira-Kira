@@ -63,11 +63,48 @@ namespace kirakira.WPF.Services
             string code=LanguageOf(rows);
             return code=="ko" || code=="ja" || code=="zh"?code:null;
         }
+        internal static string[] TitleQueries(string title,CancellationToken ct)
+        {
+            var raw=(title??"").Trim();
+            if(StarTitle(raw))return new[]{"星の在り処","Hoshi no Arika","星之所在","星のありか"};
+            var names=new List<string>{raw};
+            var simplified=Clean(raw);
+            if(simplified.Length>1 && simplified!=raw && Regex.IsMatch(raw,@"[一-龥]"))names.Add(simplified);
+            var main=Regex.Replace(raw,@"[（(【\[].*?[）)】\]]"," ").Trim();
+            if(main.Length>0)names.Add(main);
+            foreach(Match hint in Regex.Matches(raw,@"[（(【\[]([^）)】\]]+)[）)】\]]")){
+                var value=hint.Groups[1].Value.Trim();
+                if(value.Length>2 && !Regex.IsMatch(value,@"(?i)live|cover|ver\.|伴奏|纯音乐|翻唱|remix|acoustic|instrumental|karaoke|feat\.|version|edit|piano|guitar|official"))names.Add(value);
+            }
+            foreach(var token in Regex.Split(main,@"\s+(?:/|／|\||–|—)\s+"))
+                if(token.Trim().Length>1)names.Add(token.Trim());
+            if(Regex.IsMatch(raw,@"[ぁ-ヿ一-龥]") && File.Exists(Python())){
+                var roman=Readings(new[]{main},"ja",ct,true)[0];
+                if(Regex.IsMatch(roman,"[A-Za-z]")){
+                    names.Add(roman);names.Add(roman.Replace(" ",""));
+                }
+            }
+            return names.Where(x=>x.Length>0).Distinct(StringComparer.OrdinalIgnoreCase).Take(7).ToArray();
+        }
+        readonly List<string> alternateTitles=new List<string>();
+        bool uncertainEdition;
         async Task<string[]> FetchLines(CancellationToken ct)
         {
+            Exception last=null;
+            foreach(var title in TitleQueries(Track,ct).Concat(alternateTitles).Distinct(StringComparer.OrdinalIgnoreCase).Take(8)){
+                try{
+                    var rows=await FetchTitle(title,ct).ConfigureAwait(false);
+                    if(rows.Length>0)return rows;
+                }catch(Exception ex) when(!ct.IsCancellationRequested){last=ex;}
+            }
+            if(last!=null)throw last;
+            return Array.Empty<string>();
+        }
+        async Task<string[]> FetchTitle(string title,CancellationToken ct)
+        {
             bool genie=SameRelease(Track,Artist,"Genie","Girls' Generation");
-            string query="https://lrclib.net/api/search?track_name="+Uri.EscapeDataString(genie?"Genie":Track);
-            if(Artist!="") query+="&artist_name="+Uri.EscapeDataString(genie?"Girls' Generation":Artist);
+            string query="https://lrclib.net/api/search?track_name="+Uri.EscapeDataString(genie?"Genie":title);
+            if(genie) query+="&artist_name="+Uri.EscapeDataString(genie?"Girls' Generation":Artist);
             using(var req=new HttpRequestMessage(HttpMethod.Get,query))
             {
                 req.Headers.UserAgent.ParseAdd("kirakira/2.0");
@@ -76,10 +113,11 @@ namespace kirakira.WPF.Services
                     res.EnsureSuccessStatusCode();
                     var list=JArray.Parse(await res.Content.ReadAsStringAsync().ConfigureAwait(false));
                     string[] Lines(JToken x)=>(!string.IsNullOrWhiteSpace((string)x["syncedLyrics"])?(string)x["syncedLyrics"]:(string)x["plainLyrics"]).Split('\n');
-                    var best=list.Where(x=>(Artist==""?Clean((string)x["trackName"])==Clean(Track):SameRelease(Track,Artist,(string)x["trackName"],(string)x["artistName"])) &&
+                    var best=list.Where(x=>(SameTitle((string)x["trackName"],title) && (Artist=="" || SameArtist(Artist,(string)x["artistName"]) || StarTitle(title)) || SameRelease(Track,Artist,(string)x["trackName"],(string)x["artistName"])) &&
                         (!string.IsNullOrWhiteSpace((string)x["plainLyrics"]) || !string.IsNullOrWhiteSpace((string)x["syncedLyrics"])))
                         .OrderByDescending(x=>preferredScript!=null && ScriptOf(Lines(x))==preferredScript).ThenByDescending(x=>!string.IsNullOrWhiteSpace((string)x["syncedLyrics"])).ThenBy(x=>Math.Abs(((double?)x["duration"]??0)-(End-Start))).FirstOrDefault();
                     if(best==null) return Array.Empty<string>();
+                    if(!SameArtist(Artist,(string)best["artistName"]))uncertainEdition=true;
                     return (!string.IsNullOrWhiteSpace((string)best["syncedLyrics"])?(string)best["syncedLyrics"]:(string)best["plainLyrics"]).Split('\n');
                 }
             }
@@ -128,7 +166,7 @@ namespace kirakira.WPF.Services
         public static string Align(string transcript,string[] lyrics,int start)
             =>AlignTimed(transcript,lyrics,start,TimeSpan.MaxValue.TotalSeconds,out _);
 
-        static string AlignTimed(string transcript,string[] lyrics,int start,double duration,out int direct,double threshold=.78)
+        static string AlignTimed(string transcript,string[] lyrics,int start,double duration,out int direct,double threshold=.78,CancellationToken token=default,bool phonetic=false)
         {
             direct=0;
             var clock=new SortedDictionary<int,string>();
@@ -150,6 +188,11 @@ namespace kirakira.WPF.Services
                 }
             }
             var lines=lyrics.Select(Clean).ToArray();
+            if(phonetic){
+                var keys=Readings(words.Concat(lines).ToArray(),"ja",token);
+                words=keys.Take(words.Length).ToArray();
+                lines=keys.Skip(words.Length).ToArray();
+            }
             string Kana(string value)=>new string(value.Select(ch=>ch>=0x30A1 && ch<=0x30F6?(char)(ch-96):ch).ToArray());
             words=words.Select(Kana).ToArray();
             lines=lines.Select(Kana).ToArray();
@@ -335,7 +378,7 @@ namespace kirakira.WPF.Services
         {
             string stem=null;
             var reports=new List<string>();
-            preferredScript=null;
+            preferredScript=null;uncertainEdition=false;alternateTitles.Clear();queriedIds.Clear();
             supportedLines=0;draftRows.Clear();sampleWindows=null;singingPitch=null; singingActivity=null;screenChecks=0;
             vocalCheckStarted=!identifyOnly && NeedsLyrics;
             VocalReviewRequired=true;
@@ -363,12 +406,12 @@ namespace kirakira.WPF.Services
                     await LookupGate.WaitAsync(ct).ConfigureAwait(false);
                     try{
                         var evidence=await NcmLookup(file,ct).ConfigureAwait(false);
-                        if(evidence!=null && (Artist==""?Clean((string)evidence["title"])==Clean(Track):SameRelease(Track,Artist,(string)evidence["title"],(string)evidence["artist"]))){
+                        if(evidence!=null && (Artist==""?SameTitle((string)evidence["title"],Track):SameRelease(Track,Artist,(string)evidence["title"],(string)evidence["artist"]))){
                             matchedName=Track; neteaseId=(long?)evidence["neteaseId"]??0;
                             songOriginMs=(int?)evidence["originMs"];
                             if(Artist=="")Artist=(string)evidence["artist"]??"";
                         }
-                    }finally{LookupGate.Release();}
+                    }catch(Exception) when(!ct.IsCancellationRequested){reports.Add("指纹复核失败，继续按曲名匹配");}finally{LookupGate.Release();}
                 }
                 var local=Path.ChangeExtension(file,".lrc");
                 var lines=new List<string>();
@@ -392,7 +435,11 @@ namespace kirakira.WPF.Services
                 void Match(string[] candidate,bool localClock=false,int? offsetMs=null)
                 {
                     if(!TextLines(string.Join("\n",candidate)).Any())return;
-                    if(!triedStem){triedStem=true;stem=Separate(file,ct);}
+                    if(!triedStem){
+                        triedStem=true;
+                        try{stem=Separate(file,ct);}
+                        catch(Exception)when(!ct.IsCancellationRequested){reports.Add("分离失败，使用原声");}
+                    }
                     bool ownClock=draftRows.Count==0 && (localClock || offsetMs.HasValue);
                     if(ownClock)DraftTimeline(candidate,localClock?-Start*1000:offsetMs.Value);
                     string lang=LanguageOf(candidate);
@@ -401,6 +448,10 @@ namespace kirakira.WPF.Services
                         transcripts[lang]=transcript;
                     }
                     var aligned=AlignTimed(transcript,candidate,Start,End-Start,out var hits);
+                    if(lang=="ja" && hits<candidate.Length && File.Exists(Python())){
+                        var kana=AlignTimed(transcript,candidate,Start,End-Start,out int kanaHits,.84,ct,true);
+                        if(kanaHits>hits){hits=kanaHits;aligned=kana;uncertainEdition=true;reports.Add("采用日文读音复核");}
+                    }
                     string mixedKey=lang+"-mix";
                     if(stem!=null && hits<TextLines(string.Join("\n",candidate)).Length){
                         if(!transcripts.TryGetValue(mixedKey,out string original)){
@@ -409,10 +460,10 @@ namespace kirakira.WPF.Services
                         }
                         var other=AlignTimed(original,candidate,Start,End-Start,out int alternate);
                         if(alternate>hits){aligned=other;hits=alternate;}
-                        if(!localClock && !offsetMs.HasValue && draftRows.Count==0 && hits>=3){
+                        }
+                    if(!localClock && !offsetMs.HasValue && draftRows.Count==0 && hits>=3){
                             offsetMs=InferOrigin(aligned,candidate,Start);
                             if(offsetMs.HasValue){DraftTimeline(candidate,offsetMs.Value);ownClock=true;}
-                        }
                     }
                     int soft=0;
                     if(stem!=null && draftRows.Count>0 && ownClock && hits<draftRows.Count && transcripts.ContainsKey(mixedKey)){
@@ -452,7 +503,7 @@ namespace kirakira.WPF.Services
                             reports.Add(provider+" 文字版本不匹配，已跳过");return;
                         }
                         stage="对时";
-                        reports.Add(provider+" "+count+" 行");
+                        reports.Add(provider+(provider.StartsWith("网易云")?" #"+neteaseId:"")+" "+(rows.Any(x=>Stamp.IsMatch(x))?"时间轴":"纯文本")+" "+count+" 行");
                         int before=direct;
                         Match(rows,false,provider=="网易云" && FingerprintTimed?songOriginMs:null);
                         if(direct>before && direct-supportedLines>=2)preferredScript=script;
@@ -463,9 +514,13 @@ namespace kirakira.WPF.Services
                         Serilog.Log.Warning("歌词 {Provider} {Stage} {Reason}",provider,stage,reason);
                     }
                 }
-                if(VocalReviewRequired)await Online("网易云",()=>NcmLines(ct)).ConfigureAwait(false);
+                if(VocalReviewRequired){
+                    await Online("网易云",()=>NcmLines(ct)).ConfigureAwait(false);
+                    if(direct<2 && queriedIds.Count>0 && queriedIds.Count<4)
+                        await Online("网易云其他版本",()=>NcmLines(ct)).ConfigureAwait(false);
+                }
                 if(VocalReviewRequired)await Online("LRCLIB",async ()=>{
-                    var raw=await CachedText("lrclib-v2|"+preferredScript+"|"+Clean(Track)+"|"+Clean(Artist)+"|"+(End-Start),async ()=>
+                    var raw=await CachedText("lrclib-v3|"+preferredScript+"|"+Clean(Track)+"|"+Clean(Artist)+"|"+(End-Start),async ()=>
                         string.Join("\n",await FetchLines(ct).ConfigureAwait(false))).ConfigureAwait(false);
                     return raw.Split('\n');
                 }).ConfigureAwait(false);
@@ -484,7 +539,7 @@ namespace kirakira.WPF.Services
                         }
                     }
                 }
-                if(supportedLines>0 || draftRows.Count>direct || singingPitch==null)VocalReviewRequired=true;
+                if(uncertainEdition || supportedLines>0 || draftRows.Count>direct || singingPitch==null)VocalReviewRequired=true;
                 if(transcripts.Count==0) {Recognition="已有曲名，未找到可匹配的歌词";return;}
                 if(expectedLines>0)reports.Add($"所选歌词 {expectedLines} 行 · 直接匹配 {direct-supportedLines} 行");
                 Recognition=Alignment==""?"人声匹配不足，未加字幕":$"人声匹配 {direct-supportedLines} 行"+(supportedLines>0?$" (+{supportedLines} \u5f85\u590d\u6838)":"")+(VocalReviewRequired?" · 其余待核对":"");

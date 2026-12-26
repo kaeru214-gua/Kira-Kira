@@ -21,7 +21,7 @@ namespace kirakira.WPF.Services
         static readonly ConcurrentDictionary<string,string> Notices=new ConcurrentDictionary<string,string>();
         internal static string Notice(string source)=>Notices.TryGetValue(source,out var s)?s:"正在等待完整歌舞段";
         internal static bool IsLyricTask(string ass)=>ass!=null && ass.EndsWith(".kiralyrics.ass",StringComparison.OrdinalIgnoreCase);
-        internal bool NeedsLyrics=>!SourceLyrics&&(Kind=="翻唱" || Kind=="唱跳");
+        internal bool NeedsLyrics=>!SourceLyrics && Kind!="翻跳" && Kind!="舞蹈";
         internal static bool IsDance(string path)=>path!=null && path.EndsWith(".kiradance.mp4",StringComparison.OrdinalIgnoreCase);
         internal static bool IsCaptioned(string path)=>path!=null && path.EndsWith(".kiracaption.mp4",StringComparison.OrdinalIgnoreCase);
         internal static bool Performance(string path,string sub)=>IsDance(path)||IsCaptioned(path)||IsLyricTask(sub);
@@ -148,7 +148,7 @@ namespace kirakira.WPF.Services
                 SourceLyrics=await HasScreenLyrics(source,ct);
                 if(SourceLyrics)Recognition+=" · 原画已有歌词，跳过歌词获取与压字";
             }
-            if(lookup && NeedsLyrics && Track!="" && !Conflicting)
+            if(lookup && NeedsLyrics && Track!="")
             {
                 Mark("正在准备歌词与字幕");
                 Notices[source]="匹配歌词并按人声对时";
@@ -166,7 +166,7 @@ namespace kirakira.WPF.Services
             }
             SaveReview(source,stem,ass,ct);
             if(supportedLines>0)Recognition+=" · 复听 "+string.Join(", ",assistedAt.Select(t=>TimeSpan.FromMilliseconds(t*10).ToString(@"mm\:ss")));
-            if(ReviewVoice || Conflicting){Review("表演类型待核对");return;}
+            if(ReviewVoice || Conflicting || Kind=="待确认" || Kind=="演唱"){Review("表演类型待核对");return;}
             if(singleSignature){ Review("仅单点识曲命中，需要确认曲名");return; }
             if(NeedsLyrics && VocalReviewRequired){
                 Review("歌词未全部通过人声核对，暂停自动投稿");return;

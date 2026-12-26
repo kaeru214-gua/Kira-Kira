@@ -101,14 +101,17 @@
                     <RadioButton x:Name="RateQuantRadio" Content="量化器" GroupName="RateMode" Margin="0,0,16,0" Checked="RateMode_Changed"/>
                     <RadioButton x:Name="RateBitrateRadio" Content="比特率" GroupName="RateMode" Checked="RateMode_Changed"/>
                 </StackPanel>
-                <StackPanel x:Name="BitratePanel" Orientation="Horizontal" Margin="0,0,0,8">
-                    <TextBlock Text="视频比特率(kbps)" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                <WrapPanel x:Name="BitratePanel" Margin="0,0,0,8">
+                    <CheckBox x:Name="AutoRates" Content="默认码率" Checked="RateMode_Changed" Unchecked="RateMode_Changed" Margin="0,0,10,0"/>
+                    <TextBlock Text="纯净 kbps" VerticalAlignment="Center" Margin="0,0,5,0"/>
                     <TextBox x:Name="VideoBitrateBox" Width="90" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock Text="弹幕 kbps" VerticalAlignment="Center"/>
+                    <TextBox x:Name="BulletRate" Width="78" Margin="5,0,10,0"/>
                     <ComboBox x:Name="RateControlBox" Width="90" VerticalAlignment="Center">
                         <ComboBoxItem Content="const" Tag="const"/>
                         <ComboBoxItem Content="variable" Tag="variable"/>
                     </ComboBox>
-                </StackPanel>
+                </WrapPanel>
                 <StackPanel x:Name="QualityPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,8">
                     <TextBlock Text="视频质量(CQ/CRF)" VerticalAlignment="Center" Margin="0,0,5,0"/>
                     <TextBox x:Name="QualityBox" Width="90" VerticalAlignment="Center"/>
@@ -118,19 +121,23 @@
                     <TextBox x:Name="QuantizerBox" Width="90" VerticalAlignment="Center"/>
                 </StackPanel>
 
+                <TextBlock Text="默认按源视频码率向上取整至 5000 kbps 的倍数，竖屏电台 1000 kbps，弹幕版翻倍。" TextWrapping="Wrap" FontSize="12"/>
+                <WrapPanel Margin="0,12,0,0">
+                    <TextBlock Text="竖屏电台 · 60 fps" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <ComboBox x:Name="RadioPreset" Width="96"><ComboBoxItem Content="1080p" Tag="1080"/><ComboBoxItem Content="720p" Tag="720"/><ComboBoxItem Content="480p" Tag="480"/></ComboBox>
+                    <CheckBox x:Name="CustomRadio" Content="自定义" Margin="10,0" Checked="ResolutionMode_Changed" Unchecked="ResolutionMode_Changed"/>
+                    <StackPanel Name="RadioSize" Orientation="Horizontal"><TextBox Name="RadioW" Width="64"/><TextBlock Text=" × " VerticalAlignment="Center"/><TextBox Name="RadioH" Width="64"/></StackPanel>
+                </WrapPanel>
                 <TextBlock Text="画面" FontSize="15" FontWeight="Bold" Margin="0,10,0,6"/>
                 <WrapPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
-                        <TextBlock Text="分辨率" VerticalAlignment="Center" Margin="0,0,5,0"/>
-                        <ComboBox x:Name="ResolutionModeBox" MinWidth="200" VerticalAlignment="Center"
-                                  SelectionChanged="ResolutionMode_Changed">
-                            <ComboBoxItem Content="自动（横屏 4K / 竖屏 1080p）" Tag="auto"/>
-                            <ComboBoxItem Content="固定尺寸" Tag="manual"/>
-                            <ComboBoxItem Content="保持源分辨率" Tag="source"/>
+                        <TextBlock Text="横屏" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <ComboBox x:Name="ResolutionModeBox" Width="96">
+                            <ComboBoxItem Content="4K" Tag="2160"/><ComboBoxItem Content="2K" Tag="1440"/><ComboBoxItem Content="1080p" Tag="1080"/><ComboBoxItem Content="720p" Tag="720"/><ComboBoxItem Content="480p" Tag="480"/>
                         </ComboBox>
+                        <CheckBox x:Name="CustomSize" Content="自定义" Margin="10,0" Checked="ResolutionMode_Changed" Unchecked="ResolutionMode_Changed"/>
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
-                        <TextBlock Text="尺寸" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                    <StackPanel x:Name="ManualSize" Orientation="Horizontal" Margin="0,0,16,8">
                         <TextBox x:Name="OutputWidthBox" Width="70" VerticalAlignment="Center"/>
                         <TextBlock Text="&#xD7;" VerticalAlignment="Center" Margin="4,0"/>
                         <TextBox x:Name="OutputHeightBox" Width="70" VerticalAlignment="Center"/>

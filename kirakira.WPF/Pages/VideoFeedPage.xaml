@@ -336,7 +336,7 @@
                 </Slider>
                 <DockPanel Height="38">
                     <Border CornerRadius="14" Background="Transparent" Width="28" Height="28" VerticalAlignment="Center">
-                        <Button x:Name="PauseButton" MinWidth="0" Width="34" Click="PauseClick" Padding="0" FontFamily="Segoe MDL2 Assets" FontSize="15" Style="{StaticResource Flat}" Foreground="White" ToolTip="播放 / 暂停"><ann:ThemeGlyph Icon="56" GlyphSize="26"><TextBlock x:Name="PauseMark" Width="27" Height="27" Padding="0,5,0,0" TextAlignment="Center" Text="&#xE768;" Foreground="White" FontFamily="Segoe MDL2 Assets" FontSize="16"/></ann:ThemeGlyph></Button>
+                        <Button x:Name="PauseButton" MinWidth="0" Width="34" Click="PauseClick" Padding="0" FontFamily="Segoe MDL2 Assets" FontSize="15" Style="{StaticResource Flat}" Foreground="White" ToolTip="播放 / 暂停"><Path x:Name="PauseMark" Fill="White" Width="16" Height="18" Stretch="Fill" Data="M0,0 L16,9 0,18 Z"/></Button>
                     </Border>
                     <TextBlock x:Name="ClockLabel" VerticalAlignment="Center" Margin="8,0" FontSize="12" Foreground="#CCC"/>
                     <Button DockPanel.Dock="Right" FontSize="21" Click="Wide" Style="{StaticResource Flat}" Foreground="White" ToolTip="宽屏"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource PlayerFull}"/></Button>

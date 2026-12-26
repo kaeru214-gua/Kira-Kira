@@ -8,4 +8,5 @@ def kana(text):
     parts=k.convert(ud.normalize('NFKC',text))
     return re.sub(r'[^\w]','',''.join(p['hira'] for p in parts)).lower()
 if __name__=='__main__':
-    json.dump([kana(x) for x in json.loads(sys.stdin.buffer.read().decode('utf-8-sig'))],sys.stdout,ensure_ascii=True)
+    convert=(lambda x:" ".join(p["hepburn"] for p in k.convert(x.replace("愛して","あいして"))).strip()) if "--romaji" in sys.argv else kana
+    json.dump([convert(x) for x in json.loads(sys.stdin.buffer.read().decode('utf-8-sig'))],sys.stdout,ensure_ascii=True)
