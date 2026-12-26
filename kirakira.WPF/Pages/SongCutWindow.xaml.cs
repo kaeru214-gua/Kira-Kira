@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Diagnostics;
@@ -25,7 +25,7 @@ namespace kirakira.WPF.Pages
         double previewStart;
         string scanSource="";
         string room="",stamp="",key="",confirmed="";
-        bool playing,setting,compact;
+        bool playing,setting;
         SongCut selected;
         int shown=-1;
         internal event Action ReturnRequested;
@@ -56,14 +56,16 @@ namespace kirakira.WPF.Pages
             SyncSongs();
         }
         void ArrangeView(){
-            compact=ActualWidth<730;
             bool open=selected!=null;
-            Grid.SetColumn(Details,compact?0:1);
-            DetailWidth.Width=compact?new GridLength(0):new GridLength(.62,GridUnitType.Star);
-            Layout.ColumnDefinitions[0].Width=new GridLength(compact?1:.38,GridUnitType.Star);
-            Browse.Visibility=compact&&open?Visibility.Collapsed:Visibility.Visible;
+            double available=Math.Max(160,ActualWidth-50);
+            int columns=Math.Max(1,(int)(available/260));
+            Candidates.Tag=Math.Max(120,Math.Min(350,Math.Floor(available/columns)-32));
+            Grid.SetColumn(Details,0);
+            DetailWidth.Width=new GridLength(0);
+            Layout.ColumnDefinitions[0].Width=new GridLength(1,GridUnitType.Star);
+            Browse.Visibility=open?Visibility.Collapsed:Visibility.Visible;
             Details.Visibility=open?Visibility.Visible:Visibility.Collapsed;
-            ToList.Visibility=compact?Visibility.Visible:Visibility.Collapsed;
+            ToList.Visibility=Visibility.Visible;
         }
         void Tick(){
             var cards=SongCut.Board.Values.Where(c=>!c.Ignored && (room==""||SongCut.Room(c.Source)==room))
@@ -74,7 +76,6 @@ namespace kirakira.WPF.Pages
                 Candidates.ItemsSource=cards;
                 if(selected!=null && !cards.Contains(selected)){selected=null;ClosePreview();}
                 Candidates.SelectedItem=selected;setting=false;
-                if(selected==null && cards.Count>0 && !compact && (scanWork==null||cards[0].Source==scanSource))Candidates.SelectedIndex=0;
                 ArrangeView();
             }
             Empty.Visibility=cards.Count==0?Visibility.Visible:Visibility.Collapsed;
@@ -87,7 +88,7 @@ namespace kirakira.WPF.Pages
         }
         void SelectCut(object sender,SelectionChangedEventArgs e){
             if(setting || !(Candidates.SelectedItem is SongCut cut))return;
-            selected=cut;playing=false;ClosePreview();Play.Content="播放";Status.Text="";Bind();ArrangeView();
+            selected=cut;playing=false;ClosePreview();Play.Content="播放";Status.Text="";Bind();ArrangeView();Details.ScrollToHome();if(Play.IsEnabled)PlayClick(s:Play,e:new RoutedEventArgs());
         }
         void Bind(){
             var c=selected;shown=c.Revision;
@@ -96,6 +97,8 @@ namespace kirakira.WPF.Pages
             Info.Text=Path.GetFileName(c.Source)+"\n"+c.Note+"\n"+c.Provider+" "+c.Artist+" "+c.Recognition+"\n"+c.VoiceReport;
             Summary.Text=c.Kind=="翻跳"?"翻跳不添加歌词":File.Exists(c.PreparedAss)?"歌词字幕已准备 · 投稿前请核对":"暂未取得字幕";
             Ass.IsEnabled=File.Exists(c.PreparedAss);
+            Effects.IsEnabled=Ass.IsEnabled && File.Exists(c.Saved);
+            if(Ass.IsEnabled && !Effects.IsEnabled)Summary.Text+=" · 原始切片不可用，无法切换字幕";
             Editor.IsEnabled=c.Ready && work==null;
             Review.Visibility=Visibility.Collapsed;
             Play.IsEnabled=File.Exists(c.Source)||File.Exists(c.Saved)||File.Exists(c.Rendered);
@@ -104,7 +107,7 @@ namespace kirakira.WPF.Pages
             }
         }
         void ResizePreview(object sender,SizeChangedEventArgs e){
-            if(e.WidthChanged && e.NewSize.Width>0)Player.Height=e.NewSize.Width*9/16;
+            if(e.WidthChanged && e.NewSize.Width>0)Player.Height=Math.Max(110,Math.Min(ActualHeight*.53,e.NewSize.Width*9/16));
         }
         void ClosePreview(){
             var old=preview;preview=null;playing=false;Play.Content="播放";
@@ -114,12 +117,19 @@ namespace kirakira.WPF.Pages
         }
         void ShowList(object s,RoutedEventArgs e){ClosePreview();playing=false;selected=null;Candidates.SelectedIndex=-1;ArrangeView();}
         void Back(object s,RoutedEventArgs e){watch?.Cancel();ClosePreview();ReturnRequested?.Invoke();}
+        void SwitchEffects(object sender,RoutedEventArgs e){
+            if(preview==null)return;
+            var position=Position.Value;bool resume=playing;
+            ClosePreview();Position.Value=position;
+            if(resume)PlayClick(sender,e);
+        }
         void PlayClick(object s,RoutedEventArgs e){
             if(selected==null)return;
             try{
                 if(preview==null){
                     var cut=selected;
-                    string path=File.Exists(cut.Rendered)?cut.Rendered:cut.Ready&&File.Exists(cut.Saved)?cut.Saved:
+                    bool withAss=Effects.IsEnabled && Effects.IsChecked==true && File.Exists(cut.PreparedAss);
+                    string path=(cut.Ready||withAss)&&File.Exists(cut.Saved)?cut.Saved:File.Exists(cut.Rendered)?cut.Rendered:
                         File.Exists(cut.Source)?cut.Source:cut.Saved;
                     if(!File.Exists(path)){Status.Text="等待片段写入";return;}
                     previewStart=path==cut.Source && path!=cut.Saved?cut.Start:0;
@@ -128,6 +138,12 @@ namespace kirakira.WPF.Pages
                     Player.MediaPlayer=preview;
                     using var media=new LibVLCSharp.Shared.Media(core,new Uri(Path.GetFullPath(path)));
                     media.AddOption(":avcodec-hw=none");
+                    media.AddOption(":no-sub-autodetect-file");
+                    if(withAss){
+                        if(!media.AddSlave(LibVLCSharp.Shared.MediaSlaveType.Subtitle,4,new Uri(Path.GetFullPath(cut.PreparedAss))))
+                            throw new IOException("无法加载 ASS 特效字幕");
+                        media.AddOption(":sub-track=0");
+                    }else media.AddOption(":no-spu");
                     media.AddOption(":start-time="+(previewStart+Position.Value).ToString(System.Globalization.CultureInfo.InvariantCulture));
                     media.AddOption(":stop-time="+(previewStart+Position.Maximum).ToString(System.Globalization.CultureInfo.InvariantCulture));
                     if(!preview.Play(media))throw new IOException("播放失败");
@@ -182,7 +198,7 @@ namespace kirakira.WPF.Pages
             var ct=watch.Token;
             room=host.RoomConfig.RoomId.ToString();
             Open.Visibility=Visibility.Collapsed;ReturnChat.Visibility=Visibility.Visible;
-            Settings.IsExpanded=false;compact=true;Tick();
+            Settings.IsExpanded=false;Tick();
             var scan=new SongCut.LiveScan();
             var folder=Path.Combine(root,room+"-"+string.Join("_",(host.Name??"直播").Split(Path.GetInvalidFileNameChars())),"歌舞切片",DateTime.Now.ToString("yyyyMMdd-HHmmss"));
             try{
@@ -222,12 +238,12 @@ namespace kirakira.WPF.Pages
         async void Recheck(object s,RoutedEventArgs e){
             if(Online.IsChecked!=true){Status.Text="请先在下方开启在线识曲";return;}
             var c=selected;string track=Track.Text.Trim(),kind=Type,token=KeyBox.Password;
-            await Busy(async ct=>{Status.Text="正在重新识别";await Task.Run(()=>c.Recheck(track,kind,token,ct),ct);Status.Text=c.Recognition;});
+            await Busy(async ct=>{ClosePreview();Status.Text="正在重新识别";await Task.Run(()=>c.Recheck(track,kind,token,ct),ct);Status.Text=c.Recognition;});
         }
         void ImportAss(object s,RoutedEventArgs e){
             var d=new OpenFileDialog{Filter="ASS 字幕|*.ass"};
             if(d.ShowDialog()!=true)return;
-            selected.PreparedAss=d.FileName;selected.Track=Track.Text.Trim();selected.Kind=Type;Bind();
+            ClosePreview();selected.PreparedAss=d.FileName;selected.Track=Track.Text.Trim();selected.Kind=Type;Bind();
         }
         void SeeAss(object s,RoutedEventArgs e){
             try{Process.Start(new ProcessStartInfo(selected.PreparedAss){UseShellExecute=true});}catch(Exception ex){Status.Text=ex.Message;}

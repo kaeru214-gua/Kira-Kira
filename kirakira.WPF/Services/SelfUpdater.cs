@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
@@ -15,46 +15,84 @@ namespace kirakira.WPF.Services
     {
         private static readonly ILogger logger = Log.ForContext(typeof(SelfUpdater));
 
+        internal static string Failure {get;private set;}="";
         internal static async Task Fetch(string url,string path,string digest,IProgress<int> progress)
         {
-            if(!System.Text.RegularExpressions.Regex.IsMatch(digest,"^sha256:[a-fA-F0-9]{64}$"))throw new InvalidDataException("缺少校验信息");
+            using var client=new HttpClient {Timeout=TimeSpan.FromMinutes(2)};
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("kirakira/"+kirakiraVersion.FullSemVer);
+            await FetchCore(client,url,path,digest,progress).ConfigureAwait(false);
+        }
+
+        internal static async Task FetchCore(HttpClient client,string url,string path,string digest,IProgress<int> progress)
+        {
+            if(!GitHubReleaseService.ValidDigest(digest))throw new InvalidDataException("缺少安装包校验信息");
             var part=path+Guid.NewGuid().ToString("N")+".partial";
+            const long max=2147483648L;
             try{
-                using var client=new HttpClient();
-                client.DefaultRequestHeaders.UserAgent.ParseAdd("kirakira/"+kirakiraVersion.FullSemVer);
                 using var timer=new System.Threading.CancellationTokenSource(TimeSpan.FromHours(1));
-                using var resp=await client.GetAsync(url,HttpCompletionOption.ResponseHeadersRead,timer.Token).ConfigureAwait(false);
-                resp.EnsureSuccessStatusCode();
-                using var src=await resp.Content.ReadAsStreamAsync().ConfigureAwait(false);
-                using var hash=System.Security.Cryptography.SHA256.Create();
-                long total=0,length=resp.Content.Headers.ContentLength.GetValueOrDefault();
-                int last=-1,n;
-                var b=new byte[81920];
-                using(var output=File.Create(part)){
-                    while((n=await src.ReadAsync(b,0,b.Length,timer.Token).ConfigureAwait(false))>0){
-                        total+=n;
-                        if(total>2147483648L)throw new InvalidDataException();
-                        hash.TransformBlock(b,0,n,b,0);
-                        output.Write(b,0,n);
-                        var p=length>0?(int)(100*total/length):0;
-                        if(last!=p)progress.Report(last=p);
+                int last=-1;
+                var buffer=new byte[81920];
+                for(int attempt=0;;attempt++){
+                    try{
+                        long offset=File.Exists(part)?new FileInfo(part).Length:0;
+                        using var req=new HttpRequestMessage(HttpMethod.Get,url);
+                        if(offset>0)req.Headers.Range=new System.Net.Http.Headers.RangeHeaderValue(offset,null);
+                        using var resp=await client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,timer.Token).ConfigureAwait(false);
+                        if((int)resp.StatusCode==416 && offset>0){
+                            File.Delete(part);throw new IOException("续传位置无效");
+                        }
+                        resp.EnsureSuccessStatusCode();
+                        bool resume=resp.StatusCode==System.Net.HttpStatusCode.PartialContent;
+                        var range=resp.Content.Headers.ContentRange;
+                        if(resume && (range?.From!=offset || range?.Length==null))
+                            throw new InvalidDataException("服务器返回的续传范围不正确");
+                        if(!resume)offset=0;
+                        long length=(resume?range?.Length:resp.Content.Headers.ContentLength)??0;
+                        if(length>max)throw new InvalidDataException("安装包超过大小限制");
+                        using var src=await resp.Content.ReadAsStreamAsync().ConfigureAwait(false);
+                        using var idle=System.Threading.CancellationTokenSource.CreateLinkedTokenSource(timer.Token);
+                        using var watchdog=idle.Token.Register(()=>src.Dispose());
+                        using(var output=new FileStream(part,resume?FileMode.Append:FileMode.Create,FileAccess.Write,FileShare.None)){
+                            while(true){
+                                idle.CancelAfter(TimeSpan.FromSeconds(60));
+                                int n=await src.ReadAsync(buffer,0,buffer.Length,idle.Token).ConfigureAwait(false);
+                                idle.Token.ThrowIfCancellationRequested();
+                                if(n==0)break;
+                                offset+=n;
+                                if(offset>max)throw new InvalidDataException("安装包超过大小限制");
+                                output.Write(buffer,0,n);
+                                int percent=length>0?(int)Math.Min(99,100*offset/length):0;
+                                if(percent!=last)progress.Report(last=percent);
+                            }
+                        }
+                        if(length>0 && offset!=length)throw new IOException("安装包下载不完整");
+                        break;
+                    }catch(Exception ex) when(attempt<3 && !timer.IsCancellationRequested &&
+                        (ex is IOException || ex is HttpRequestException || ex is OperationCanceledException || ex is ObjectDisposedException)){
+                        logger.Warning(ex,"[更新] 连接中断，准备第 {Retry} 次重试",attempt+1);
+                        await Task.Delay(1000<<attempt,timer.Token).ConfigureAwait(false);
                     }
                 }
-                hash.TransformFinalBlock(Array.Empty<byte>(),0,0);
-                if(!string.Equals("sha256:"+BitConverter.ToString(hash.Hash).Replace("-",""),digest,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("校验失败");
+                using(var hash=System.Security.Cryptography.SHA256.Create())
+                using(var input=File.OpenRead(part)){
+                    if(!string.Equals("sha256:"+BitConverter.ToString(hash.ComputeHash(input)).Replace("-",""),digest,StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("安装包校验失败，已停止安装");
+                }
                 File.Move(part,path);
+                progress.Report(100);
             }finally{if(File.Exists(part))File.Delete(part);}
         }
         public static async Task<bool> DownloadAndApplyAsync(GitHubReleaseInfo info,IProgress<int> progress,Func<bool> busy)
         {
             try
             {
+                Failure="";
                 var version=GitHubReleaseService.NormalizeTag(info.TagName);
-                if(!Version.TryParse(version,out _)||info.DownloadUrl!="https://github.com/kaeru214-gua/Kira-Kira/releases/download/"+info.TagName+"/kirakira-Setup-"+version+".exe")return false;
+                if(!Version.TryParse(version,out _)||info.DownloadUrl!="https://github.com/kaeru214-gua/Kira-Kira/releases/download/"+info.TagName+"/kirakira-Setup-"+version+".exe")throw new InvalidDataException("安装包地址与发布版本不符");
                 var tempRoot=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"kirakiraUpdate",Guid.NewGuid().ToString("N"))).FullName;
                 var setupPath=Path.Combine(tempRoot,"kirakira-Setup.exe");
                 await Fetch(info.DownloadUrl,setupPath,info.Digest,progress);
-                if(busy()){File.Delete(setupPath);return false;}
+                if(busy()){File.Delete(setupPath);Failure="录制或压制正在进行，暂不安装";return false;}
                 // ② 写批处理：等程序退出 → 静默安装 → 重启
                 var bat = Path.Combine(tempRoot, "update.bat");
                 File.WriteAllText(bat, BuildBatch(), Encoding.ASCII);
@@ -74,6 +112,10 @@ namespace kirakira.WPF.Services
             }
             catch (Exception ex)
             {
+                Failure=ex is InvalidDataException?ex.Message:
+                    ex is OperationCanceledException || ex is ObjectDisposedException?"下载超时，请检查网络后重试":
+                    ex is HttpRequestException?"无法下载安装包，请检查网络或打开发布页手动下载":
+                    ex is IOException?"安装包写入失败或下载中断，请检查磁盘空间和网络":"无法启动安装，请查看更新日志";
                 logger.Warning(ex, "[更新] 下载/安装失败");
                 return false;
             }

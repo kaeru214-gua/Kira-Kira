@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Diagnostics;
 using System.Linq;
@@ -103,7 +103,30 @@ namespace kirakira.WPF.Services
                 if(lyrics.TryGetValue(key,out int at) && Stamp.IsMatch(row))
                     shifts[key]=Ms(Stamp.Match(row))-start*1000-at;
             }
-            if(shifts.Count<3)return null;
+            if(shifts.Count<3){
+                // One vote per observed cue, even when a chorus is repeated.
+                var times=candidate.SelectMany(row=>Stamp.Matches(row).Cast<Match>()
+                    .Select(m=>(key:Clean(LyricText(row)),at:Ms(m))))
+                    .Where(x=>x.key.Length>=4).GroupBy(x=>x.key)
+                    .ToDictionary(g=>g.Key,g=>g.Select(x=>x.at).Distinct().Take(24).ToArray());
+                var votes=new List<(string key,int[] shifts)>();
+                foreach(var line in aligned.Split('\n')){
+                    var key=Clean(LyricText(line));
+                    if(!times.TryGetValue(key,out var ticks) || !Stamp.IsMatch(line))continue;
+                    int at=Ms(Stamp.Match(line))-start*1000;
+                    votes.Add((key,ticks.Select(t=>at-t).ToArray()));
+                }
+                if(votes.Count<5)return null;
+                var ranked=votes.SelectMany(v=>v.shifts).Select(t=>(int)Math.Round(t/200d)*200).Distinct()
+                    .Select(t=>(t,n:votes.Count(v=>v.shifts.Any(d=>Math.Abs(d-t)<=1400))))
+                    .OrderByDescending(v=>v.n).ToArray();
+                var best=ranked[0];
+                if(best.n<Math.Max(5,votes.Count*.65) ||
+                    ranked.Any(v=>Math.Abs(v.t-best.t)>3000 && v.n>=best.n-1))return null;
+                var near=votes.Where(v=>v.shifts.Any(d=>Math.Abs(d-best.t)<=1400)).ToArray();
+                if(near.Select(v=>v.key).Distinct().Count()<3)return null;
+                return near.Select(v=>v.shifts.OrderBy(d=>Math.Abs(d-best.t)).First()).OrderBy(d=>d).ElementAt(near.Length/2);
+            }
             int median=shifts.Values.OrderBy(x=>x).ElementAt(shifts.Count/2);
             return shifts.Values.Count(x=>Math.Abs(x-median)<=1400)>=Math.Max(3,shifts.Count*.75)?(int?)median:null;
         }

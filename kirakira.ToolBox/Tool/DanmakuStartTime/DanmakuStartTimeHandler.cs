@@ -31,9 +31,9 @@ namespace kirakira.ToolBox.Tool.DanmakuStartTime
                         using var file = File.Open(input, FileMode.Open, FileAccess.Read, FileShare.Read);
                         var r = XmlReader.Create(file, null);
                         r.ReadStartElement("i");
-                        while (r.Name != "i")
+                        while (!r.EOF && r.Name != "i")
                         {
-                            if (r.Name == "kirakiraRecordInfo" || r.Name == "GekotaRecordInfo")
+                            if (r.Name == "kirakiraRecordInfo" || r.Name == "GekotaRecordInfo" || r.Name == "BililiveRecorderRecordInfo")
                             {
                                 var el = (XNode.ReadFrom(r) as XElement)!;
                                 var time = (DateTimeOffset)el.Attribute("start_time");

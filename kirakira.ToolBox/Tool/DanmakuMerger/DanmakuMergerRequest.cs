@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 namespace kirakira.ToolBox.Tool.DanmakuMerger
 {
@@ -7,6 +7,10 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
         public string[] Inputs { get; set; } = Array.Empty<string>();
 
         public int[]? Offsets { get; set; } = null;
+
+        public double[]? VideoOffsets { get; set; }
+
+        public bool AlignOverlaps { get; set; }
 
         public string Output { get; set; } = string.Empty;
     }

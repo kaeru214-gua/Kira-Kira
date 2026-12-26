@@ -137,6 +137,7 @@
     <Compile Include="Services\BiliUploadQueue.cs" />
     <Compile Include="Services\GitHubReleaseService.cs" />
     <Compile Include="Services\SelfUpdater.cs" />
+    <Compile Include="Services\OverlapJoin.cs" />
     <Compile Include="Services\MediaProbe.cs" />
     <Compile Include="Services\CompressSession.cs" />
     <Compile Include="Services\CompressFileItem.cs" />

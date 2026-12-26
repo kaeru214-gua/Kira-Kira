@@ -7,16 +7,17 @@
     public static class AnnouncementContent
     {
         /// <summary>本次更新对应的版本号。</summary>
-        public const string Version = "2.0.2";
+        public const string Version = "2.0.3";
 
         /// <summary>更新主题（卡片标题后半段）。</summary>
-        public const string Headline = "边分析边看片段，按画面设置压制";
-        public const string Intro = "启动后先显示房间卡片，切换到推荐可按时间查看新投稿。";
+        public const string Headline = "歌词复核与断流拼接";
+        public const string Intro = "歌舞切片可直接预览字幕，断流录播和弹幕可按同一时间轴拼接。";
         public static readonly string[] Items = {
-            "歌舞切片改用 16∶9 预览。扫描继续时，已发现的片段可以先播放。",
-            "歌词支持别名和日语罗马音检索。待确认的表演也可匹配歌词，投稿前请复核。",
-            "竖屏电台默认 1080×1920、60 帧。普通直播按 5000 kbps 向上取整，弹幕版默认翻倍。",
-            "优化弹幕渲染和提前断流恢复，精华摘要分段显示，缩小离线环境包。"
+            "歌舞切片支持卡片浏览，点开片段可预览特效字幕。字幕动效会跟随检测到的音高变化。",
+            "歌词匹配增加频段过滤和重复副歌校时。根据人声和时间轴补入的歌词需要复听，复核前暂停自动投稿。",
+            "视频修复支持两段拼接。默认对比前一段的末尾和后一段的开头，各取最多 30 秒，无法确认重叠时保留原画面。",
+            "弹幕合并支持毫秒级校时、重叠去重和乱序重排。勾选「跟随同名视频」可按拼接后的视频时间轴对齐。",
+            "自动更新支持下载中断后重试和续传，发布信息不完整时尝试备用清单，安装前校验文件。"
         };
         public const string Footer = "可在设置的声明页面重看使用教程。";
     }

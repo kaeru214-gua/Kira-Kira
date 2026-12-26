@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
@@ -335,6 +335,38 @@ namespace kirakira.WPF.Pages
             }
         }
 
+        private CancellationTokenSource? joinCancellation;
+        private void CancelJoin_Click(object sender,RoutedEventArgs e) => joinCancellation?.Cancel();
+        private void Join_Click(object sender,RoutedEventArgs e)
+        {
+            var dialog=new Microsoft.Win32.OpenFileDialog{Multiselect=true,Filter="视频|*.flv;*.mp4;*.mkv;*.ts;*.mov;*.webm"};
+            if(dialog.ShowDialog()==true) StartJoin(dialog.FileNames);
+        }
+        private async void StartJoin(string[] files)
+        {
+            if(joinCancellation!=null)return;
+            if(files.Length!=2){MessageBox.Show("请选择两段视频");return;}
+            var choice=MessageBox.Show($"第一段　{Path.GetFileName(files[0])}\n第二段　{Path.GetFileName(files[1])}\n\n按此顺序拼接吗？选择“否”交换顺序。","确认顺序",MessageBoxButton.YesNoCancel);
+            if(choice==MessageBoxResult.Cancel)return;
+            if(choice==MessageBoxResult.No)Array.Reverse(files);
+            var save=new Microsoft.Win32.SaveFileDialog{Filter="MP4|*.mp4",FileName=Path.GetFileNameWithoutExtension(files[0])+"-拼接.mp4",InitialDirectory=Path.GetDirectoryName(files[0])};
+            if(save.ShowDialog()!=true)return;
+            string target=save.FileName;
+            bool detect=DetectOverlap.IsChecked==true;
+            using var cancel=new CancellationTokenSource();
+            joinCancellation=cancel;
+            JoinVideos.IsEnabled=false;
+            CancelJoin.Visibility=Visibility.Visible;
+            try{
+                JoinStatus.Text="读取视频";
+                double removed=await Task.Run(()=>Services.OverlapJoin.Join(files[0],files[1],target,detect,cancel.Token,
+                    msg=>Dispatcher.Invoke(()=>{JoinStatus.Text=msg;})));
+                JoinStatus.Text=$"拼接完成，去除 {removed:0.###} 秒";
+            }catch(OperationCanceledException){JoinStatus.Text="已取消";}
+            catch(Exception ex){JoinStatus.Text="拼接失败";MessageBox.Show(ex.Message);}
+            finally{joinCancellation=null;JoinVideos.IsEnabled=true;CancelJoin.Visibility=Visibility.Collapsed;}
+        }
+
         private void FileNameTextBox_Drop(object sender, DragEventArgs e)
         {
             try
@@ -342,7 +374,8 @@ namespace kirakira.WPF.Pages
                 if (e.Data.GetDataPresent(DataFormats.FileDrop))
                 {
                     var files = (string[])e.Data.GetData(DataFormats.FileDrop);
-                    this.FileNameTextBox.Text = files[0];
+                    if(files.Length==2) StartJoin(files);
+                    else this.FileNameTextBox.Text = files[0];
                 }
             }
             catch (Exception)

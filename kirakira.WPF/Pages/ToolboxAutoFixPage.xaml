@@ -22,6 +22,12 @@
             <StackPanel DockPanel.Dock="Top" Margin="0,0,0,16">
                 <TextBlock FontSize="21" FontWeight="SemiBold" Text="录播修复"/>
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Text="拖入录播或选择文件，先分析音视频时间戳，再根据检测结果修复。"/>
+                <WrapPanel Margin="0,10,0,0">
+                    <Button x:Name="JoinVideos" Style="{StaticResource MacQuietButtonStyle}" Content="选择两段视频拼接" Click="Join_Click" Padding="12,5"/>
+                    <CheckBox x:Name="DetectOverlap" IsChecked="True" Content="自动去除重叠帧" VerticalAlignment="Center" Margin="14,0"/>
+                    <Button x:Name="CancelJoin" Style="{StaticResource MacQuietButtonStyle}" Content="取消拼接" Visibility="Collapsed" Click="CancelJoin_Click"/>
+                    <TextBlock x:Name="JoinStatus" Margin="10,0" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </WrapPanel>
             </StackPanel>
             <Grid>
             <Grid.RowDefinitions>

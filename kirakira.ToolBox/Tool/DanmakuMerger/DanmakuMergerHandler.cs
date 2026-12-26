@@ -44,6 +44,7 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
             var files = new FileStream[inputLength];
             var readers = new XmlReader?[inputLength];
 
+            var temporary = request.Output+"."+Guid.NewGuid().ToString("N")+".tmp";
             FileStream? outputFile = null;
             XmlWriter? writer = null;
             XElement recordInfo;
@@ -72,9 +73,9 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
                     {
                         var r = readers[i]!;
                         r.ReadStartElement("i");
-                        while (r.Name != "i")
+                        while (!r.EOF && r.Name != "i")
                         {
-                            if (r.Name == "kirakiraRecordInfo" || r.Name == "GekotaRecordInfo")
+                            if (r.Name == "kirakiraRecordInfo" || r.Name == "GekotaRecordInfo" || r.Name == "BililiveRecorderRecordInfo")
                             {
                                 var el = (XNode.ReadFrom(r) as XElement)!;
                                 var time = (DateTimeOffset)el.Attribute("start_time");
@@ -88,7 +89,15 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
                         }
                     }
 
-                    if (request.Offsets is not null)
+                    if (startTimes.Any(x => x.element == null))
+                        throw new InvalidDataException("缺少录制开始时间，无法定位弹幕");
+                    if (request.VideoOffsets != null)
+                    {
+                        if(request.VideoOffsets.Length!=inputLength)throw new InvalidDataException("视频与弹幕数量不同");
+                        timeDiff=request.VideoOffsets.Select(TimeSpan.FromSeconds).ToArray();
+                        recordInfo=startTimes[0].element;
+                    }
+                    else if (request.Offsets is not null)
                     {
                         // 使用传递进来的参数作为时间差
                         timeDiff = request.Offsets.Select(x => TimeSpan.FromSeconds(x)).ToArray();
@@ -118,7 +127,9 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
                 try
                 {
                     // 打开输出文件
-                    outputFile = File.Open(request.Output, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+                    if(request.Inputs.Any(p=>string.Equals(Path.GetFullPath(p),Path.GetFullPath(request.Output),StringComparison.OrdinalIgnoreCase)))
+                        throw new IOException("请另存为新的 XML 文件");
+                    outputFile = File.Open(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
                     writer = XmlWriter.Create(outputFile, new XmlWriterSettings
                     {
                         Indent = true,
@@ -168,105 +179,14 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
 
                 try
                 {
-                    var els = new List<(TimeSpan time, XElement el, int reader)>();
-
-                    // 取出所有文件里第一条数据
-                    for (var i = 0; i < inputLength; i++)
-                    {
-                        var r = readers[i]!;
-                        XElement? el = null;
-                        
-                        try
-                        {
-                            el = ReadDanmakuElement(r);
-                        }
-                        catch (Exception readEx)
-                        {
-                            return new CommandResponse<DanmakuMergerResponse>
-                            {
-                                Status = ResponseStatus.InputIOError,
-                                Exception = readEx,
-                                ErrorMessage = request.Inputs[i] + ": " + readEx.Message
-                            };
-                        }
-
-                        if (el is null)
-                        {
-                            readers[i] = null;
-                            continue;
-                        }
-                        var time = UpdateTimestamp(el, timeDiff[i]);
-                        els.Add((time, el, i));
-                    }
-
-                    // 排序
-                    els.Sort((a, b) => a.time.CompareTo(b.time));
-
-                    while (true)
-                    {
-                        // 写入时间最小的数据
-
-                        // 所有数据写完就退出循环
-                        if (els.Count == 0)
-                            break;
-
-                        (_, var el, var readerIndex) = els[0];
-                        el.WriteTo(writer);
-                        els.RemoveAt(0);
-
-                        // 读取一个新的数据
-
-                        var reader = readers[readerIndex];
-                        // 检查这个文件是否还有更多数据
-                        if (reader is not null)
-                        {
-                        readNextElementFromSameReader:
-                        
-                            XElement? newEl = null;
-
-                            try
-                            {
-                                newEl = ReadDanmakuElement(reader);
-                            }
-                            catch (Exception readEx)
-                            {
-                                return new CommandResponse<DanmakuMergerResponse>
-                                {
-                                    Status = ResponseStatus.InputIOError,
-                                    Exception = readEx,
-                                    ErrorMessage = request.Inputs[readerIndex] + ": " + readEx.Message
-                                };
-                            }
-
-                            if (newEl is null)
-                            {
-                                // 文件已结束
-                                reader.Dispose();
-                                readers[readerIndex] = null;
-                                continue;
-                            }
-                            else
-                            {
-                                // 计算新的时间
-                                var newTime = UpdateTimestamp(newEl, timeDiff[readerIndex]);
-                                if (els.Count < 1 || newTime < els[0].time)
-                                {
-                                    // 如果这是最后一个文件，或当前数据的时间是所有数据里最小的
-                                    // 直接写入输出文件
-                                    newEl.WriteTo(writer);
-                                    goto readNextElementFromSameReader;
-                                }
-                                else
-                                {
-                                    // 如果其他数据比本数据的时间更小
-                                    // 添加到列表中，后面排序再来
-                                    els.Add((newTime, newEl, readerIndex));
-                                    els.Sort((a, b) => a.time.CompareTo(b.time));
-                                }
-                            }
-                        }
-                    }
+                    await MergeSorted(readers, writer, timeDiff, request.AlignOverlaps, request.Offsets == null && request.VideoOffsets == null, cancellationToken, progress);
+                    writer.Dispose();
+                    outputFile.Dispose();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if(File.Exists(request.Output)) File.Replace(temporary,request.Output,null);
+                    else File.Move(temporary,request.Output);
                 }
+                catch (OperationCanceledException) { return new CommandResponse<DanmakuMergerResponse>{Status=ResponseStatus.Cancelled}; }
                 catch (Exception ex)
                 {
                     return new CommandResponse<DanmakuMergerResponse>
@@ -288,6 +208,7 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
                 }
                 catch (Exception) { }
 
+                try { File.Delete(temporary); } catch(IOException) { }
                 for (var i = 0; i < inputLength; i++)
                 {
                     try
@@ -300,9 +221,83 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
             }
         }
 
+        // Keep the large raw payloads on disk, sort only indexes in memory.
+        private static async Task MergeSorted(XmlReader?[] readers, XmlWriter output, TimeSpan[] offsets,
+            bool align, bool automatic, CancellationToken ct, ProgressCallback? progress)
+        {
+            using var spool = new FileStream(Path.Combine(Path.GetTempPath(), Guid.NewGuid()+".tmp"),
+                FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536, FileOptions.DeleteOnClose);
+            using var sink = new BinaryWriter(spool, Encoding.UTF8, true);
+            using var source = new BinaryReader(spool, Encoding.UTF8, true);
+            var index = new List<(long pos, int file, double time, string? key)>();
+            var anchors = new Dictionary<string,double>();
+            var done=0;
+            foreach (var i in Enumerable.Range(0, readers.Length).OrderBy(i => offsets[i]))
+            {
+                var local = new Dictionary<string,double>();
+                var begin = index.Count;
+                while (ReadDanmakuElement(readers[i]!) is XElement el)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var t = UpdateTimestamp(el, TimeSpan.Zero).TotalSeconds;
+                    string? key = null;
+                    if (align && el.Name == "d")
+                    {
+                        var p = el.Attribute("p")!.Value.Split(',');
+                        if (p.Length >= 8 && p[6].Length > 0 && p[6] != "0" &&
+                            long.TryParse(p[4], out var stamp) && stamp >= 1000000000)
+                        {
+                            key = string.Join(",",p.Skip(1)) + "|" + el.Value;
+                            local[key] = local.ContainsKey(key) ? double.NaN : t;
+                        }
+                    }
+                    index.Add((spool.Position,i,t,key));
+                    sink.Write(el.ToString(SaveOptions.DisableFormatting));
+                }
+                var shift = offsets[i].TotalSeconds;
+                if (automatic && align)
+                {
+                    var votes = local.Where(x => !double.IsNaN(x.Value) && anchors.ContainsKey(x.Key))
+                        .Select(x => anchors[x.Key]-x.Value).OrderBy(x => x).ToArray();
+                    if (votes.Length >= 3)
+                    {
+                        var median = votes[votes.Length/2];
+                        if (median >= 0 && votes.Count(x => Math.Abs(x-median)<=.25)*3 >= votes.Length*2)
+                            shift = median;
+                    }
+                    foreach(var x in local)
+                        if (!double.IsNaN(x.Value) && !anchors.ContainsKey(x.Key)) anchors.Add(x.Key,x.Value+shift);
+                }
+                for(int j=begin;j<index.Count;j++){
+                    var row=index[j];
+                    row.time+=shift;
+                    index[j]=row;
+                }
+                offsets[i]=TimeSpan.FromSeconds(shift);
+                if(progress!=null) await progress(.5*(++done)/readers.Length);
+            }
+            sink.Flush();
+            index.Sort((x,y)=>x.time==y.time ? x.pos.CompareTo(y.pos) : x.time.CompareTo(y.time));
+            var seen = new Dictionary<string,(double time,int file)>();
+            for(int j=0;j<index.Count;j++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var row=index[j];
+                if(progress!=null && j%4096==0) await progress(.5+.5*j/index.Count);
+                if(row.key!=null){
+                    if(seen.TryGetValue(row.key,out var last) && last.file!=row.file && row.time-last.time<=.35) continue;
+                    seen[row.key]=(row.time,row.file);
+                }
+                spool.Position=row.pos;
+                var el=XElement.Parse(source.ReadString(), LoadOptions.PreserveWhitespace);
+                UpdateTimestamp(el,offsets[row.file]);
+                el.WriteTo(output);
+            }
+        }
+
         private static XElement? ReadDanmakuElement(XmlReader r)
         {
-            while (r.Name != "i")
+            while (!r.EOF && r.Name != "i")
             {
                 if (DanmakuElementNames.Contains(r.Name))
                 {
@@ -325,9 +320,9 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
                     {
                         var p = element.Attribute("p");
                         var i = p.Value.IndexOf(',');
-                        var t = TimeSpan.FromSeconds(double.Parse(p.Value.Substring(0, i)));
+                        var t = TimeSpan.FromSeconds(XmlConvert.ToDouble(p.Value.Substring(0, i)));
                         t += offset;
-                        p.Value = t.TotalSeconds.ToString("F3") + p.Value.Substring(i);
+                        p.Value = t.TotalSeconds.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) + p.Value.Substring(i);
                         return t;
                     }
                 case "gift":
@@ -336,7 +331,7 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
                     {
                         var ts = TimeSpan.FromSeconds((double)element.Attribute("ts"));
                         ts += offset;
-                        element.SetAttributeValue("ts", ts.TotalSeconds.ToString("F3"));
+                        element.SetAttributeValue("ts", ts.TotalSeconds.ToString("F3", System.Globalization.CultureInfo.InvariantCulture));
                         return ts;
                     }
                 default:

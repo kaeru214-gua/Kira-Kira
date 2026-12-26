@@ -126,7 +126,7 @@ namespace kirakira.WPF.Pages
 
             try
             {
-                var inputPaths = this.Files.Distinct().ToArray();
+                var inputPaths = this.Files.Distinct().OrderBy(x=>x.StartTime).ToArray();
 
                 if (inputPaths.Length < 2)
                 {
@@ -141,7 +141,7 @@ namespace kirakira.WPF.Pages
 
                 progressDialog = new AutoFixProgressDialog()
                 {
-                    CancelButtonVisibility = Visibility.Collapsed,
+                    CancelButtonVisibility = Visibility.Visible,
                     CancellationTokenSource = new CancellationTokenSource(),
                     Owner = Application.Current.MainWindow
                 };
@@ -159,7 +159,7 @@ namespace kirakira.WPF.Pages
                         EnsurePathExists = true,
                         EnsureValidNames = true,
                         NavigateToShortcut = true,
-                        OverwritePrompt = false,
+                        OverwritePrompt = true,
                         InitialDirectory = Path.GetDirectoryName(inputPaths[0].Path),
                     };
 
@@ -174,19 +174,22 @@ namespace kirakira.WPF.Pages
                 var req = new DanmakuMergerRequest
                 {
                     Inputs = inputPaths.Select(x => x.Path).ToArray(),
-                    Offsets = inputPaths.Select(x => x.Offset).ToArray(),
+                    AlignOverlaps = AlignOverlap.IsChecked == true,
+                    Offsets = inputPaths.All(x => x.Offset == (int)(x.StartTime - inputPaths.Min(t=>t.StartTime)).TotalSeconds) ? null : inputPaths.Select(x => x.Offset).ToArray(),
                     Output = outputPath,
                 };
 
+                if(VideoClock.IsChecked==true)
+                    req.VideoOffsets=await Task.Run(()=>Services.OverlapJoin.VideoOffsets(req.Inputs,token));
                 var handler = new DanmakuMergerHandler();
 
-                var resp = await handler.Handle(req, token, async p =>
+                var resp = await Task.Run(() => handler.Handle(req, token, async p =>
                 {
                     await this.Dispatcher.InvokeAsync(() =>
                     {
                         progressDialog.Progress = (int)(p * 98d);
                     });
-                }).ConfigureAwait(true);
+                })).ConfigureAwait(true);
 
                 logger.Debug("弹幕合并结果 {@Response}", resp);
 
@@ -195,7 +198,7 @@ namespace kirakira.WPF.Pages
                     logger.Warning(resp.Exception, "弹幕合并时发生错误 (@Status)", resp.Status);
                     await Task.Run(() => ShowErrorMessageBox(resp)).ConfigureAwait(true);
                 }
-                else
+                else if(resp.Status == ResponseStatus.OK)
                 {
                     this.Files.Clear();
                 }
@@ -203,8 +206,10 @@ namespace kirakira.WPF.Pages
                 progressDialog.Hide();
                 await showTask.ConfigureAwait(true);
             }
+            catch (OperationCanceledException) { }
             catch (Exception ex)
             {
+                MessageBox.Show(ex.Message);
                 logger.Error(ex, "弹幕合并时发生未处理的错误");
             }
             finally

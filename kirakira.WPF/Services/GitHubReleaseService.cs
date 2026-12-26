@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
@@ -63,6 +63,8 @@ namespace kirakira.WPF.Services
                         }
                     }
                 }
+                if(!ValidDigest(info.Digest) || string.IsNullOrWhiteSpace(info.DownloadUrl))
+                    throw new InvalidOperationException("发布附件或 SHA-256 信息不完整");
                 return info;
             }
             catch (Exception ex)
@@ -73,7 +75,7 @@ namespace kirakira.WPF.Services
                     var root = $"https://github.com/{Owner}/{Repo}/releases";
                     var manifest = JObject.Parse(await client.GetStringAsync(root+"/latest/download/update.json").ConfigureAwait(false));
                     var version = manifest["version"]?.ToString() ?? "";
-                    if(!System.Text.RegularExpressions.Regex.IsMatch(version, @"^\d+\.\d+\.\d+$"))return null;
+                    if(!ValidDigest(manifest["digest"]?.ToString()??"") || !System.Text.RegularExpressions.Regex.IsMatch(version, @"^\d+\.\d+\.\d+$"))return null;
                     return new GitHubReleaseInfo {
                         TagName="v"+version, HtmlUrl=root+"/tag/v"+version,
                         Body=manifest["notes"]?.ToString() ?? "",
@@ -85,6 +87,9 @@ namespace kirakira.WPF.Services
                 return null;
             }
         }
+
+        internal static bool ValidDigest(string digest) =>
+            System.Text.RegularExpressions.Regex.IsMatch(digest,@"\Asha256:[a-fA-F0-9]{64}\z");
 
         public static string NormalizeTag(string? tag) => (tag ?? "").TrimStart('v', 'V').Trim();
 

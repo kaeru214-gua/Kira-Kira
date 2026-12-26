@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -45,7 +45,7 @@ namespace kirakira.WPF.Services
             finally{StemGate.Release();File.Delete(mix);if(!keep)File.Delete(vocal);}
         }
 
-        // A review-only timeline: never assigned to Alignment or consumed by the upload queue.
+        // Voiced candidates. Gap fills require manual review before upload.
         readonly System.Collections.Generic.List<(int begin,int end,string text)> draftRows=
             new System.Collections.Generic.List<(int,int,string)>();
         void DraftTimeline(string[] candidate,int originMs)

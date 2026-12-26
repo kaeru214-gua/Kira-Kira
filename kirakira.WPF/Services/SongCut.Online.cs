@@ -127,7 +127,7 @@ namespace kirakira.WPF.Services
             =>RecognizeVocal(file,ct,language,false);
 
         static readonly Dictionary<string,string> SpeechCache=new Dictionary<string,string>();
-        internal string RecognizeVocal(string file,CancellationToken ct,string language,bool isolated,bool quick=false)
+        internal string RecognizeVocal(string file,CancellationToken ct,string language,bool isolated,bool quick=false,bool band=false)
         {
             var dir=Path.Combine(AppContext.BaseDirectory,"lib","whisper");
             var model=(!quick && isolated && End-Start>=3 && ModelDepot.Installed(1))?ModelDepot.Existing(1):
@@ -135,7 +135,7 @@ namespace kirakira.WPF.Services
             string stem=Path.Combine(Path.GetTempPath(),"kira-"+Guid.NewGuid().ToString("N"));
             try
             {
-                Run(Path.GetDirectoryName(file),$"-ss {Start} -i \"{file}\" -t {End-Start} -vn -ar 16000 -ac 1 -c:a pcm_s16le \"{stem}.wav\"",s=>s.CopyTo(Stream.Null),ct);
+                Run(Path.GetDirectoryName(file),$"-ss {Start} -i \"{file}\" -t {End-Start} -vn {(band?"-af highpass=f=120,lowpass=f=4200":"")} -ar 16000 -ac 1 -c:a pcm_s16le \"{stem}.wav\"",s=>s.CopyTo(Stream.Null),ct);
                 string cacheKey;
                 using(var hash=System.Security.Cryptography.SHA256.Create())
                 using(var audio=File.OpenRead(stem+".wav"))
@@ -332,7 +332,7 @@ namespace kirakira.WPF.Services
                 ct.ThrowIfCancellationRequested();
                 var row=rows[i];
                 double expected=row.time+shift;
-                if(expected<Start || expected>=End || merged.Any(x=>Math.Abs(x.a-expected)<2))continue;
+                if(expected<Start || expected>=End || merged.Any(x=>Math.Abs(x.a-expected)<.35 || (x.text==row.text && Math.Abs(x.a-expected)<2)))continue;
                 double until=i+1<rows.Length?rows[i+1].time+shift:End;
                 int left=Math.Max(Start,(int)Math.Floor(expected-.5));
                 int right=Math.Min(End,(int)Math.Ceiling(Math.Min(until+.25,expected+11)));
@@ -368,6 +368,63 @@ namespace kirakira.WPF.Services
                 return $"[{t/6000:00}:{t/100%60:00}.{t%100:00}]";
             }
             return string.Join("\n",merged.OrderBy(x=>x.a).Select(x=>Tag(x.a)+x.text+"\n"+Tag(x.b)));
+        }
+
+        // Each input consists of start/text + end pairs from the same lyric edition.
+        // Never invent text for a missing verse or replace an existing interval.
+        internal static string MergeEvidence(string primary,string extra,out int count){
+            int Tick(Match m)=>(int.Parse(m.Groups[1].Value)*60+int.Parse(m.Groups[2].Value))*1000+
+                int.Parse(m.Groups[3].Value.PadRight(3,'0'));
+            var rows=new List<(int a,int b,string key,string pair)>();
+            foreach(var track in new[]{primary,extra}){
+                var lines=track.Split('\n');
+                for(int i=0;i+1<lines.Length;i+=2){
+                    var l=Stamp.Match(lines[i]);var r=Stamp.Match(lines[i+1]);
+                    if(!l.Success || !r.Success)continue;
+                    int a=Tick(l),b=Tick(r);
+                    var key=Clean(lines[i].Substring(l.Length));
+                    if(b<=a || key.Length==0)continue;
+                    if(track!=primary && rows.Any(x=>(x.a<b && x.b>a) ||
+                        (x.key==key && Math.Abs(a-x.a)<1200)))continue;
+                    rows.Add((a,b,key,lines[i]+"\n"+lines[i+1]));
+                }
+                if(primary==extra)break;
+            }
+            count=rows.Count;
+            return string.Join("\n",rows.OrderBy(x=>x.a).Select(x=>x.pair));
+        }
+
+        // Add only voiced gaps on an anchored clock. These cues always require review.
+        string ReviewGaps(string aligned, int limit, out int count)
+        {
+            int Tick(Match m)=>(int.Parse(m.Groups[1].Value)*60+int.Parse(m.Groups[2].Value)-Start)*100+
+                int.Parse(m.Groups[3].Value.PadRight(3,'0'))/10;
+            string Tag(int t)=>$"[{(t+Start*100)/6000:00}:{t/100%60:00}.{t%100:00}]";
+            var lines=aligned.Split('\n');
+            var rows=new List<(int a,int b,string key,string pair)>();
+            for(int i=0;i+1<lines.Length;i+=2)
+                rows.Add((Tick(Stamp.Match(lines[i])),Tick(Stamp.Match(lines[i+1])),Clean(LyricText(lines[i])),lines[i]+"\n"+lines[i+1]));
+            assistedAt.RemoveAll(t=>!rows.Any(r=>r.a==t));
+            var anchors=rows.Where(r=>!assistedAt.Contains(r.a) && draftRows.Any(d=>
+                Clean(d.text)==r.key && Math.Abs(d.begin-r.a)<=150)).ToArray();
+            if(anchors.Select(r=>r.key).Distinct().Count()>=3){
+                foreach(var d in draftRows){
+                    if(rows.Count>=limit)break;
+                    var key=Clean(d.text);
+                    if(key.Length==0 || rows.Any(r=>r.key==key && r.b>d.begin-75 && r.a<d.end+75))continue;
+                    if(!anchors.Any(r=>Math.Abs(r.a-d.begin)<=2000))continue;
+                    int a=d.begin,b=Math.Min(d.end,(End-Start)*100);
+                    foreach(var r in rows){
+                        if(r.a<=a)a=Math.Max(a,r.b);
+                        else b=Math.Min(b,r.a);
+                    }
+                    if(b-a<Math.Max(45,(d.end-d.begin)/2))continue;
+                    rows.Add((a,b,key,Tag(a)+d.text+"\n"+Tag(b)));
+                    assistedAt.Add(a);
+                }
+            }
+            count=rows.Count;
+            return string.Join("\n",rows.OrderBy(r=>r.a).Select(r=>r.pair));
         }
 
         bool backingMatch, singleSignature;
@@ -432,6 +489,8 @@ namespace kirakira.WPF.Services
                 string transcript=null;
                 int direct=0;
                 int expectedLines=0;
+                var bestDraft=draftRows.ToArray();
+                var bestAssisted=Array.Empty<int>();
                 void Match(string[] candidate,bool localClock=false,int? offsetMs=null)
                 {
                     if(!TextLines(string.Join("\n",candidate)).Any())return;
@@ -440,7 +499,8 @@ namespace kirakira.WPF.Services
                         try{stem=Separate(file,ct);}
                         catch(Exception)when(!ct.IsCancellationRequested){reports.Add("分离失败，使用原声");}
                     }
-                    bool ownClock=draftRows.Count==0 && (localClock || offsetMs.HasValue);
+                    draftRows.Clear();assistedAt.Clear();
+                    bool ownClock=localClock || offsetMs.HasValue;
                     if(ownClock)DraftTimeline(candidate,localClock?-Start*1000:offsetMs.Value);
                     string lang=LanguageOf(candidate);
                     if(!transcripts.TryGetValue(lang,out transcript)){
@@ -459,8 +519,20 @@ namespace kirakira.WPF.Services
                             transcripts[mixedKey]=original;
                         }
                         var other=AlignTimed(original,candidate,Start,End-Start,out int alternate);
-                        if(alternate>hits){aligned=other;hits=alternate;}
+                        aligned=alternate>hits?MergeEvidence(other,aligned,out hits):MergeEvidence(aligned,other,out hits);
                         }
+                    if(hits < TextLines(string.Join("\n",candidate)).Length && End-Start>=3){
+                        string bandKey=lang+"-band-mix";
+                        if(!transcripts.TryGetValue(bandKey,out var band)){
+                            try { band=RecognizeVocal(file,ct,lang,false,true,true); }
+                            catch(IOException){ct.ThrowIfCancellationRequested();band="";reports.Add("频段复核不可用");}
+                            transcripts[bandKey]=band;
+                        }
+                        var filtered=AlignTimed(band,candidate,Start,End-Start,out var bandHits);
+                        int prior=hits;
+                        aligned=bandHits>hits?MergeEvidence(filtered,aligned,out hits):MergeEvidence(aligned,filtered,out hits);
+                        if(hits>prior)reports.Add($"频段复核新增 {hits-prior} 行");
+                    }
                     if(!localClock && !offsetMs.HasValue && draftRows.Count==0 && hits>=3){
                             offsetMs=InferOrigin(aligned,candidate,Start);
                             if(offsetMs.HasValue){DraftTimeline(candidate,offsetMs.Value);ownClock=true;}
@@ -469,19 +541,23 @@ namespace kirakira.WPF.Services
                     if(stem!=null && draftRows.Count>0 && ownClock && hits<draftRows.Count && transcripts.ContainsKey(mixedKey)){
                         var mix=transcripts[mixedKey];
                         var dual=DualTrack(transcript,mix,lang,ct,out int strong,out int assisted);
-                        if(strong+assisted>hits && strong>=hits){
-                            aligned=dual;hits=strong+assisted;soft=assisted;
-                        }
+                        aligned=MergeEvidence(aligned,dual,out hits);
+                        soft=assisted;
                     }
                     if((localClock || hits>=3 || offsetMs.HasValue) && hits>=direct && hits<Math.Max(draftRows.Count,TextLines(string.Join("\n",candidate)).Length))
                         aligned=RetryMissing(file,candidate,aligned,ct,out hits,stem,localClock,offsetMs);
                     if(stem!=null && hits>0)aligned=CheckSinging(aligned,out hits);
                     int total=candidate.Sum(x=>LyricText(x).Length>0?Math.Max(1,Stamp.Matches(x).Count):0);
                     // Do not mix the matched version with the row count of another edition.
+                    if(hits>=3 && draftRows.Count>0 && ownClock)
+                        aligned=ReviewGaps(aligned,total,out hits);
+                    soft=Math.Min(assistedAt.Count,hits);
                     int verified=hits-soft;
-                    if(hits>0 && (verified>direct-supportedLines || (verified==direct-supportedLines && soft<supportedLines) ||
+                    if(hits>0 && (verified>direct-supportedLines || (verified==direct-supportedLines && hits>direct) ||
                         (direct==0 && verified==0))){
                         expectedLines=total;
+                        bestDraft=draftRows.ToArray();
+                        bestAssisted=assistedAt.ToArray();
                         Alignment=aligned;
                         supportedLines=soft;
                         direct=hits;
@@ -524,7 +600,9 @@ namespace kirakira.WPF.Services
                         string.Join("\n",await FetchLines(ct).ConfigureAwait(false))).ConfigureAwait(false);
                     return raw.Split('\n');
                 }).ConfigureAwait(false);
-                if(direct==0 && draftRows.Count==0){
+                draftRows.Clear();draftRows.AddRange(bestDraft);
+                assistedAt.Clear();assistedAt.AddRange(bestAssisted);
+                if(direct==0){
                     if(!triedStem)stem=Separate(file,ct);
                     if(stem!=null){
                         string lang=transcripts.Keys.FirstOrDefault(x=>!x.EndsWith("-mix"))??"auto";

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -293,10 +293,10 @@ namespace kirakira.WPF.Services
                         if(string.IsNullOrWhiteSpace(word))continue;
                         var start=times[i];var end=times[i+1];
                         var group=pitch.Skip(start/4).Take(Math.Max(1,(end-start)/4)).Where(h=>h>0).OrderBy(h=>h).ToArray();
-                        double relative=group.Length<2 || center==0?0:Math.Max(-4,Math.Min(4,Math.Log(group[group.Length/2]/center,2)*8));
-                        double smooth=group.Length<2?0:.65*relative+.35*prior;
+                        double relative=group.Length<2 || center==0?0:Math.Max(-8,Math.Min(8,Math.Log(group[group.Length/2]/center,2)*12));
+                        double smooth=group.Length<2?prior*.8:.78*relative+.22*prior;
                         prior=smooth;
-                        var y=951-(int)Math.Round(smooth*1.35);
+                        var y=951-(int)Math.Round(smooth*3.6);
                         int cx=x0+i*58+29;
                         string accent=Bgr(sung);
                         int ms=Math.Max(1,(end-start)*10);
@@ -312,13 +312,27 @@ namespace kirakira.WPF.Services
                         Event(4,start,end,"{"+anchor+@"\bord0\shad0\blur1.5\1c&HFFFFFF&"+Travel(-47,-35,24,36)+"}"+word);
                         Event(0,start,end,"{"+anchor+@"\blur10\bord8\shad0\1c"+accent+@"\3c"+glow+$@"\fad({ms/3},{ms/2})"+"}"+word);
                         if(ms<60)continue;
-                        int crest=904-(int)Math.Round(smooth*4.5);
+                        int crest=904-(int)Math.Round(smooth*4.8);
                         int prev=i==0?crest:lastCrest;
                         lastCrest=crest;
-                        string slide=$@"\an5\move({cx-29},{prev},{cx+29},{crest})\p1\shad0";
                         string star="m 8 0 b 9 7 9 9 16 10 b 9 11 9 13 8 20 b 7 13 7 11 0 10 b 7 9 7 7 8 0";
-                        Event(5,start,end,"{"+slide+@"\bord4\blur6\3c"+accent+@"\1c"+accent+"}"+star);
-                        Event(6,start,end,"{"+slide+@"\bord0\1c&HFFFFFF&}"+star);
+                        // Trace sustained notes in 80 ms steps. Medians suppress single-frame octave errors.
+                        int px=cx-29,py=prev;
+                        for(int tick=start;tick<end;){
+                            int next=Math.Min(end,tick+8);
+                            int stop=Math.Min(pitch.Length,(next+3)/4);
+                            var local=pitch.Skip(Math.Max(start/4,stop-4)).Take(Math.Min(4,Math.Max(0,stop-start/4)))
+                                .Where(h=>h>0).OrderBy(h=>h).ToArray();
+                            double tone=local.Length<2 || center<=0?smooth:
+                                Math.Max(-8,Math.Min(8,12*Math.Log(local[local.Length/2]/center,2)));
+                            int nx=cx-29+58*(next-start)/(end-start);
+                            int ny=Math.Min(y-42,(int)Math.Round(.36*py+.64*(904-tone*5.8)));
+                            string slide=$@"\an5\move({px},{py},{nx},{ny})\p1\shad0";
+                            Event(5,tick,next,"{"+slide+@"\bord4\blur6\3c"+accent+@"\1c"+accent+"}"+star);
+                            Event(6,tick,next,"{"+slide+@"\bord0\1c&HFFFFFF&}"+star);
+                            px=nx;py=ny;tick=next;
+                        }
+                        lastCrest=py;
                         int trail=Math.Min(b,end+22);
                         Event(5,start,trail,$@"{{\an5\move({cx-29},{prev},{cx-40},{prev-15})\p1\shad0\bord0\1c"+accent+
                             @"\fscx45\fscy45\fad(65,180)\t(\fscx8\fscy8\frz60)}"+star);

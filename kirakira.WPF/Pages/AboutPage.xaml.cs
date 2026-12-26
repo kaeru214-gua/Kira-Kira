@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Linq;
 using System.IO;
 using System.Diagnostics;
@@ -59,7 +59,7 @@ namespace kirakira.WPF.Pages
                         {
                             var progress=new Progress<int>(p=>{if(downloading)host.Title=$"Kira Kira · 下载更新 {p}%";});
                             if(!await SelfUpdater.DownloadAndApplyAsync(info,progress,BusyNow))
-                                MessageBox.Show(host,"未能完成更新，请稍后在「关于」重试。");
+                                MessageBox.Show(host,SelfUpdater.Failure);
                         }
                         finally{if(host.IsLoaded)host.Title=title;}
                     }
@@ -115,7 +115,7 @@ namespace kirakira.WPF.Pages
             if(Busy()){UpdateStatusText.Text="请等待录制和压制结束后再更新";return;}
             var ok = await SelfUpdater.DownloadAndApplyAsync(info,new Progress<int>(p=>UpdateStatusText.Text="下载安装包 "+p+"%"),Busy);
             if (!ok)
-                this.UpdateStatusText.Text = "更新失败，请稍后重试或手动更新";
+                this.UpdateStatusText.Text = SelfUpdater.Failure;
             // 成功时 SelfUpdater 已调用 Application.Shutdown，程序会直接退出
         }
 
