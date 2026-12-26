@@ -13,14 +13,15 @@ namespace kirakira.WPF.Services
         public string Name { get; set; } = "";
         public string Body { get; set; } = "";
         public string HtmlUrl { get; set; } = "";
+        public string Digest { get; set; } = "";
         public string DownloadUrl { get; set; } = "";
     }
 
     public static class GitHubReleaseService
     {
-        // TODO：改成你的 GitHub 用户名 / 仓库名
+        // 只接受正式仓库的安装包
         public const string Owner = "kaeru214-gua";
-        public const string Repo = "kirakira";
+        public const string Repo = "Kira-Kira";
 
         private static readonly ILogger logger = Log.ForContext(typeof(GitHubReleaseService));
         private static readonly HttpClient client;
@@ -54,8 +55,9 @@ namespace kirakira.WPF.Services
                     foreach (var a in assets)
                     {
                         var name = a["name"]?.ToString() ?? "";
-                        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                        if (name == "kirakira-Setup-"+NormalizeTag(info.TagName)+".exe")
                         {
+                            info.Digest = a["digest"]?.ToString() ?? "";
                             info.DownloadUrl = a["browser_download_url"]?.ToString() ?? "";
                             break;
                         }
@@ -65,7 +67,21 @@ namespace kirakira.WPF.Services
             }
             catch (Exception ex)
             {
-                logger.Warning(ex, "[更新] 检查 GitHub Releases 失败");
+                logger.Warning(ex, "[更新] 主接口不可用，尝试公开发布清单");
+                try
+                {
+                    var root = $"https://github.com/{Owner}/{Repo}/releases";
+                    var manifest = JObject.Parse(await client.GetStringAsync(root+"/latest/download/update.json").ConfigureAwait(false));
+                    var version = manifest["version"]?.ToString() ?? "";
+                    if(!System.Text.RegularExpressions.Regex.IsMatch(version, @"^\d+\.\d+\.\d+$"))return null;
+                    return new GitHubReleaseInfo {
+                        TagName="v"+version, HtmlUrl=root+"/tag/v"+version,
+                        Body=manifest["notes"]?.ToString() ?? "",
+                        DownloadUrl=root+"/download/v"+version+"/kirakira-Setup-"+version+".exe",
+                        Digest=manifest["digest"]?.ToString() ?? ""
+                    };
+                }
+                catch(Exception fail){logger.Warning(fail,"[更新] 清单不可用");}
                 return null;
             }
         }

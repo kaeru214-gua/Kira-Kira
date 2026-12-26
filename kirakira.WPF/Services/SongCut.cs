@@ -125,6 +125,7 @@ namespace kirakira.WPF.Services
         public string Lyrics(string file,CancellationToken token=default)
         {
             var lrc=Path.ChangeExtension(file,".lrc");
+            if(SourceLyrics)return "";
             if(Alignment=="" && (vocalCheckStarted || !File.Exists(lrc))) return "";
             var cues=new SortedDictionary<int,string>();
             var stamp=new Regex(@"\[(\d{1,4}):([0-5]\d)(?:\.(\d{1,3}))?\]");

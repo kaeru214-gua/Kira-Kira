@@ -10,8 +10,6 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using CliWrap;
-using CliWrap.Buffered;
 using kirakira;
 using kirakira.Core;
 using kirakira.Core.Config;
@@ -1175,9 +1173,8 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             // 在压制前保存双播/团播标签，后续上传不依赖当前日程缓存。
             RecordingGroupTagService.EnsureTag(flvPath, room?.Name, liveTitle, openTime,
                 new DateTimeOffset(File.GetLastWriteTime(flvPath)));
-            await this.RemuxToMp4Async(flvPath).ConfigureAwait(false);
+            await RecordingRepair.Prepare(flvPath,WantAss()).ConfigureAwait(false);
             var options=VideoCompressSettings.Current;
-            this.ConvertDanmakuAsync(flvPath,MaterialSettings.Enabled || options.AutoPerformances || options.AutoCompressEnabled);
             if(options.AutoPerformances)
             {
                 var mp4=Path.ChangeExtension(flvPath,".mp4");
@@ -1282,6 +1279,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 this.localUploadTimer!.Stop();
                 try
                 {
+                    await RepairRecentAsync(this.localUploadWork);
                     await this.AutoUploadLocalAsync(this.localUploadWork, TimeSpan.FromMinutes(1))
                         .ConfigureAwait(true);
                 }
@@ -1336,6 +1334,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 }
                 var liveIds = await this.Dispatcher.InvokeAsync(()=>recorder.Rooms.Where(r=>r.Recording || r.Streaming)
                     .Select(r=>r.RoomConfig.RoomId.ToString()).ToArray());
+                await RepairRecentAsync(work).ConfigureAwait(false);
                 CompressSession.Instance.RestoreFromDisk(work, p=>liveIds.Any(id=>p.Contains(Path.DirectorySeparatorChar+id+"-")));
                 // 先让恢复的压制任务全部结束，避免上传和 ShanaEncoder 同时占用输出文件。
                 if (CompressSession.Instance.IsBusy)
@@ -1357,28 +1356,22 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             }
         }
 
-        private void ConvertDanmakuAsync(string flvPath, bool force = false)
+        private static bool WantAss() => DanmakuConvertSettings.Current.AutoConvertEnabled ||
+            MaterialSettings.Enabled || VideoCompressSettings.Current.AutoPerformances || VideoCompressSettings.Current.AutoCompressEnabled;
+
+        private async Task RepairRecentAsync(string work)
         {
-            try
-            {
-                if (!force && !DanmakuConvertSettings.Current.AutoConvertEnabled)
-                    return;
-
-                var xmlPath = Path.ChangeExtension(flvPath, "xml");
-                if (!File.Exists(xmlPath)) return;
-
-                var assPath = Path.ChangeExtension(xmlPath, "ass");
-                var code = DanmakuConverter.Convert(xmlPath, assPath);
-
-                if (code == 0)
-                    logger.Information("[弹幕转换] 完成 {Ass}", assPath);
-                else
-                    logger.Warning("[弹幕转换] 失败（退出码 {Code}）{Xml}", code, xmlPath);
-            }
-            catch (Exception ex)
-            {
-                logger.Warning(ex, "[弹幕转换] 出错 {Flv}", flvPath);
-            }
+            if(!RecordingModeSettings.AutoRecordEnabled || !Directory.Exists(work))return;
+            var active=await Dispatcher.InvokeAsync(()=>(DataContext as IRecorder)?.Rooms
+                .Where(r=>r.Recording || r.Streaming).Select(r=>r.RoomConfig.RoomId.ToString()).ToArray());
+            if(active==null)return;
+            await Task.Run(async ()=>{
+                foreach(var dir in Directory.GetDirectories(work)){
+                    string id=Path.GetFileName(dir).Split('-')[0];
+                    if(!long.TryParse(id,out _) || active.Contains(id) || (File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;
+                    await RecordingRepair.Scan(dir,WantAss()).ConfigureAwait(false);
+                }
+            }).ConfigureAwait(false);
         }
 
         private void CompressAfterRecordingAsync(string flvPath, IRoom? room, DateTimeOffset openTime, string liveTitle)
@@ -1567,71 +1560,8 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             if (string.IsNullOrWhiteSpace(flvPath)) return;
 
             logger.Information("[Clip] 裁剪已结束，开始转封装为 MP4: {Path}", flvPath);
-            _ = Task.Run(() => this.RemuxToMp4Async(flvPath!));
+            _ = Task.Run(() => RecordingRepair.Prepare(flvPath!,false));
         }
-
-        private async Task RemuxToMp4Async(string flvPath)
-        {
-            try
-            {
-                if (!File.Exists(flvPath))
-                {
-                    logger.Debug("待转封装的 FLV 不存在：{Path}", flvPath);
-                    return;
-                }
-
-                var ffmpegDir = Path.Combine(AppContext.BaseDirectory, "lib");
-                var ffmpegPath = Path.Combine(ffmpegDir, "miniffmpeg");
-                if (!File.Exists(ffmpegPath))
-                {
-                    logger.Debug("未找到 miniffmpeg：{Path}", ffmpegPath);
-                    return;
-                }
-
-                var mp4Path = Path.ChangeExtension(flvPath, ".mp4");
-                if (File.Exists(mp4Path))
-                {
-                    logger.Debug("MP4 已存在，跳过：{Path}", mp4Path);
-                    return;
-                }
-
-                // 录制刚结束时源文件可能仍被占用（写入缓冲 / 杀毒扫描 / 其他读取方），
-                // 失败后短退避重试几次，避免一次偶发占用就直接放弃转封装。
-                const int MaxAttempts = 3;
-                for (var attempt = 1; attempt <= MaxAttempts; attempt++)
-                {
-                    logger.Information("开始转封装 {Flv} -> {Mp4}（第 {Attempt}/{Max} 次）", flvPath, mp4Path, attempt, MaxAttempts);
-
-                    var result = await Cli.Wrap(ffmpegPath)
-                        .WithValidation(CommandResultValidation.None)
-                        .WithWorkingDirectory(ffmpegDir)
-                        .WithArguments(new[] { "-hide_banner", "-loglevel", "error", "-y", "-i", flvPath, "-c", "copy", mp4Path })
-                        .ExecuteBufferedAsync()
-                        .ConfigureAwait(false);
-
-                    if (result.ExitCode == 0)
-                    {
-                        logger.Information("转封装完成：{Mp4}", mp4Path);
-                        return;
-                    }
-
-                    var stderr = (result.StandardError ?? string.Empty).Trim();
-                    logger.Warning("转封装失败，退出码 {Code}，文件 {Flv}。stderr: {Stderr}",
-                        result.ExitCode, flvPath, string.IsNullOrEmpty(stderr) ? "(空)" : stderr);
-
-                    // 失败可能留下半成品，清掉后延时重试
-                    try { if (File.Exists(mp4Path)) File.Delete(mp4Path); } catch { }
-                    if (attempt < MaxAttempts)
-                        await Task.Delay(TimeSpan.FromSeconds(attempt)).ConfigureAwait(false);
-                }
-            }
-            catch (Exception ex)
-            {
-                logger.Warning(ex, "转封装时发生错误 {Flv}", flvPath);
-            }
-        }
-
-        // ============================ 自定义外观 ============================
 
         private async void ApplyAppearance()
         {

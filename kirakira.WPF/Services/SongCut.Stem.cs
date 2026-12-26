@@ -94,6 +94,51 @@ namespace kirakira.WPF.Services
             return string.Join("\n",kept);
         }
 
+        internal bool SourceLyrics { get; private set; }
+        // Stable position, different words over time. Never turn OCR fragments into subtitles.
+        internal async Task<bool> HasScreenLyrics(string file,CancellationToken ct){
+            if(End-Start<15)return false;
+            try{
+                var engine=OcrEngine.TryCreateFromUserProfileLanguages();
+                if(engine==null)return false;
+                var rows=new System.Collections.Generic.List<(int frame,double x,double y,double h,string text)>();
+                for(int frame=0;frame<7;frame++){
+                    ct.ThrowIfCancellationRequested();
+                    int at=Start+(int)((End-Start)*(.12+.123*frame));
+                    using(var bytes=new MemoryStream())
+                    using(var stream=new InMemoryRandomAccessStream()){
+                        Run(Path.GetDirectoryName(file),$@"-ss {at} -i ""{file}"" -frames:v 1 -vf ""scale=1920:-2,crop=iw*0.61:ih*0.32:0:ih*0.68"" -c:v png -f image2pipe -",s=>s.CopyTo(bytes),ct);
+                        if(bytes.Length==0)continue;
+                        bytes.Position=0;
+                        var sink=stream.AsStreamForWrite();await bytes.CopyToAsync(sink,81920,ct).ConfigureAwait(false);await sink.FlushAsync(ct).ConfigureAwait(false);
+                        stream.Seek(0);
+                        var decoder=await BitmapDecoder.CreateAsync(stream).AsTask(ct).ConfigureAwait(false);
+                        using(var bitmap=await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8,BitmapAlphaMode.Premultiplied).AsTask(ct).ConfigureAwait(false)){
+                            var result=await engine.RecognizeAsync(bitmap).AsTask(ct).ConfigureAwait(false);
+                            foreach(var line in result.Lines){
+                                var text=Clean(line.Text);
+                                if(text.Length<4||text.Length>56||text.Count(char.IsLetter)<4||line.Words.Count==0||
+                                    System.Text.RegularExpressions.Regex.IsMatch(line.Text,@"[:：@]|关注|直播间|弹幕|粉丝|房间号|感谢|赠送|bilibili",System.Text.RegularExpressions.RegexOptions.IgnoreCase))continue;
+                                var x=line.Words.Min(w=>w.BoundingRect.Left);
+                                var y=line.Words.Average(w=>w.BoundingRect.Top);
+                                var h=line.Words.Average(w=>w.BoundingRect.Height);
+                                if(x>400||h<18||h>100||y<6)continue;
+                                rows.Add((frame,x,y,h,text));
+                            }
+                        }
+                    }
+                }
+                foreach(var anchor in rows){
+                    var band=rows.Where(r=>Math.Abs(r.x-anchor.x)<48&&Math.Abs(r.y-anchor.y)<14&&Math.Abs(r.h-anchor.h)<anchor.h*.38).ToArray();
+                    if(band.Select(r=>r.frame).Distinct().Count()<4||band.Select(r=>r.text).Distinct().Count()<4)continue;
+                    if(band.Max(r=>r.frame)-band.Min(r=>r.frame)<4)continue;
+                    if(band.Any(r=>rows.Count(other=>other.frame==r.frame&&Math.Abs(other.x-r.x)<35)>=4))continue;
+                    return true;
+                }
+            }catch(Exception ex)when(!ct.IsCancellationRequested){Serilog.Log.Debug(ex,"画面歌词检测不可用");}
+            return false;
+        }
+
         // OCR can corroborate a weak voice match, never supply lyrics by itself.
         async Task<bool> ScreenMatch(string file,double at,string line,CancellationToken ct)
         {
@@ -110,7 +155,7 @@ namespace kirakira.WPF.Services
                 using(var stream=new InMemoryRandomAccessStream()){
                     Run(Path.GetDirectoryName(file), $@"-ss {(int)at} -i ""{file}"" -frames:v 1 -vf scale=1600:-2 -c:v png -f image2pipe -",s=>s.CopyTo(bytes),ct);
                     bytes.Position=0;
-                    await bytes.CopyToAsync(stream.AsStreamForWrite(),81920,ct).ConfigureAwait(false);
+                    var sink=stream.AsStreamForWrite();await bytes.CopyToAsync(sink,81920,ct).ConfigureAwait(false);await sink.FlushAsync(ct).ConfigureAwait(false);
                     stream.Seek(0);
                     var decoder=await BitmapDecoder.CreateAsync(stream).AsTask(ct).ConfigureAwait(false);
                     using(var bitmap=await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8,BitmapAlphaMode.Premultiplied).AsTask(ct).ConfigureAwait(false)){

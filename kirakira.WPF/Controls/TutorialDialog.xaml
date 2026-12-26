@@ -58,50 +58,27 @@
 
             <ScrollViewer x:Name="Reader" Grid.Row="1" Margin="0,8,0,12" VerticalScrollBarVisibility="Auto">
                 <StackPanel Margin="0,0,14,10">
-<TextBlock Style="{StaticResource TutorialHeading}" Text="01   第一次用，先选你想做的事"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">只想看直播或视频</Run><Run Text="  选「观看模式」。不用选文件夹，也不用申请识曲密钥。进入首页，按第 2 节添加主播就能看。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">想把直播存下来</Run><Run Text="  选「录制模式」，确认后选择文件夹。只保存整场就看第 5、6 节，想自动剪歌舞再看第 7、8 节。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">已经有录播，想先试剪一首歌</Run><Run Text="  直接看第 9 节。手动试剪不用开启自动投稿。"/></TextBlock>
-<Border Background="{DynamicResource MacFieldBrush}" CornerRadius="8" Padding="14,10" Margin="0,8,0,4"><TextBlock Style="{StaticResource TutorialText}" Foreground="{DynamicResource MacTextPrimaryBrush}" Text="首次扫码后，请滚动到最后，在底部选择模式并点击「确认并开始使用」。拿不准就先选观看模式，以后随时能改。"/></Border>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="02   添加第一位主播"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">① 打开「首页 → 直播」</Run><Run Text="  首次登录后可在弹窗中勾选虚拟主播，默认全选。也可到「设置 → 导入关注的虚拟主播」重新选择。手动添加时，找到带加号的房间卡片。把直播链接粘贴进去，也可以只填网址末尾的直播间号。请勿填写个人空间的 UID。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">② 点「添加到本地」</Run><Run Text="  等卡片出现主播昵称和直播状态。以后从这里点卡片就能进入直播间。显示「未开播」也表示房间已添加。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">③ 看投稿和动态</Run><Run Text="  「首页 → 推荐」查看已添加主播的投稿，按主播、播放量或时间筛选。切换页面会保留列表，想换一批再点右下角刷新。仅在 B 站关注主播不会自动生成本地房间。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="03   看直播、看多路、截画面"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">直播间右下角</Run><Run Text="  从左到右依次是播放或暂停、截图、刷新连接、弹幕设置、弹幕开关、醒目留言设置和音量。想留住画面就直接点相机，不用进菜单。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">弹幕太多</Run><Run Text="  点弹幕设置，降低密度、缩小字号或调整不透明度。旁边的开关可立即隐藏画面弹幕。SC 指付费醒目留言，可单独调节。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">多位主播同时开播</Run><Run Text="  进入「监控室」，画面按开播数量自动排列，最多九路。拖动画面换位置，点右下角喇叭单独静音，点画面进入对应直播间。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">画质怎么选</Run><Run Text="  直播间按常规设置里的录制画质请求。在录制模式下可调整此项。选了杜比但房间没提供时，会依次尝试 4K、2K、原画、蓝光等较低档位。实际可用画质取决于直播源和账号权限。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="04   刷动态和看视频"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">动态</Run><Run Text="  选「全部动态」或某位主播，再按类型筛选。滚轮按条切换，接近末尾会读取更早的内容。卡片下方可以转发、评论、点赞。发出前请核对当前账号。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">视频</Run><Run Text="  点画面或按空格暂停、继续，左右方向键调整进度。输入框里按空格只会输入空格。底部可调倍速、音量和弹幕，右侧可在简介与评论之间切换。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">换一套外观</Run><Run Text="  打开「设置 → 常规设置 → 图标主题」，选择原版或贝拉、嘉然、乃琳的六周年主题。侧栏明暗按钮可单独切换浅色和深色。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="05   从观看切换到录制"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">① 选目录</Run><Run Text="  进入「设置 → 常规设置 → 工作模式」，点「录制模式」。选择有写入权限、剩余空间充足的文件夹。取消选择不会开启录制。以后可点「更改工作目录」。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">② 确认正在录制</Run><Run Text="  回到「首页 → 直播」看房间卡片。「监控中」表示等待开播，「录制中」才表示正在写入文件。右侧速率可帮助判断是否持续收到数据。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">③ 有一场不想录</Run><Run Text="  在「日程表」找到对应场次，设置跳过。想恢复就取消跳过。直播时间有调整时，请核对房间和日期。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="06   只压整场，怎么得到两个版本"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">操作路径</Run><Run Text="  录制模式下，进入「设置 → 常规设置 → 录制与自动化」。打开「下播后自动压制整场录播」，保持「自动歌切」关闭。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">需要弹幕版</Run><Run Text="  在「弹幕保存」中启用弹幕记录。下播后软件准备 MP4 视频，并把 XML 弹幕记录转换成 ASS 字幕文件。没有弹幕记录时，无法凭空生成弹幕版。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">查看结果</Run><Run Text="  打开「工具箱 → 视频压制」看任务和进度。纯净版不带弹幕，弹幕版把弹幕直接压进画面。只想保存在本机，请同时关闭「自动上传 B 站」。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="07   让软件边录边剪歌舞"/>
-<Border Background="{DynamicResource MacFieldBrush}" CornerRadius="8" Padding="14,10" Margin="0,8,0,4"><TextBlock Style="{StaticResource TutorialText}" Foreground="{DynamicResource MacTextPrimaryBrush}" Text="注意：打开「自动歌切」会同时勾选整场压制和歌舞片段公开投稿。若只想本地试剪，先按第 9 节手动操作。"/></Border>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="歌舞片段和整场录播的先后顺序"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">① 开启</Run><Run Text="  在「录制与自动化」勾选「自动歌切」。请先确认账号、素材授权和投稿设置。片段的「自动公开转载」与整场的「自动上传 B 站」是两个独立开关。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">② 识别</Run><Run Text="  录制中就能识别并提取表演片段，下播后还会补扫整场。翻唱、唱跳会匹配歌词并套用主播字幕样式。纯翻跳只标曲名和类型，不压歌词。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">③ 压制和投稿</Run><Run Text="  准备好的片段优先排队，压制成功后按开关投稿。整场录播等下播后再排队。类型或曲名不确定、演唱缺少歌词时，先到「歌舞切片」目录查看待核对结果。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="08   本地曲库没有这首歌怎么办"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">先开联网</Run><Run Text="  在「录制与自动化」打开「在线识曲和歌词对时」。如果不想向第三方发送识曲数据，保持关闭，改用本地曲库。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">申请应用密钥</Run><Run Text="  点「AcoustID 官网」登录，注册应用后复制应用密钥。打开「工具箱 → 自动歌切」，粘贴到「AcoustID 应用密钥」框，系统会加密保存，下次自动填入。不要粘贴到 AudD 令牌框。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">识曲的限制</Run><Run Text="  优先通过网易云查询指纹和原文歌词，需安装 Node.js。未命中时，AcoustID 用音频指纹和时长查找已有录音，免费服务仅限非商业用途。现场改编、清唱可能匹配不到。AudD 可能接收每个未知片段最多两次、每次 12 秒的音频，LRCLIB 使用曲名和歌手查询歌词。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="09   用本地录播试剪，先看效果再决定发不发"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">选文件</Run><Run Text="  打开「工具箱 → 自动歌切 → 选择录播」。需要补充参考音乐时，点「本地曲库」，放入以曲名命名且有权使用的伴奏或原曲。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">核对片段</Run><Run Text="  选中检测结果，点「识别选中片段」。检查起止时间、曲名和表演类型。需要时用「声纹比对」辅助判断。可点「歌词模板」查看或调整字幕样式。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">本地预览</Run><Run Text="  点「导出选中歌曲」，完成后点「播放成片」。只想检查效果就停在这里。确认授权、标题、标签和简介后，再决定是否点「转载投稿」。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="10   常见问题和退出方式"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">动态不全</Run><Run Text="  先切回全部主播和全部类型，继续向下翻页。若提示读取失败，请检查网络、登录状态和房间信息。平台未向当前账号开放的内容无法显示。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">没看到录制选项</Run><Run Text="  检查「工作模式」。观看模式会隐藏录制设置。压制任务在工具箱查看，投稿状态从侧栏上传入口查看。"/></TextBlock>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,3,0,6"><Run FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}">想让任务继续跑</Run><Run Text="  最小化会留在任务栏。点关闭时选「最小化到托盘」可继续运行。选「退出」会中断录制和压制，重要任务请等完成后再退出。"/></TextBlock>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="01   先选模式，再添加主播"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="扫码登录后，读到本页底部再确认。只看直播选「观看」，需要保存视频选「录制」并指定有足够空间的文件夹。以后可以在设置里切换。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="首次导入只列出能确认属于虚拟区的关注。取消全选后点头像挑选，也可以跳过，在首页「添加房间」粘贴房间号或直播链接。"/>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="02   找直播和投稿"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点房间卡片进入直播间。左下角可调音量、开关弹幕和截图。监控室自动排列最多九路，拖动画面换位，右下角单独静音，单击画面进入房间。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="推荐只读取已添加主播的投稿。切换页面会保留列表，想换一批再点刷新。动态只展示本周内容。"/>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="03   录制一场直播"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="先检查录制目录和磁盘空间，再确认卡片显示录制中。监控中表示等待开播。日程表可以跳过某场录制。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="最小化后任务继续。关闭时选「最小化到托盘」可以留在后台，退出或安装更新会中断工作。"/>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="04   从一场录播剪出片段"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在工具箱打开时间轴切片，选一场录播。直播中也可以从直播间进入剪辑。拖动时间轴、放大并微调起点和终点，再试听选段。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="打开弹幕才读取对应时段的弹幕并压制。只想留在电脑上，点「导出」。要投稿，先填好标题、选择封面并确认账号，再点「上传」。"/>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="05   看懂精华标签"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="语音分析会给候选段落加标签。点标签查看内容摘要，听不清时可以精细复听。直播会继续追加，录播从头分析。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="基础版提供语音摘录。需要更详细的摘要或更高精度复听时，到「关于」下载对应模型。声纹不足时可能没有人名，多人对话请结合原声判断。"/>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="06   自动歌舞切片"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="先在工具箱检查自动识别和投稿开关。第一次建议关闭自动投稿，选一场录播试跑，逐段检查歌名、翻唱或翻跳、起止点和歌词。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="直播时切换到歌舞面板可查看候选。画面左下已有歌词时会尝试跳过重复字幕。切片优先压制，整场录播排在后面。启用自动投稿可能直接公开发布。"/>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="07   排查与更新"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="没有房间先检查登录与房间号。没有弹幕先确认同场弹幕文件存在。识曲失败时检查网络与服务额度，安装语音模型不会扩大在线曲库。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「关于」点检查更新，确认后会下载安装并重启。请先等录制、压制和上传结束。"/>
 <Border Background="{DynamicResource MacFieldBrush}" CornerRadius="8" Padding="14,10" Margin="0,8,0,4"><TextBlock Style="{StaticResource TutorialText}" Foreground="{DynamicResource MacTextPrimaryBrush}" Text="你已经读到这里了。首次使用请选择下方模式。想重看某一步，打开「设置 → 声明 → 打开使用教程」。"/></Border></StackPanel>
 </ScrollViewer>
 

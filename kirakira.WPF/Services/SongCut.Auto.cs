@@ -21,9 +21,10 @@ namespace kirakira.WPF.Services
         static readonly ConcurrentDictionary<string,string> Notices=new ConcurrentDictionary<string,string>();
         internal static string Notice(string source)=>Notices.TryGetValue(source,out var s)?s:"正在等待完整歌舞段";
         internal static bool IsLyricTask(string ass)=>ass!=null && ass.EndsWith(".kiralyrics.ass",StringComparison.OrdinalIgnoreCase);
-        internal bool NeedsLyrics=>Kind=="翻唱" || Kind=="唱跳";
+        internal bool NeedsLyrics=>!SourceLyrics&&(Kind=="翻唱" || Kind=="唱跳");
         internal static bool IsDance(string path)=>path!=null && path.EndsWith(".kiradance.mp4",StringComparison.OrdinalIgnoreCase);
-        internal static bool Performance(string path,string sub)=>IsDance(path)||IsLyricTask(sub);
+        internal static bool IsCaptioned(string path)=>path!=null && path.EndsWith(".kiracaption.mp4",StringComparison.OrdinalIgnoreCase);
+        internal static bool Performance(string path,string sub)=>IsDance(path)||IsCaptioned(path)||IsLyricTask(sub);
         internal static async Task FinishRecording(string mp4)
         {
             if(!VideoCompressSettings.Current.AutoPerformances || Room(mp4)=="" || !File.Exists(mp4))return;
@@ -142,6 +143,11 @@ namespace kirakira.WPF.Services
             Mark("正在核对声纹与动作");
             await AnalyzeVoice(source,ct);
             if(Conflicting) Kind="待确认";
+            if(NeedsLyrics&&!Conflicting){
+                Mark("检查左下角是否已有歌词");
+                SourceLyrics=await HasScreenLyrics(source,ct);
+                if(SourceLyrics)Recognition+=" · 原画已有歌词，跳过歌词获取与压字";
+            }
             if(lookup && NeedsLyrics && Track!="" && !Conflicting)
             {
                 Mark("正在准备歌词与字幕");
@@ -186,7 +192,7 @@ namespace kirakira.WPF.Services
             }
             else
             {
-                var dance=stem+".kiradance.mp4";
+                var dance=stem+(SourceLyrics&&Kind!="翻跳"?".kiracaption.mp4":".kiradance.mp4");
                 if(raw!=dance)File.Move(raw,dance);
                 raw=dance;
             }
@@ -231,7 +237,7 @@ namespace kirakira.WPF.Services
                     if(job==null || !File.Exists(job.Input) ||
                        !string.Equals(path,JobPath(job.Input),StringComparison.OrdinalIgnoreCase) ||
                        !Performance(job.Input,job.Subtitle) || job.Created!=File.GetLastWriteTimeUtc(job.Input).Ticks ||
-                       (!IsDance(job.Input) && !File.Exists(job.Subtitle)))continue;
+                       (!IsDance(job.Input) && !IsCaptioned(job.Input) && !File.Exists(job.Subtitle)))continue;
                     if(!CanResumeSubmission(Path.ChangeExtension(job.Input,".submitted")))continue;
                     session.AddForAutoCompress(job.Input,job.Subtitle);
                 }
@@ -271,7 +277,7 @@ namespace kirakira.WPF.Services
                 var job=JsonConvert.DeserializeObject<PerformanceJob>(File.ReadAllText(manifest));
                 var config=VideoCompressSettings.Current;
                 if(job==null || job.Input!=input || job.Subtitle!=subtitle || job.Created!=File.GetLastWriteTimeUtc(input).Ticks ||
-                    (!IsDance(input) && (!File.Exists(subtitle) || !File.ReadLines(subtitle).Any(x=>x.StartsWith("Dialogue:")))) ||
+                    (!IsDance(input) && !IsCaptioned(input) && (!File.Exists(subtitle) || !File.ReadLines(subtitle).Any(x=>x.StartsWith("Dialogue:")))) ||
                     !CompressRecoveryService.IsFullVideo(input,output)) return;
                 var meta=Metadata(job.Source,job.Track,job.Kind);
                 var stem=Path.Combine(Path.GetDirectoryName(input),Path.GetFileNameWithoutExtension(input));

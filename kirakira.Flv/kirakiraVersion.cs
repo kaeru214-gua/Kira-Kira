@@ -20,8 +20,8 @@
             return System.IO.Directory.Exists(System.IO.Path.Combine(root,"Gekota")) &&
                    !System.IO.Directory.Exists(System.IO.Path.Combine(root,"kirakira")) ? "Gekota" : "kirakira";
         }
-        public const string FullSemVer = "2.0.0";
-        public const string InformationalVersion = "2.0.0";
+        public const string FullSemVer = "2.0.1";
+        public const string InformationalVersion = "2.0.1";
         public const string CommitDate = "2026-01-01";
         public const string Sha = "unknown";
         public const string ShortSha = "unknown";

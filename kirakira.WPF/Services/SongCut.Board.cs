@@ -64,7 +64,7 @@ namespace kirakira.WPF.Services
                     throw new InvalidOperationException("请核对曲名和类型");
                 if(upload && (Room(Source)=="" || (UserSessionStore.Load()?.Uid??0)<=0))
                     throw new InvalidOperationException("请登录并确认片段所属直播间");
-                if(File.Exists(Stem+".submitted") || File.Exists(Stem+".kiradance.submitted") || File.Exists(Stem+".queued"))
+                if(File.Exists(Stem+".submitted") || File.Exists(Stem+".kiradance.submitted") || File.Exists(Stem+".kiracaption.submitted") || File.Exists(Stem+".queued"))
                     throw new InvalidOperationException("请先核对已有任务，避免重复投稿");
                 if(!File.Exists(Saved))throw new IOException("片段文件不可用");
                 if(Track!=track && kind!="翻跳" && !string.IsNullOrEmpty(PreparedAss))
@@ -89,7 +89,10 @@ namespace kirakira.WPF.Services
                 if(track!=Track){Artist="";matchedName="";songOriginMs=null;neteaseId=0;singleSignature=false;}
                 Track=track;Kind=kind;PreparedAss="";
                 await RecognitionGate.WaitAsync(ct).ConfigureAwait(false);
-                try{await Enrich(Source,key,ct).ConfigureAwait(false);}finally{RecognitionGate.Release();}
+                try{
+                    if(NeedsLyrics)SourceLyrics=await HasScreenLyrics(Source,ct).ConfigureAwait(false);
+                    await Enrich(Source,key,ct).ConfigureAwait(false);
+                }finally{RecognitionGate.Release();}
                 SaveReview(Source,Stem,NeedsLyrics?Lyrics(Source,ct):"",ct);
                 Mark("待确认 · "+Recognition,true);
             }finally{Processing=false;}

@@ -117,7 +117,12 @@
                                Text="本软件仅供学习交流使用，禁止用于任何商业用途。"/>
                 </StackPanel>
 
-                <!-- ============ 检查更新 ============ -->
+                <WrapPanel Margin="0,14,0,0">
+                    <Button Tag="0" Click="Model_Click" Content="增强转写 · 181 MB" Padding="8,5"/>
+                    <Button Tag="1" Click="Model_Click" Content="精细复听 · 547 MB" Padding="8,5" Margin="6,0"/>
+                    <Button Tag="2" Click="Model_Click" Content="智能摘要 · 1.03 GB" Padding="8,5"/>
+                    <Button Tag="3" Click="Model_Click" Content="人声分离 · 319 MB" Padding="8,5" Margin="6,0" ToolTip="需 Python 3.10、PyTorch 和 torchaudio"/>
+                </WrapPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
                     <Button Content="检查更新" Click="CheckUpdate_Click" Padding="12,5"/>
                     <TextBlock x:Name="UpdateStatusText" VerticalAlignment="Center" Margin="14,0,0,0"

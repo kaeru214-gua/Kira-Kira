@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.IO;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using System.Windows;
@@ -17,7 +19,34 @@ namespace kirakira.WPF.Pages
             this.CopyrightTextBlock.Text = $" © {DateTime.Now.Year} kirakira";
         }
 
-        private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
+        private static bool downloading;
+        private bool Busy()=> VideoCompressService.IsRunning || (DataContext as kirakira.Core.IRecorder)?.Rooms.Any(x=>x.Recording)==true;
+        private async void Model_Click(object sender,RoutedEventArgs e)
+        {
+            if(downloading)return;
+            var index=int.Parse((string)((FrameworkElement)sender).Tag);
+            var file=new[]{"ggml-small-q5_1.bin","ggml-large-v3-turbo-q5_0.bin","story.gguf","demucs.pt"}[index];
+            var sha=new[]{"AE85E4A935D7A567BD102FE55AFC16BB595BDB618E11B2FC7591BC08120411BB","394221709CD5AD1F40C46E6031CA61BCE88931E6E088C188294C6D5A55FFA7E2","B139949C5BD74937AD8ED8C8CF3D9FFB1E99C866C823204DC42C0D91FA181897","A004B2790D73FFEAA535DB458A1A79B539DFDBAFBCCC31F275D07E632EBD7816"}[index];
+            var url=index==3?"https://download.pytorch.org/torchaudio/models/hdemucs_high_trained.pt":index==2?"https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf":"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"+file;
+            var path=Path.Combine(AppContext.BaseDirectory,"lib",index==3?"perform":index==2?"Story":"whisper",file);
+            if(File.Exists(path)){UpdateStatusText.Text="该模型已安装";return;}
+            downloading=true;
+            try{
+                UpdateStatusText.Text="正在连接模型仓库…";
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                await SelfUpdater.Fetch(url,path,"sha256:"+sha,new Progress<int>(p=>UpdateStatusText.Text="模型下载中 "+p+"%"));
+                UpdateStatusText.Text="模型校验通过，下次分析自动使用";
+            }
+            catch(Exception ex){UpdateStatusText.Text="下载失败，基础功能仍可用。"+ex.Message;}
+            finally{downloading=false;}
+        }
+        private async void CheckUpdate_Click(object sender,RoutedEventArgs e)
+        {
+            if(downloading)return;
+            downloading=true;
+            try{await CheckCore(sender,e);}finally{downloading=false;}
+        }
+        private async Task CheckCore(object sender, RoutedEventArgs e)
         {
             this.UpdateStatusText.Text = "正在检查更新...";
             var info = await GitHubReleaseService.GetLatestAsync();
@@ -52,7 +81,8 @@ namespace kirakira.WPF.Pages
             }
 
             this.UpdateStatusText.Text = "正在下载更新，请稍候...";
-            var ok = await SelfUpdater.DownloadAndApplyAsync(info.DownloadUrl);
+            if(Busy()){UpdateStatusText.Text="请等待录制和压制结束后再更新";return;}
+            var ok = await SelfUpdater.DownloadAndApplyAsync(info,new Progress<int>(p=>UpdateStatusText.Text="下载安装包 "+p+"%"),Busy);
             if (!ok)
                 this.UpdateStatusText.Text = "更新失败，请稍后重试或手动更新";
             // 成功时 SelfUpdater 已调用 Application.Shutdown，程序会直接退出

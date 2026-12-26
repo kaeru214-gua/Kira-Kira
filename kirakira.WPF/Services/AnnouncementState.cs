@@ -52,9 +52,9 @@ namespace kirakira.WPF.Services
             try
             {
                 var state = Load();
-                return !state.TutorialShown && string.IsNullOrWhiteSpace(state.LastShownVersion);
+                return !state.TutorialShown;
             }
-            catch { return false; }
+            catch { return true; }
         }
 
         public static void MarkTutorialShown()
@@ -79,7 +79,7 @@ namespace kirakira.WPF.Services
                 lock (sync)
                 {
                     var state = Load();
-                    state.TutorialShown = true;
+
                     state.LastShownVersion = kirakiraVersion.FullSemVer;
                     Save(state);
                 }

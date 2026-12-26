@@ -47,3 +47,6 @@ history-*.json
 *.next-*
 *.partial.*
 .env*
+
+/kirakira.WPF/lib/Story/*.gguf
+!/kirakira.WPF/lib/perform/speakers.py

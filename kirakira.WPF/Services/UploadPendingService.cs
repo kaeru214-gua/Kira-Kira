@@ -39,6 +39,7 @@ namespace kirakira.WPF.Services
 
                     foreach (var titleDir in Directory.EnumerateDirectories(streamerDir))
                     {
+                        if (Path.GetFileName(titleDir) == "时间轴切片") continue;
                         if (Directory.GetLastWriteTime(titleDir) < cutoff) continue;
                         var outputs = Directory.EnumerateFiles(titleDir)
                             .Select(path => new

@@ -92,7 +92,6 @@
     <Compile Include="Services\SongCut.Staff.cs" />
     <None Include="Assets\NodeRuntime\node.exe;Assets\NodeRuntime\LICENSE.txt"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
     <None Include="Assets\NcmFingerprint\*"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <Compile Include="Controls\GreetingCel.cs" />
     <Compile Include="Controls\ThemeGlyph.cs" />
     <Compile Include="Controls\AnniversaryArt.cs" />
 
@@ -122,11 +121,14 @@
     <Compile Include="Services\SongCut.Lookup.cs" />
     <Compile Include="Services\SongCut.Shazam.cs" />
     <None Include="lib\chromaprint\*"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <None Include="lib\perform\reading.py;lib\perform\reading_deps\**\*;lib\perform\stem.py;lib\perform\signature.py;lib\perform\shazamio_core\*;lib\perform\analyze.py;lib\perform\*.pt;lib\perform\*.onnx;lib\perform\onnxruntime\**\*" Exclude="lib\perform\**\*.pyc">
+    <None Include="lib\perform\reading.py;lib\perform\reading_deps\**\*;lib\perform\stem.py;lib\perform\signature.py;lib\perform\shazamio_core\*;lib\perform\analyze.py;lib\perform\speakers.py;lib\perform\*.pt;lib\perform\*.onnx;lib\perform\onnxruntime\**\*" Exclude="lib\perform\**\*.pyc">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="Assets\SongStyles\Default.ass"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
     <Compile Include="Services\SongCut.Online.cs" />
+    <None Include="lib\Story\*" Exclude="lib\Story\*.partial">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Include="lib\whisper\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
@@ -424,6 +426,11 @@
     <Compile Include="Services\UploadMetadataService.cs" />
     <Compile Include="Services\CompressResumeStore.cs" />
     <Compile Include="Services\CompressRecoveryService.cs" />
+    <Compile Include="Services\TimelineClip.cs" />
+    <Compile Include="Services\SongCut.Speakers.cs" />
+    <Compile Include="Services\StoryDigest.cs" />
+    <Compile Include="Pages\PlaybackPage.Local.cs" />
+    <Compile Include="Services\RecordingRepair.cs" />
     <Compile Include="Services\MaterialSettings.cs" />
     <Compile Include="Services\MaterialArchiveService.cs" />
     <Compile Include="Services\UploadHistoryStore.cs" />

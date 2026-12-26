@@ -14,12 +14,35 @@ namespace kirakira.WPF.Services
     {
         static string LanguageOf(string[] lyrics){
             string s=string.Join(" ",lyrics.Select(LyricText)).Normalize(NormalizationForm.FormKC).ToLowerInvariant();
-            if(Regex.IsMatch(s,@"[\u3040-\u30ff]"))return "ja";
-            if(Regex.IsMatch(s,@"[\uac00-\ud7af]"))return "ko";
-            if(Regex.IsMatch(s,@"[\u4e00-\u9fff]"))return "zh";
+            // Prefer strong script evidence. A translation or a guest line should not force the whole track.
+            var scripts=new Dictionary<string,string>{
+                {"ja",@"[\u3040-\u30ff]"},{"ko",@"[\uac00-\ud7af]"},{"th",@"[\u0e00-\u0e7f]"},
+                {"el",@"[\u0370-\u03ff]"},{"he",@"[\u0590-\u05ff]"},{"ta",@"[\u0b80-\u0bff]"},
+                {"te",@"[\u0c00-\u0c7f]"},{"kn",@"[\u0c80-\u0cff]"},{"ml",@"[\u0d00-\u0d7f]"},
+                {"gu",@"[\u0a80-\u0aff]"},{"pa",@"[\u0a00-\u0a7f]"},{"ka",@"[\u10a0-\u10ff]"},
+                {"hy",@"[\u0530-\u058f]"},{"km",@"[\u1780-\u17ff]"},{"lo",@"[\u0e80-\u0eff]"},
+                {"my",@"[\u1000-\u109f]"},{"si",@"[\u0d80-\u0dff]"}};
+            int letters=s.Count(char.IsLetter);
+            foreach(var script in scripts){
+                int count=Regex.Matches(s,script.Value).Count;
+                if(count>=2 && count*5>=letters)return script.Key;
+            }
+            if(Regex.IsMatch(s,@"[іїєґ]"))return "uk";
+            if(Regex.IsMatch(s,@"[а-яё]") && Regex.IsMatch(s,@"\b(я|ты|не|что|это|мы|меня|тебя|как|мне|мой|моя|но|где|люблю|всё)\b"))return "ru";
+            if(Regex.Matches(s,@"[\u4e00-\u9fff]").Count*2>letters&&!Regex.IsMatch(s,@"[\u3040-\u30ff]"))return "zh";
             var hints=new Dictionary<string,string>{
-                {"es","que|pero|como|cuando|eres|estoy|donde|quiero|para|porque|corazón|también|tengo|una|los|las|conmigo|siempre|por|sin|tú"},
-                {"it","sono|non|perché|perche|della|delle|quello|quella|degli|ancora|sempre|voglio|cuore|anche|senza|gli|nella|quando|che|per|tuo"},
+                {"de","ich|du|und|ist|das|nicht|mein|bin|die|der|wir|mit|für|dich|eine|auf"},
+                {"nl","het|een|jij|ben|mijn|zijn|niet|van|voor|wij|naar|dit|met"},
+                {"pl","jest|nie|dla|się|jesteś|moje|jak|już|tylko|mam|mnie"},
+                {"tr","bir|ben|sen|bu|çok|için|değil|gibi|seni|ama|nasıl|benim"},
+                {"vi","không|em|anh|tôi|và|một|trong|của|yêu|này|bạn"},
+                {"id","saya|aku|kamu|dengan|tidak|dan|yang|ini|untuk|adalah|ingin"},
+                {"sv","jag|du|är|inte|och|att|det|som|min|har|vi"},
+                {"ar","من|على|أنا|هذا|مع|إلى|في|كان|لا|منذ|الذي"},
+                {"fa","من|از|که|این|است|در|برای|یک|به"},
+                {"hi","है|मैं|एक|और|मुझे|को|में|नहीं|का|हम"},
+                {"es","hola|hay|está|es|un|una|muy|buenos|días|cómo|gracias|que|pero|como|cuando|eres|estoy|donde|quiero|para|porque|corazón|también|tengo|una|los|las|conmigo|siempre|por|sin|tú"},
+                {"it","ciao|grazie|come|una|molto|oggi|buongiorno|sono|non|perché|perche|della|delle|quello|quella|degli|ancora|sempre|voglio|cuore|anche|senza|gli|nella|quando|che|per|tuo"},
                 {"en","the|you|your|my|this|that|with|will|when|me|love|like|was|it|and|have|can|don|know|here|for|from"},
                 {"fr","je|suis|vous|pour|pas|dans|une|avec|mon|est|ton|comme|cette"},
                 {"pt","não|você|para|uma|que|meu|minha|sem|com|também|estou|seu|sua"}};

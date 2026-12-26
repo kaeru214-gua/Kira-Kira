@@ -23,6 +23,7 @@ namespace kirakira.WPF.Services
                 {
                     foreach (var titleDir in Directory.EnumerateDirectories(streamerDir))
                     {
+                        if (Path.GetFileName(titleDir) == "时间轴切片") continue;
                         var files = Directory.EnumerateFiles(titleDir).Where(IsRecording).ToArray();
                         var mp4s = files.Where(p => p.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)).ToList();
                         var flvs = files.Except(mp4s).ToList();
@@ -71,12 +72,12 @@ namespace kirakira.WPF.Services
                     .Any(marker => name.IndexOf(marker, StringComparison.OrdinalIgnoreCase) >= 0);
         }
 
-        private static bool IsRecording(string path)
+        internal static bool IsRecording(string path)
         {
             var ext = Path.GetExtension(path).ToLowerInvariant();
             var name = Path.GetFileNameWithoutExtension(path);
             return (ext == ".mp4" || ext == ".flv") && !IsTemporary(path) &&
-                !name.EndsWith(".kiradance", StringComparison.OrdinalIgnoreCase) && !name.Equals("防撞", StringComparison.OrdinalIgnoreCase) &&
+                !name.EndsWith(".kiracaption",StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".kiradance", StringComparison.OrdinalIgnoreCase) && !name.Equals("防撞", StringComparison.OrdinalIgnoreCase) &&
                 !new[] { "【纯净版】", "【弹幕版】", "【歌词版】", "【翻跳版】" }.Any(name.Contains);
         }
 

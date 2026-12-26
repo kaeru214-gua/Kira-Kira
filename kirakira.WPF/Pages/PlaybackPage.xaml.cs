@@ -58,6 +58,7 @@ namespace kirakira.WPF.Pages
         }
         private async void OnLoaded(object sender, RoutedEventArgs e)
         {
+            if(timelineRequested){timelineRequested=false;await OpenTimeline(null);return;}
             _refreshTimer.Start();
             var pending = _pendingRoomId;
             _pendingRoomId = null;
@@ -140,7 +141,7 @@ namespace kirakira.WPF.Pages
         {
             if (editSession != null)
             {
-                if (!exporting && action=="prev") CloseClip();
+                if (!exporting && action=="prev") HideClips(this,new RoutedEventArgs());
                 return;
             }
             if (action == "wide") Live?.ToggleChat();
@@ -174,7 +175,7 @@ namespace kirakira.WPF.Pages
                 Add("歌舞切片",(_,__)=>Live?.OpenSongs(roomToFollow,_playbackServer,
                     ResolveCurrentRecordingFolder()??Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)));
             }
-            if (_selectedRoom != null && _selectedRoom != viewing) Add("直播剪辑",ShowClip);
+            if (_selectedRoom != null && _selectedRoom != viewing) Add(_selectedRoom.Streaming?"直播剪辑":"本地录播剪辑",ShowClip);
             Add("打开录制目录",OpenFolderButton_Click);
             Add("监控室",BackButton_Click);
             var roomsMenu = new MenuItem { Header = "切换直播间" };

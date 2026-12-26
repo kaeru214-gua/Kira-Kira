@@ -151,7 +151,8 @@ namespace kirakira.WPF.Services
                                                 StringComparison.OrdinalIgnoreCase)))
                 return;
             var item = new CompressFileItem(videoPath);
-            if(SongCut.IsDance(videoPath))item.SubtitleText="翻跳 · 无歌词";
+            if(SongCut.IsCaptioned(videoPath))item.SubtitleText="原画已有歌词";
+            else if(SongCut.IsDance(videoPath))item.SubtitleText="翻跳 · 无歌词";
             if (!string.IsNullOrWhiteSpace(subtitlePath) && File.Exists(subtitlePath))
             {
                 item.SubtitlePath = subtitlePath;
@@ -297,7 +298,7 @@ namespace kirakira.WPF.Services
                 if (item.StatusText == "完成" || item.StatusText == "失败") continue;
                 var dir = Path.GetDirectoryName(item.FilePath) ?? "";
                 var baseName = item.OutputStem;
-                var suffix = SongCut.IsDance(item.FilePath) ? "【翻跳版】" : SongCut.IsLyricTask(item.SubtitlePath) ? "【歌词版】" : string.IsNullOrWhiteSpace(item.SubtitlePath) ? "【纯净版】" : "【弹幕版】";
+                var suffix = SongCut.IsCaptioned(item.FilePath) ? "【原字幕版】" : SongCut.IsDance(item.FilePath) ? "【翻跳版】" : SongCut.IsLyricTask(item.SubtitlePath) ? "【歌词版】" : string.IsNullOrWhiteSpace(item.SubtitlePath) ? "【纯净版】" : "【弹幕版】";
                 var output = Path.Combine(dir, baseName + suffix + "." + ext);
                 try
                 {
@@ -402,7 +403,7 @@ namespace kirakira.WPF.Services
 
                     var dir = Path.GetDirectoryName(item.FilePath) ?? "";
                     var baseName = item.OutputStem;
-                    var suffix = SongCut.IsDance(item.FilePath) ? "【翻跳版】" : SongCut.IsLyricTask(item.SubtitlePath) ? "【歌词版】" : string.IsNullOrEmpty(item.SubtitlePath) ? "【纯净版】" : "【弹幕版】";
+                    var suffix = SongCut.IsCaptioned(item.FilePath) ? "【原字幕版】" : SongCut.IsDance(item.FilePath) ? "【翻跳版】" : SongCut.IsLyricTask(item.SubtitlePath) ? "【歌词版】" : string.IsNullOrEmpty(item.SubtitlePath) ? "【纯净版】" : "【弹幕版】";
                     var ext = string.IsNullOrWhiteSpace(options.Container) ? "mp4" : options.Container;
                     var output = Path.Combine(dir, baseName + suffix + "." + ext);
 

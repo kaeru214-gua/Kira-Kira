@@ -49,7 +49,7 @@ namespace kirakira.WPF.Services
         [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
         static extern int LCMapStringW(uint locale,uint flags,string value,int length,[System.Runtime.InteropServices.Out] char[] result,int size);
 
-        static string Clean(string s)
+        internal static string Clean(string s)
         {
             var text=Regex.Replace((s??"").Normalize(NormalizationForm.FormKC).ToLowerInvariant(),@"[^\p{L}\p{N}]","");
             if(!Regex.IsMatch(text,@"[\u4e00-\u9fff]")) return text;
@@ -88,17 +88,23 @@ namespace kirakira.WPF.Services
         string Voice(string file,CancellationToken ct,string language="auto")
             =>RecognizeVocal(file,ct,language,false);
 
-        string RecognizeVocal(string file,CancellationToken ct,string language,bool isolated)
+        static readonly Dictionary<string,string> SpeechCache=new Dictionary<string,string>();
+        internal string RecognizeVocal(string file,CancellationToken ct,string language,bool isolated,bool quick=false)
         {
             var dir=Path.Combine(AppContext.BaseDirectory,"lib","whisper");
-            var model=isolated && End-Start>=12 && language=="ja" && File.Exists(Path.Combine(dir,"ggml-large-v3-turbo-q5_0.bin"))?
+            var model=quick && File.Exists(Path.Combine(dir,"ggml-base.bin"))?"ggml-base.bin":isolated && End-Start>=3 && File.Exists(Path.Combine(dir,"ggml-large-v3-turbo-q5_0.bin"))?
                 "ggml-large-v3-turbo-q5_0.bin":End-Start>=12 && File.Exists(Path.Combine(dir,"ggml-small-q5_1.bin"))?"ggml-small-q5_1.bin":"ggml-base.bin";
             string stem=Path.Combine(Path.GetTempPath(),"kira-"+Guid.NewGuid().ToString("N"));
             try
             {
                 Run(Path.GetDirectoryName(file),$"-ss {Start} -i \"{file}\" -t {End-Start} -vn -ar 16000 -ac 1 -c:a pcm_s16le \"{stem}.wav\"",s=>s.CopyTo(Stream.Null),ct);
+                string cacheKey;
+                using(var hash=System.Security.Cryptography.SHA256.Create())
+                using(var audio=File.OpenRead(stem+".wav"))
+                    cacheKey=model+"-"+language+"-"+quick+BitConverter.ToString(hash.ComputeHash(audio));
+                lock(SpeechCache)if(SpeechCache.TryGetValue(cacheKey,out var saved))return saved;
                 using(var p=Process.Start(new ProcessStartInfo(Path.Combine(dir,"whisper-cli.exe"),
-                    $"-m {model} -bs 3 -bo 3 -f \"{stem}.wav\" -of \"{stem}\" -osrt -l {language} -ml 24 -sow -sns -t 5 -np")
+                    $"-m {model} -bs {(quick?1:3)} -bo {(quick?1:3)} -f \"{stem}.wav\" -of \"{stem}\" -osrt -l {language} -ml 24 -sow -sns -t {Math.Max(1,Math.Min(quick?5:6,Environment.ProcessorCount-1))} -np")
                     {WorkingDirectory=dir,CreateNoWindow=true,UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true}))
                 using(ct.Register(()=>{try { p.Kill(); } catch(InvalidOperationException) {} }))
                 {
@@ -107,7 +113,12 @@ namespace kirakira.WPF.Services
                     p.WaitForExit();
                     ct.ThrowIfCancellationRequested();
                     if(p.ExitCode!=0) throw new IOException();
-                    return File.ReadAllText(stem+".srt");
+                    var result=File.ReadAllText(stem+".srt");
+                    lock(SpeechCache){
+                        if(SpeechCache.Count>=64)SpeechCache.Remove(SpeechCache.Keys.First());
+                        SpeechCache[cacheKey]=result;
+                    }
+                    return result;
                 }
             }
             finally { File.Delete(stem+".wav"); File.Delete(stem+".srt"); }
@@ -287,7 +298,7 @@ namespace kirakira.WPF.Services
                 var slice=new SongCut{Start=left-origin,End=right-origin};
                 string voice;
                 attempts++;
-                try{voice=slice.Voice(stem??file,ct,Regex.IsMatch(row.text,@"[\u3040-\u30ff]")?"ja":"auto");}
+                try{voice=slice.Voice(stem??file,ct,LanguageOf(new[]{row.text}));}
                 catch(IOException){continue;}
                 var match=AlignTimed(voice,new[]{row.text},left,right-left,out int hits);
                 if(hits!=1 && stem!=null && !string.IsNullOrEmpty(file)){
@@ -344,6 +355,7 @@ namespace kirakira.WPF.Services
                     Artist=backingMatch?"":((string)hit["artist"]??"").Trim();
                     if(Track.Length==0 || Track.Length>100 || Track.Any(char.IsControl)) { Track=""; return; }
                 }
+                if(SourceLyrics){Recognition=Provider+" · 原画已有歌词，保留原字幕";return;}
                 if(identifyOnly || !NeedsLyrics) {Recognition=Provider+(singleSignature?" · 仅单点命中，待复核":backingMatch?" · 伴奏版本，待核对人声":" · 已识别曲名"); return;}
                 if(matchedName!=Track && End-Start>=12)
                 {
@@ -385,7 +397,7 @@ namespace kirakira.WPF.Services
                     if(ownClock)DraftTimeline(candidate,localClock?-Start*1000:offsetMs.Value);
                     string lang=LanguageOf(candidate);
                     if(!transcripts.TryGetValue(lang,out transcript)){
-                        transcript=stem==null?Voice(file,ct,lang):new SongCut{End=End-Start}.RecognizeVocal(stem,ct,lang,true);
+                        transcript=stem==null?RecognizeVocal(file,ct,lang,true):new SongCut{End=End-Start}.RecognizeVocal(stem,ct,lang,true);
                         transcripts[lang]=transcript;
                     }
                     var aligned=AlignTimed(transcript,candidate,Start,End-Start,out var hits);
@@ -414,8 +426,11 @@ namespace kirakira.WPF.Services
                         aligned=RetryMissing(file,candidate,aligned,ct,out hits,stem,localClock,offsetMs);
                     if(stem!=null && hits>0)aligned=CheckSinging(aligned,out hits);
                     int total=candidate.Sum(x=>LyricText(x).Length>0?Math.Max(1,Stamp.Matches(x).Count):0);
-                    expectedLines=Math.Max(expectedLines,total);
-                    if(hits>direct){
+                    // Do not mix the matched version with the row count of another edition.
+                    int verified=hits-soft;
+                    if(hits>0 && (verified>direct-supportedLines || (verified==direct-supportedLines && soft<supportedLines) ||
+                        (direct==0 && verified==0))){
+                        expectedLines=total;
                         Alignment=aligned;
                         supportedLines=soft;
                         direct=hits;
@@ -470,7 +485,8 @@ namespace kirakira.WPF.Services
                     }
                 }
                 if(supportedLines>0 || draftRows.Count>direct || singingPitch==null)VocalReviewRequired=true;
-                if(transcripts.Count==0) {Recognition="未找到歌词";return;}
+                if(transcripts.Count==0) {Recognition="已有曲名，未找到可匹配的歌词";return;}
+                if(expectedLines>0)reports.Add($"所选歌词 {expectedLines} 行 · 直接匹配 {direct-supportedLines} 行");
                 Recognition=Alignment==""?"人声匹配不足，未加字幕":$"人声匹配 {direct-supportedLines} 行"+(supportedLines>0?$" (+{supportedLines} \u5f85\u590d\u6838)":"")+(VocalReviewRequired?" · 其余待核对":"");
             }
             catch(OperationCanceledException) when(ct.IsCancellationRequested) { throw; }

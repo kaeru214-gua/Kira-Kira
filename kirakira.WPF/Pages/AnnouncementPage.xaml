@@ -15,7 +15,7 @@
 
             <Border Background="#140078D4" BorderBrush="#330078D4" BorderThickness="1"
                     CornerRadius="10" Padding="9,3" HorizontalAlignment="Left" Margin="0,8,0,0">
-                <TextBlock x:Name="VersionText" Text="v2.0.0" FontSize="12" FontWeight="Bold"
+                <TextBlock x:Name="VersionText" Text="v2.0.1" FontSize="12" FontWeight="Bold"
                            FontFamily="{DynamicResource MacFontFamily}" Foreground="#FF0B5FA5"/>
             </Border>
 
@@ -26,11 +26,11 @@
             <Button Content="打开使用教程" HorizontalAlignment="Left" Margin="0,12,0,0"
                     Padding="16,7" Click="Tutorial_Click"/>
 
-            <!-- 录制授权与投稿责任 -->
+            <!-- 录制、剪辑与公开投稿 -->
             <Border Background="#0D0078D4" BorderBrush="#220078D4" BorderThickness="1"
                     CornerRadius="14" Padding="18,16" Margin="0,22,0,0">
                 <StackPanel>
-                    <TextBlock Text="录制授权与投稿责任" FontSize="18" FontWeight="Bold" FontFamily="{DynamicResource MacFontFamily}"/>
+                    <TextBlock Text="录制、剪辑与公开投稿" FontSize="18" FontWeight="Bold" FontFamily="{DynamicResource MacFontFamily}"/>
                     <TextBlock Margin="0,10,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
                                Text="kirakira 是独立的第三方客户端，与哔哩哔哩及主播团队没有隶属关系。软件许可不包含直播和视频素材的使用权。"/>
@@ -39,18 +39,18 @@
                                Text="录制、压制和上传的内容版权归原主播及权利方所有。使用者应遵守哔哩哔哩平台规则及相关法律法规，不得传播违法、侵权或未经授权的内容。"/>
                     <TextBlock Margin="0,6,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
-                               Text="扫码授权后，互动和投稿使用当前账号。开启自动歌切会同时开启歌舞公开投稿，可单独取消投稿。识曲、歌舞分类和歌词对时可能出错，请核对授权、账号和投稿设置。"/>
+                               Text="扫码后，互动与投稿使用当前账号。导出仅保存到本机。启用自动投稿可能直接公开发布，请先确认素材授权、账号与投稿开关。识曲、歌词对时及歌舞分类均可能出错，建议先复核片段。"/>
                 </StackPanel>
             </Border>
 
-            <!-- 本地存储与第三方服务 -->
+            <!-- 本地分析、模型下载与联网范围 -->
             <Border Background="#0D000000" BorderBrush="#18000000" BorderThickness="1"
                     CornerRadius="14" Padding="18,16" Margin="0,14,0,0">
                 <StackPanel>
-                    <TextBlock Text="本地存储与第三方服务" FontSize="18" FontWeight="Bold" FontFamily="{DynamicResource MacFontFamily}"/>
+                    <TextBlock Text="本地分析、模型下载与联网范围" FontSize="18" FontWeight="Bold" FontFamily="{DynamicResource MacFontFamily}"/>
                     <TextBlock Margin="0,10,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
-                               Text="房间、偏好、登录状态及任务记录保存在本机。查询直播、视频和日历时，客户端会访问相应的网络服务。请勿公开分享配置文件或登录信息。"/>
+                               Text="房间、偏好、登录状态及任务记录保存在本机。语音转写、声纹比对和摘要在本机处理。声纹特征应当妥善保管，仅处理获准使用的素材。摘要可能误听或混淆说话人，请以原录音为准。检查更新会访问 GitHub，下载可选模型需要联网。查询直播、视频和日历时，客户端会访问相应的网络服务。请勿公开分享配置文件或登录信息。"/>
                     <TextBlock Margin="0,6,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
                                Text="启用联网识曲后，网易云接收音频指纹或曲名与歌手，AcoustID 接收音频指纹和时长，AudD 可能接收每段最多两次、每次 12 秒的原音频，LRCLIB 接收曲名和歌手。AcoustID 免费服务仅限非商业使用。请勿上传未获授权的素材。&#10;&#10;日程以主播公告为准。网络中断、平台接口变化和磁盘空间不足可能影响录制，请及时备份重要素材。"/>
