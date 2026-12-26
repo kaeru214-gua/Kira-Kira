@@ -468,12 +468,13 @@ namespace kirakira.WPF.Services
 
         private static void DeleteRecordingFiles(string dir, string baseName, string? coverPath)
         {
+            bool keep = MaterialSettings.Enabled;
             var files = new[]
             {
-                Path.Combine(dir, baseName + ".flv"),
+                keep && !File.Exists(Path.Combine(dir,baseName+".mp4")) ? "" : Path.Combine(dir, baseName + ".flv"),
                 Path.Combine(dir, baseName + ".xml"),
-                Path.Combine(dir, baseName + ".ass"),
-                Path.Combine(dir, baseName + ".mp4"),
+                keep ? "" : Path.Combine(dir, baseName + ".ass"),
+                keep ? "" : Path.Combine(dir, baseName + ".mp4"),
                 Path.Combine(dir, baseName + "【纯净版】.mp4"),
                 Path.Combine(dir, baseName + "【弹幕版】.mp4"),
                 coverPath ?? string.Empty,

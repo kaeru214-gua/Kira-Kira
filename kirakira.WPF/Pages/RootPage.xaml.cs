@@ -1218,9 +1218,9 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                     continue;
                 }
 
-                var open = new DateTimeOffset(File.Exists(entry.BasePath) ? File.GetLastWriteTime(entry.BasePath) : Directory.GetLastWriteTime(entry.TitleFolder));
+                var open = entry.StartTime;
                 var uploadKey = Path.GetFullPath(entry.BasePath).ToLowerInvariant();
-                BiliUploadQueue.Instance.Enqueue(uploadKey, () =>
+                BiliUploadQueue.Instance.Enqueue(uploadKey, open, () =>
                     this.AutoUploadAfterRecordingAsync(entry.BasePath, room, open, entry.Title,
                         deleteFolder: false, fallbackRoomId: entry.RoomId,
                         fallbackStreamerName: fallbackStreamerName));
@@ -1376,10 +1376,6 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             try
             {
                 // MP4、ASS 与歌舞任务已在上游准备。
-                if (MaterialSettings.Enabled)
-                    MaterialArchiveService.Save(flvPath, room?.Name ??
-                        Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(flvPath) ?? "") ?? ""));
-
                 var options = VideoCompressSettings.Current;
                 var assPath = Path.ChangeExtension(flvPath, "ass");
 
@@ -1406,7 +1402,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 if (!options.AutoCompressEnabled && BiliUploadSettings.AutoUploadEnabled && room != null)
                 {
                     var uploadKey = Path.GetFullPath(flvPath).ToLowerInvariant();
-                    BiliUploadQueue.Instance.Enqueue(uploadKey,
+                    BiliUploadQueue.Instance.Enqueue(uploadKey, openTime,
                         () => this.AutoUploadAfterRecordingAsync(flvPath, room, openTime, liveTitle));
                 }
             }
@@ -1486,7 +1482,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 ui.Complete(bvid);
                 UploadHistoryStore.Mark(roomId, titleFolder,
                     Path.GetFileNameWithoutExtension(flvPath));
-                if (deleteFolder && room != null)
+                if (deleteFolder && room != null && !MaterialSettings.Enabled)
                     this.TryDeleteUploadedFolder(flvPath, room);
                 logger.Information("[上传] 自动投稿成功 {Bvid}", bvid);
             }
@@ -1527,6 +1523,8 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                     .Any(p => !Path.GetFileName(p).StartsWith(baseName, StringComparison.OrdinalIgnoreCase));
                 if (hasOtherSession) return;
 
+                if (MaterialSettings.Enabled || File.Exists(Path.ChangeExtension(flvPath,".mp4")) ||
+                    File.Exists(Path.ChangeExtension(flvPath,".ass"))) return;
                 Directory.Delete(folder, true);
                 logger.Information("[上传] 已删除已投稿场次文件夹 {Folder}", folder);
             }

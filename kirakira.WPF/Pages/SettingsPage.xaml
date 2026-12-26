@@ -269,32 +269,15 @@
                 </StackPanel>
             </GroupBox>
 
-            <!-- ==================== 保存素材 ==================== -->
-            <GroupBox Header="保存素材" Tag="recording">
+            <!-- ==================== 保留素材 ==================== -->
+            <GroupBox Header="保留素材" Tag="recording">
                 <StackPanel>
                     <ui:ToggleSwitch x:Name="SaveMaterialToggle"
-                                     OnContent="保存素材"
-                                     OffContent="保存素材"
+                                     OnContent="保留素材"
+                                     OffContent="保留素材"
                                      Toggled="SaveMaterialToggle_Toggled" />
-                    <StackPanel x:Name="MaterialPathPanel" Margin="0,8,0,0"
-                                Visibility="Collapsed">
-                        <TextBlock Text="素材保存位置" FontSize="12" FontWeight="SemiBold" />
-                        <Grid Margin="0,5,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBox x:Name="SaveMaterialPathBox"
-                                     Height="32" VerticalContentAlignment="Center"
-                                     LostFocus="SaveMaterialPathBox_LostFocus"
-                                     ui:TextBoxHelper.IsDeleteButtonVisible="False" />
-                            <Button Grid.Column="1" Content="选择文件夹…" Margin="8,0,0,0"
-                                    Click="BrowseMaterialPath_Click" />
-                        </Grid>
-                        <TextBlock Margin="0,4,0,0" FontSize="11" Foreground="{DynamicResource MacTextSecondaryBrush}"
-                                   TextWrapping="Wrap"
-                                   Text="仅保存转封装后的 MP4 和 ASS 弹幕，按「主播-直播场次」文件夹保存。" />
-                    </StackPanel>
+                    <TextBlock Margin="0,5,0,0" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap"
+                               Text="投稿成功后，在原录播文件夹保留同名 MP4 和 ASS 弹幕，不额外复制。" />
                 </StackPanel>
             </GroupBox>
 
@@ -356,7 +339,7 @@
                     <Button HorizontalAlignment="Left" Margin="22,6,0,3" Padding="10,5" Click="OpenAcoust" Content="AcoustID 官网 · 申请应用密钥 ↗"/>
                     <CheckBox x:Name="MatchMusic" Content="在线识曲和歌词对时（网易云优先，AudD 每段最多两次 12 秒音频，LRCLIB 查询曲名）" Margin="22,7,0,0" Click="PerformanceOptions"/>
                     <CheckBox x:Name="SendMusic" Content="自动公开转载已确认的歌舞片段，其余保存在歌舞切片目录" Margin="22,7,0,0" Click="PerformanceOptions"/>
-                    <CheckBox x:Name="AutoUploadCheckBox" Content="自动上传 B 站" Margin="0,7,0,0"
+                    <CheckBox x:Name="AutoUploadCheckBox" Content="自动上传 B 站（按开播时间从早到晚，每场先纯净版再弹幕版）" Margin="0,7,0,0"
                               Checked="AutoUploadCheckBox_Changed" Unchecked="AutoUploadCheckBox_Changed"/>
                     <StackPanel Margin="22,8,0,0">
                         <TextBlock Text="自动上传视频标题" FontSize="12" FontWeight="SemiBold" />

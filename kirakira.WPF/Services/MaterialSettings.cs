@@ -6,7 +6,7 @@ using Serilog;
 #nullable enable
 namespace kirakira.WPF.Services
 {
-    /// <summary>录制素材归档设置：只保存转封装 MP4 与 ASS。</summary>
+    /// <summary>投稿成功后在原目录保留转封装 MP4 与 ASS。</summary>
     public static class MaterialSettings
     {
         private static readonly ILogger Logger = Log.ForContext(typeof(MaterialSettings));
@@ -17,7 +17,6 @@ namespace kirakira.WPF.Services
             kirakiraVersion.ProfileName, "material_settings.json");
 
         public static bool Enabled { get; private set; }
-        public static string SavePath { get; private set; } = "";
 
         static MaterialSettings()
         {
@@ -27,7 +26,6 @@ namespace kirakira.WPF.Services
                 var data = JsonConvert.DeserializeObject<Data>(File.ReadAllText(FilePath));
                 if (data == null) return;
                 Enabled = data.Enabled;
-                SavePath = data.SavePath ?? "";
             }
             catch (Exception ex) { Logger.Warning(ex, "[素材] 读取设置失败"); }
         }
@@ -35,12 +33,6 @@ namespace kirakira.WPF.Services
         public static void SetEnabled(bool enabled)
         {
             Enabled = enabled;
-            Save();
-        }
-
-        public static void SetSavePath(string path)
-        {
-            SavePath = (path ?? "").Trim();
             Save();
         }
 
@@ -54,7 +46,6 @@ namespace kirakira.WPF.Services
                     File.WriteAllText(FilePath, JsonConvert.SerializeObject(new Data
                     {
                         Enabled = Enabled,
-                        SavePath = SavePath,
                     }, Formatting.Indented));
                 }
             }
@@ -64,7 +55,6 @@ namespace kirakira.WPF.Services
         private sealed class Data
         {
             public bool Enabled { get; set; }
-            public string SavePath { get; set; } = "";
         }
     }
 }

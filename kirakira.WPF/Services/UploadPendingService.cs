@@ -1,6 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Xml;
 using System.Linq;
 
 #nullable enable
@@ -17,6 +20,7 @@ namespace kirakira.WPF.Services
             public string BasePath { get; set; } = "";
             public string TitleFolder { get; set; } = "";
             public string Title { get; set; } = "";
+            public DateTimeOffset StartTime { get; set; }
             public long RoomId { get; set; }
         }
 
@@ -80,6 +84,7 @@ namespace kirakira.WPF.Services
                             result.Add(new Entry
                             {
                                 BasePath = basePath,
+                                StartTime = RecordingStart(basePath, complete[0].Path),
                                 TitleFolder = titleDir,
                                 Title = Path.GetFileName(titleDir),
                                 RoomId = roomId,
@@ -89,7 +94,29 @@ namespace kirakira.WPF.Services
                 }
                 catch { }
             }
-            return result;
+            return result.OrderBy(x=>x.StartTime).ThenBy(x=>x.BasePath,StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+
+        internal static DateTimeOffset RecordingStart(string path, string output)
+        {
+            var xml=Path.ChangeExtension(path,".xml");
+            if(File.Exists(xml)){
+                try{
+                    using var reader=XmlReader.Create(xml,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,MaxCharactersInDocument=1024*1024});
+                    while(reader.Read()){
+                        if(reader.NodeType!=XmlNodeType.Element || reader.Depth!=1)continue;
+                        if(reader.Name=="d")break;
+                        if(reader.Name.EndsWith("RecordInfo",StringComparison.Ordinal) &&
+                            DateTimeOffset.TryParse(reader.GetAttribute("start_time"),CultureInfo.InvariantCulture,
+                                DateTimeStyles.AssumeLocal,out var started))return started;
+                    }
+                }catch(Exception ex) when(ex is IOException || ex is XmlException || ex is UnauthorizedAccessException){}
+            }
+            var m=Regex.Match(Path.GetFileNameWithoutExtension(path),@"(?<!\d)(20\d{6})[-_](\d{6})(?:[-_](\d{3}))?(?!\d)");
+            if(m.Success && DateTime.TryParseExact(m.Groups[1].Value+m.Groups[2].Value+m.Groups[3].Value.PadRight(3,'0'),
+                "yyyyMMddHHmmssfff",CultureInfo.InvariantCulture,DateTimeStyles.AssumeLocal,out var dt))
+                return new DateTimeOffset(dt);
+            return new DateTimeOffset(File.GetCreationTimeUtc(File.Exists(path)?path:output));
         }
 
         private static string BaseName(string fileName)

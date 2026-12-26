@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.ComponentModel;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -16,7 +17,27 @@ namespace kirakira.WPF.Services
 
         private static readonly ILogger logger = Log.ForContext(typeof(BiliUploadQueue));
 
-        private readonly ConcurrentQueue<Func<Task>> jobs = new ConcurrentQueue<Func<Task>>();
+        private readonly List<(DateTimeOffset? start,Func<Task> run)> jobs = new();
+
+        private bool Take(out Func<Task> job)
+        {
+            lock(jobs)
+            {
+                if(jobs.Count==0){job=null!;return false;}
+                // Keep non-recording jobs in their original slots.
+                int next=0;
+                if(jobs[0].start.HasValue)
+                    for(int i=1;i<jobs.Count;i++)
+                        if(jobs[i].start<jobs[next].start)next=i;
+                job=jobs[next].run;
+                if(next>0) {
+                    for(int i=next-1;i>=0;i--)
+                        if(jobs[i].start.HasValue){jobs[next]=jobs[i];next=i;}
+                }
+                jobs.RemoveAt(0);
+                return true;
+            }
+        }
         private readonly ConcurrentDictionary<string, byte> activeKeys =
             new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
         private int running;
@@ -27,7 +48,7 @@ namespace kirakira.WPF.Services
         public bool IsRunning => Volatile.Read(ref running) != 0;
 
         /// <summary>排队中（不含正在执行的）任务数。</summary>
-        public int PendingCount => jobs.Count;
+        public int PendingCount { get { lock(jobs)return jobs.Count; } }
 
         /// <summary>加入一个任务；若队列空闲会立即开始。</summary>
         public void Enqueue(Func<Task> job) => this.Enqueue(null, job);
@@ -35,7 +56,9 @@ namespace kirakira.WPF.Services
         /// <summary>
         /// 按文件路径去重入队。同一个录播的自动上传/本地扫描不会同时排两次。
         /// </summary>
-        public void Enqueue(string? key, Func<Task> job)
+        public void Enqueue(string? key, Func<Task> job) => Enqueue(key,null,job);
+
+        internal void Enqueue(string? key, DateTimeOffset? start, Func<Task> job)
         {
             if (!string.IsNullOrWhiteSpace(key) && !this.activeKeys.TryAdd(key!, 0))
             {
@@ -43,7 +66,7 @@ namespace kirakira.WPF.Services
                 return;
             }
 
-            jobs.Enqueue(async () =>
+            lock(jobs) jobs.Add((start,async () =>
             {
                 try
                 {
@@ -54,8 +77,8 @@ namespace kirakira.WPF.Services
                     if (!string.IsNullOrWhiteSpace(key))
                         this.activeKeys.TryRemove(key!, out _);
                 }
-            });
-            logger.Information("[上传] 队列加入任务，待处理 {Count}", jobs.Count);
+            }));
+            logger.Information("[上传] 队列加入任务，待处理 {Count}", PendingCount);
             Notify();
             _ = ProcessAsync();
         }
@@ -67,11 +90,11 @@ namespace kirakira.WPF.Services
 
             try
             {
-                while (jobs.TryDequeue(out var job))
+                while (Take(out var job))
                 {
                     try
                     {
-                        logger.Information("[上传] 开始队列任务，剩余 {Count}", jobs.Count);
+                        logger.Information("[上传] 开始队列任务，剩余 {Count}", PendingCount);
                         await job().ConfigureAwait(false);
                     }
                     catch (Exception ex)
@@ -87,7 +110,7 @@ namespace kirakira.WPF.Services
                 running = 0;
                 Notify();
                 // 竞态兜底：处理期间又有人入队
-                if (!jobs.IsEmpty)
+                if (PendingCount>0)
                     _ = ProcessAsync();
             }
         }
