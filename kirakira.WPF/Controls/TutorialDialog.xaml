@@ -65,14 +65,14 @@
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点房间卡片进入直播间。左下角可调音量、开关弹幕和截图。监控室自动排列最多九路，拖动画面换位，右下角单独静音，单击画面进入房间。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="推荐只读取已添加主播的投稿。切换页面会保留列表，想换一批再点刷新。动态只展示本周内容。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="03   录制一场直播"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="先检查录制目录和磁盘空间，再确认卡片显示录制中。监控中表示等待开播。日程表可以跳过某场录制。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="先检查录制目录和磁盘空间，再确认卡片显示录制中。首次开启录制会自动解压独立环境，无需安装 Python。人声分离模型需要另行下载。监控中表示等待开播。日程表可以跳过某场录制。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="最小化后任务继续。关闭时选「最小化到托盘」可以留在后台，退出或安装更新会中断工作。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="04   从一场录播剪出片段"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在工具箱打开时间轴切片，选一场录播。直播中也可以从直播间进入剪辑。拖动时间轴、放大并微调起点和终点，再试听选段。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="打开弹幕才读取对应时段的弹幕并压制。只想留在电脑上，点「导出」。要投稿，先填好标题、选择封面并确认账号，再点「上传」。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="05   看懂精华标签"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="语音分析会给候选段落加标签。点标签查看内容摘要，听不清时可以精细复听。直播会继续追加，录播从头分析。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="基础版提供语音摘录。需要更详细的摘要或更高精度复听时，到「关于」下载对应模型。声纹不足时可能没有人名，多人对话请结合原声判断。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="基础版提供语音摘录。需要更详细的摘要或更高精度复听时，到「设置 → 模型管理」下载对应模型。声纹不足时可能没有人名，多人对话请结合原声判断。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="06   自动歌舞切片"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="先在工具箱检查自动识别和投稿开关。第一次建议关闭自动投稿，选一场录播试跑，逐段检查歌名、翻唱或翻跳、起止点和歌词。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="直播时切换到歌舞面板可查看候选。画面左下已有歌词时会尝试跳过重复字幕。切片优先压制，整场录播排在后面。启用自动投稿可能直接公开发布。"/>

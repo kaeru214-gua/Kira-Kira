@@ -50,7 +50,7 @@
                     <TextBlock Text="本地分析、模型下载与联网范围" FontSize="18" FontWeight="Bold" FontFamily="{DynamicResource MacFontFamily}"/>
                     <TextBlock Margin="0,10,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
-                               Text="房间、偏好、登录状态及任务记录保存在本机。语音转写、声纹比对和摘要在本机处理。声纹特征应当妥善保管，仅处理获准使用的素材。摘要可能误听或混淆说话人，请以原录音为准。检查更新会访问 GitHub，下载可选模型需要联网。查询直播、视频和日历时，客户端会访问相应的网络服务。请勿公开分享配置文件或登录信息。"/>
+                               Text="房间、偏好、登录状态及任务记录保存在本机。语音转写、声纹比对和摘要在本机处理。声纹特征应当妥善保管，仅处理获准使用的素材。摘要可能误听或混淆说话人，请以原录音为准。检查更新会访问 GitHub，录制模式从安装包离线解压独立 Python 环境。可选模型通过 Hugging Face、hf-mirror.com 或 PyTorch 下载，下载请求不附带录播内容。查询直播、视频和日历时，客户端会访问相应的网络服务。请勿公开分享配置文件或登录信息。"/>
                     <TextBlock Margin="0,6,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
                                Text="启用联网识曲后，网易云接收音频指纹或曲名与歌手，AcoustID 接收音频指纹和时长，AudD 可能接收每段最多两次、每次 12 秒的原音频，LRCLIB 接收曲名和歌手。AcoustID 免费服务仅限非商业使用。请勿上传未获授权的素材。&#10;&#10;日程以主播公告为准。网络中断、平台接口变化和磁盘空间不足可能影响录制，请及时备份重要素材。"/>

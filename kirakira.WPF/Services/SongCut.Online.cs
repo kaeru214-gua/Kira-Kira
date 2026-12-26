@@ -92,8 +92,8 @@ namespace kirakira.WPF.Services
         internal string RecognizeVocal(string file,CancellationToken ct,string language,bool isolated,bool quick=false)
         {
             var dir=Path.Combine(AppContext.BaseDirectory,"lib","whisper");
-            var model=quick && File.Exists(Path.Combine(dir,"ggml-base.bin"))?"ggml-base.bin":isolated && End-Start>=3 && File.Exists(Path.Combine(dir,"ggml-large-v3-turbo-q5_0.bin"))?
-                "ggml-large-v3-turbo-q5_0.bin":End-Start>=12 && File.Exists(Path.Combine(dir,"ggml-small-q5_1.bin"))?"ggml-small-q5_1.bin":"ggml-base.bin";
+            var model=(!quick && isolated && End-Start>=3 && ModelDepot.Installed(1))?ModelDepot.Existing(1):
+                !quick && End-Start>=12 && ModelDepot.Installed(0)?ModelDepot.Existing(0):Path.Combine(dir,"ggml-base.bin");
             string stem=Path.Combine(Path.GetTempPath(),"kira-"+Guid.NewGuid().ToString("N"));
             try
             {
@@ -104,7 +104,7 @@ namespace kirakira.WPF.Services
                     cacheKey=model+"-"+language+"-"+quick+BitConverter.ToString(hash.ComputeHash(audio));
                 lock(SpeechCache)if(SpeechCache.TryGetValue(cacheKey,out var saved))return saved;
                 using(var p=Process.Start(new ProcessStartInfo(Path.Combine(dir,"whisper-cli.exe"),
-                    $"-m {model} -bs {(quick?1:3)} -bo {(quick?1:3)} -f \"{stem}.wav\" -of \"{stem}\" -osrt -l {language} -ml 24 -sow -sns -t {Math.Max(1,Math.Min(quick?5:6,Environment.ProcessorCount-1))} -np")
+                    $"-m \"{model}\" -bs {(quick?1:3)} -bo {(quick?1:3)} -f \"{stem}.wav\" -of \"{stem}\" -osrt -l {language} -ml 24 -sow -sns -t {Math.Max(1,Math.Min(quick?5:6,Environment.ProcessorCount-1))} -np")
                     {WorkingDirectory=dir,CreateNoWindow=true,UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true}))
                 using(ct.Register(()=>{try { p.Kill(); } catch(InvalidOperationException) {} }))
                 {

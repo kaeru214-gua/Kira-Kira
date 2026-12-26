@@ -122,7 +122,14 @@ namespace kirakira.WPF.Pages
 
             this.GeneralScroll.Visibility = Visibility.Collapsed;
             this.SettingsSectionHost.Visibility = Visibility.Visible;
-            if (index == 2)
+            if(index==5)
+            {
+                this.hostedSkinPage?.DetachHosting();
+                this.hostedSkinPage=null;
+                this.SettingsSectionHost.Content=new ModelPanel();
+                this.SettingsSectionHost.Tag="models";
+            }
+            else if (index == 2)
             {
                 this.hostedSkinPage?.DetachHosting();
                 this.hostedSkinPage = null;

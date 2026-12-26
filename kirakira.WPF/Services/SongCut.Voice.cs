@@ -16,13 +16,7 @@ namespace kirakira.WPF.Services
         public string VoiceReport="";
         internal bool ReviewVoice;
         static readonly SemaphoreSlim VoiceGate=new SemaphoreSlim(1,1);
-        static string Python()
-        {
-            string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Programs","Python","Python310","python.exe");
-            if(File.Exists(path)) return path;
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Python310","python.exe");
-        }
+        static string Python()=>RecordingModeSettings.AutoRecordEnabled?ModelDepot.Python:string.Empty;
         public static void PrepareLibrary()
         {
             Directory.CreateDirectory(Path.Combine(Library,"原唱"));
@@ -57,6 +51,7 @@ namespace kirakira.WPF.Services
         public async Task AnalyzeVoice(string file,CancellationToken token)
         {
             var room=Room(file);
+            if(!File.Exists(Python()) || !ModelDepot.Installed(3)){VoiceReport="请在录制模式的模型管理中准备环境和人声分离模型";ReviewVoice=true;return;}
             if(room=="") { VoiceReport="未识别房间"; ReviewVoice=true; return; }
             await VoiceGate.WaitAsync(token).ConfigureAwait(false);
             try
@@ -73,6 +68,7 @@ namespace kirakira.WPF.Services
                     WorkingDirectory=folder,UseShellExecute=false,CreateNoWindow=true,
                     RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true};
                 startInfo.EnvironmentVariables.Remove("PYTHONPATH");
+                startInfo.EnvironmentVariables["KIRA_DEMUCS"]=ModelDepot.Existing(3);
                 using(var proc=Process.Start(startInfo))
                 using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(token))
                 using(timeout.Token.Register(()=>{try{proc.Kill();}catch(InvalidOperationException){}}))

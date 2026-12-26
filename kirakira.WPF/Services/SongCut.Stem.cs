@@ -22,13 +22,13 @@ namespace kirakira.WPF.Services
         {
             var dir=Path.Combine(AppContext.BaseDirectory,"lib","perform");
             if(End-Start>1800 || End<=Start || !File.Exists(Python()) ||
-                !File.Exists(Path.Combine(dir,"demucs.pt")) || !File.Exists(Path.Combine(dir,"stem.py")))return null;
+                !File.Exists(ModelDepot.Existing(3)) || !File.Exists(Path.Combine(dir,"stem.py")))return null;
             string mix=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".wav"), vocal=mix+".voice.wav";
             bool keep=false;
             StemGate.Wait(ct);
             try{
                 Run(Path.GetDirectoryName(file), $@"-ss {Start} -i ""{file}"" -t {End-Start} -vn -ar 44100 -ac 2 -c:a pcm_s16le ""{mix}""",s=>s.CopyTo(Stream.Null),ct);
-                using(var p=Process.Start(new ProcessStartInfo(Python(), $@"stem.py ""{mix}"" ""{vocal}"""){
+                using(var p=Process.Start(new ProcessStartInfo(Python(), $@"stem.py ""{mix}"" ""{vocal}"" ""{ModelDepot.Existing(3)}"""){
                     WorkingDirectory=dir,CreateNoWindow=true,UseShellExecute=false,RedirectStandardError=true}))
                 using(ct.Register(()=>{try{p.Kill();}catch(InvalidOperationException){}})){
                     var drain=p.StandardError.BaseStream.CopyToAsync(Stream.Null);

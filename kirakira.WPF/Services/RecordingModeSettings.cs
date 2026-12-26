@@ -69,6 +69,7 @@ namespace kirakira.WPF.Services
         public static void ApplyTo(IRecorder? recorder)
         {
             if (recorder == null) return;
+            ModelDepot.OnMode(AutoRecordEnabled);
             foreach (var room in recorder.Rooms) room.RoomConfig.AutoRecord = AutoRecordEnabled;
             recorder.SaveConfig();
         }

@@ -71,25 +71,6 @@ namespace kirakira.WPF.Pages
             catch(Exception ex){Serilog.Log.Debug(ex,"跳过本次启动检查");}
         }
         private bool Busy()=> VideoCompressService.IsRunning || (DataContext as kirakira.Core.IRecorder)?.Rooms.Any(x=>x.Recording)==true;
-        private async void Model_Click(object sender,RoutedEventArgs e)
-        {
-            if(downloading)return;
-            var index=int.Parse((string)((FrameworkElement)sender).Tag);
-            var file=new[]{"ggml-small-q5_1.bin","ggml-large-v3-turbo-q5_0.bin","story.gguf","demucs.pt"}[index];
-            var sha=new[]{"AE85E4A935D7A567BD102FE55AFC16BB595BDB618E11B2FC7591BC08120411BB","394221709CD5AD1F40C46E6031CA61BCE88931E6E088C188294C6D5A55FFA7E2","B139949C5BD74937AD8ED8C8CF3D9FFB1E99C866C823204DC42C0D91FA181897","A004B2790D73FFEAA535DB458A1A79B539DFDBAFBCCC31F275D07E632EBD7816"}[index];
-            var url=index==3?"https://download.pytorch.org/torchaudio/models/hdemucs_high_trained.pt":index==2?"https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf":"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"+file;
-            var path=Path.Combine(AppContext.BaseDirectory,"lib",index==3?"perform":index==2?"Story":"whisper",file);
-            if(File.Exists(path)){UpdateStatusText.Text="该模型已安装";return;}
-            downloading=true;
-            try{
-                UpdateStatusText.Text="正在连接模型仓库…";
-                Directory.CreateDirectory(Path.GetDirectoryName(path));
-                await SelfUpdater.Fetch(url,path,"sha256:"+sha,new Progress<int>(p=>UpdateStatusText.Text="模型下载中 "+p+"%"));
-                UpdateStatusText.Text="模型校验通过，下次分析自动使用";
-            }
-            catch(Exception ex){UpdateStatusText.Text="下载失败，基础功能仍可用。"+ex.Message;}
-            finally{downloading=false;}
-        }
         private async void CheckUpdate_Click(object sender,RoutedEventArgs e)
         {
             if(downloading)return;

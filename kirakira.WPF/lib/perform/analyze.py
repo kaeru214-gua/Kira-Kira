@@ -53,7 +53,7 @@ def motion():
 
 device='cuda' if torch.cuda.is_available() else 'cpu'
 model=torchaudio.models.hdemucs_high(sources=['drums','bass','other','vocals'])
-model.load_state_dict(torch.load(root/'demucs.pt',map_location='cpu',weights_only=True))
+model.load_state_dict(torch.load(Path(os.environ.get('KIRA_DEMUCS',root/'demucs.pt')),map_location='cpu',weights_only=True))
 model.eval().to(device)
 @torch.inference_mode()
 def voices(path,start,duration):

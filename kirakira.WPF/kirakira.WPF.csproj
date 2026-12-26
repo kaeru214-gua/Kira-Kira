@@ -428,7 +428,7 @@
     <Compile Include="Services\CompressRecoveryService.cs" />
     <Compile Include="Services\TimelineClip.cs" />
     <Compile Include="Services\SongCut.Speakers.cs" />
-    <Compile Include="Services\StoryDigest.cs" />
+    <Compile Include="Services\StoryDigest.cs" /><Compile Include="Services\ModelDepot.cs" /><Compile Include="Pages\ModelPanel.cs" />
     <Compile Include="Pages\PlaybackPage.Local.cs" />
     <Compile Include="Services\RecordingRepair.cs" />
     <Compile Include="Services\MaterialSettings.cs" />

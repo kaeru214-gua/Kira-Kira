@@ -103,7 +103,7 @@
                     <ListBoxItem Visibility="Collapsed" IsEnabled="False" Content="外观与缩放" Padding="4,6" />
                     <ListBoxItem Content="声明" Padding="4,6" />
                     <ListBoxItem Content="日志" Padding="4,6" />
-                    <ListBoxItem Content="关于" Padding="4,6" />
+                    <ListBoxItem Content="关于" Padding="4,6" /><ListBoxItem Content="模型管理" Padding="4,6" />
                 </ListBox>
             </StackPanel>
         </Border>

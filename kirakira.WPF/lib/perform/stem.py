@@ -7,7 +7,7 @@ import torch, torchaudio
 torch.set_num_threads(4)
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 model = torchaudio.models.hdemucs_high(sources=['drums','bass','other','vocals'])
-model.load_state_dict(torch.load(Path(__file__).with_name('demucs.pt'), map_location='cpu', weights_only=True))
+model.load_state_dict(torch.load(Path(sys.argv[3]) if len(sys.argv)>3 else Path(__file__).with_name('demucs.pt'), map_location='cpu', weights_only=True))
 model.eval().to(device)
 with torch.inference_mode(), wave.open(sys.argv[1]) as src, wave.open(sys.argv[2],'wb') as dst:
     assert (src.getframerate(),src.getnchannels(),src.getsampwidth()) == (44100,2,2)

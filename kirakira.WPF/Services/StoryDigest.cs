@@ -16,7 +16,7 @@ namespace kirakira.WPF.Services
         static readonly SemaphoreSlim Gate=new SemaphoreSlim(Environment.ProcessorCount>=8?2:1);
         internal static int Capacity(bool busy)=>busy||Environment.ProcessorCount<8?1:2;
         static readonly string Cli=Path.Combine(Root,"llama-completion.exe");
-        static readonly string Model=Path.Combine(Root,"story.gguf");
+        static string Model=>ModelDepot.Existing(2);
         internal static bool Ready=>File.Exists(Cli)&&File.Exists(Model);
         static readonly Regex Noise=new Regex(@"哈{2,}|呵{2,}|(哎呀){2,}|(.)\2{2,}|^(嗯|啊|就是|那个)+");
         static readonly Regex Detail=new Regex("突然|原来|没想到|居然|因为|所以|发现|结果|后来|最后|然后|拿到|抢|送给|以为|跑到|变成|但是|有一次|小时候|原來|結果|後來|發現|搶");
