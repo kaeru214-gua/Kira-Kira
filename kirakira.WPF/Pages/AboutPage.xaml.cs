@@ -20,6 +20,56 @@ namespace kirakira.WPF.Pages
         }
 
         private static bool downloading;
+        private static int checkedAtStartup;
+        internal static async Task CheckAtStartup(kirakira.Core.IRecorder recorder)
+        {
+            if(System.Threading.Interlocked.Exchange(ref checkedAtStartup,1)!=0)return;
+            try
+            {
+                var info=await GitHubReleaseService.GetLatestAsync();
+                var host=Application.Current?.MainWindow;
+                if(host==null || info==null || downloading ||
+                   !GitHubReleaseService.IsNewer(info.TagName,kirakiraVersion.FullSemVer))return;
+                bool BusyNow()=>VideoCompressService.IsRunning || recorder.Rooms.Any(r=>r.Recording);
+                void Notify()
+                {
+                    if(!host.IsVisible || host.WindowState==WindowState.Minimized || !host.IsActive)
+                    {
+                        host.Activated+=OnActive;
+                        return;
+                    }
+                    _=Prompt();
+                }
+                void OnActive(object s,EventArgs e)
+                {
+                    host.Activated-=OnActive;
+                    host.Dispatcher.BeginInvoke(new Action(Notify));
+                }
+                async Task Prompt()
+                {
+                    if(downloading)return;
+                    downloading=true;
+                    try
+                    {
+                        var question=$"检测到新版本 {info.TagName}，当前版本为 {kirakiraVersion.FullSemVer}。\n\n确认后将下载安装并重启。请先完成上传等任务。\n\n现在更新吗？";
+                        if(MessageBox.Show(host,question,"Kira Kira 更新",MessageBoxButton.OKCancel,MessageBoxImage.Information)!=MessageBoxResult.OK)return;
+                        if(BusyNow()){MessageBox.Show(host,"录制或压制正在进行，请完成后到「关于」检查更新。");return;}
+                        var title=host.Title;
+                        try
+                        {
+                            var progress=new Progress<int>(p=>{if(downloading)host.Title=$"Kira Kira · 下载更新 {p}%";});
+                            if(!await SelfUpdater.DownloadAndApplyAsync(info,progress,BusyNow))
+                                MessageBox.Show(host,"未能完成更新，请稍后在「关于」重试。");
+                        }
+                        finally{if(host.IsLoaded)host.Title=title;}
+                    }
+                    catch(Exception ex){Serilog.Log.Warning(ex,"启动更新失败");}
+                    finally{downloading=false;}
+                }
+                Notify();
+            }
+            catch(Exception ex){Serilog.Log.Debug(ex,"跳过本次启动检查");}
+        }
         private bool Busy()=> VideoCompressService.IsRunning || (DataContext as kirakira.Core.IRecorder)?.Rooms.Any(x=>x.Recording)==true;
         private async void Model_Click(object sender,RoutedEventArgs e)
         {

@@ -417,11 +417,12 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                                 new kirakira.WPF.Controls.FollowImport(recorder,session){Owner=Application.Current.MainWindow}.ShowDialog();
                             if (!onboarding && !CommandArgumentHide)
                             {
-                                _ = this.ShowUpdateNoticeOnceAsync();
+                                await this.ShowUpdateNoticeOnceAsync();
                             }
 
                             if (CommandArgumentHide)
                                 Application.Current.MainWindow.WindowState = WindowState.Minimized;
+                            await AboutPage.CheckAtStartup(recorder);
                         }));
                     });
 

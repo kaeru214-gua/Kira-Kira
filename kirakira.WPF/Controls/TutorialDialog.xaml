@@ -78,7 +78,7 @@
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="直播时切换到歌舞面板可查看候选。画面左下已有歌词时会尝试跳过重复字幕。切片优先压制，整场录播排在后面。启用自动投稿可能直接公开发布。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="07   排查与更新"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="没有房间先检查登录与房间号。没有弹幕先确认同场弹幕文件存在。识曲失败时检查网络与服务额度，安装语音模型不会扩大在线曲库。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「关于」点检查更新，确认后会下载安装并重启。请先等录制、压制和上传结束。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="每次启动会自动检查一次更新。发现新版时点确认即可下载安装并重启，取消可稍后在「关于」手动检查。请先等录制、压制和上传结束。"/>
 <Border Background="{DynamicResource MacFieldBrush}" CornerRadius="8" Padding="14,10" Margin="0,8,0,4"><TextBlock Style="{StaticResource TutorialText}" Foreground="{DynamicResource MacTextPrimaryBrush}" Text="你已经读到这里了。首次使用请选择下方模式。想重看某一步，打开「设置 → 声明 → 打开使用教程」。"/></Border></StackPanel>
 </ScrollViewer>
 
