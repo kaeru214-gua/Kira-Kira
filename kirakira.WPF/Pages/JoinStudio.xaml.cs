@@ -36,6 +36,7 @@ namespace kirakira.WPF.Pages
         Player player=>stream?.Player;
         double Total=>plan?.Total??0;
         static string Time(double t)=>$"{(int)(t/3600):00}:{(int)(t/60)%60:00}:{(int)t%60:00}";
+        static string Removed(double seconds)=>seconds<60?$"{seconds:0.###} 秒":Time(seconds);
         static string Num(double t)=>t.ToString("0.######",CultureInfo.InvariantCulture);
 
         internal event EventHandler BackRequested;
@@ -58,7 +59,7 @@ namespace kirakira.WPF.Pages
         void Leave(){
             timer.Stop();
             if(Track.IsMouseCaptured)Track.ReleaseMouseCapture();
-            if(stream!=null){StopVideo();Empty.Text="点击播放继续预览";}
+            if(stream!=null || PreviewHost.Children.Count!=0){StopVideo();Empty.Text="点击播放继续预览";}
         }
         void FitPreview(object s,SizeChangedEventArgs e){
             double unit=Math.Min(e.NewSize.Width/16,e.NewSize.Height/9);
@@ -80,6 +81,23 @@ namespace kirakira.WPF.Pages
         void Add(object s,RoutedEventArgs e){
             var picker=new Microsoft.Win32.OpenFileDialog{Multiselect=true,Filter="视频|"+Extensions};
             if(picker.ShowDialog(Window.GetWindow(this))==true)Insert(picker.FileNames);
+        }
+        UpdateResume restoring;
+        internal void SaveWorkspace(UpdateResume state){
+            state.Sources=paths.ToArray();
+            state.Detect=Detect.IsChecked==true;
+            state.HD=Quality.SelectedIndex==1;
+            state.Speed=Speed.SelectedIndex;
+            state.Selected=active;
+            state.Original=original;
+            state.Position=original && plan!=null ? position-plan.Starts[active] : position;
+        }
+        internal void RestoreWorkspace(UpdateResume state){
+            Detect.IsChecked=state.Detect;
+            Quality.SelectedIndex=state.HD?1:0;
+            Speed.SelectedIndex=Math.Max(0,Math.Min(Speed.Items.Count-1,state.Speed));
+            restoring=state;
+            Insert(state.Sources);
         }
         internal void Insert(string[] files){
             if(export!=null)return;
@@ -130,6 +148,7 @@ namespace kirakira.WPF.Pages
             Now.Text="视频预览";Status.Text="添加录播后开始分析";Empty.Text="添加视频后自动预览";
             ReportState?.Invoke(paths.Count==0?"拖入多段录播，预览并自动对齐重复片段":$"已添加 {paths.Count} 段录播");
             if(paths.Count==0)return;
+            var resume=restoring;restoring=null;
             var files=paths.ToArray();
             bool detect=Detect.IsChecked==true;
             using var job=CancellationTokenSource.CreateLinkedTokenSource(VideoCompressService.ClosingToken, CancellationToken.None);
@@ -145,27 +164,50 @@ namespace kirakira.WPF.Pages
                     job.Token.ThrowIfCancellationRequested();
                     if(!ModelDepot.Installed(4))throw new InvalidOperationException(ModelDepot.State[4]??"请在录制模式中准备离线运行环境");
                 }
-                await Task.Run(()=>OverlapJoin.Prepare(files,detect,job.Token,
+                var result=await Task.Run(()=>OverlapJoin.Prepare(files,detect,job.Token,
                     msg=>Update(()=>Status.Text=msg), snapshot=>Update(()=>{
-                        bool first=plan==null;
-                        double local=first?0:position-plan.Starts[active];
+                        if(plan!=null || snapshot.IsFinal || resume!=null)return;
                         plan=snapshot;
-                        int selected=first?Math.Max(0,Clips.SelectedIndex):active;
+                        int selected=Math.Max(0,Clips.SelectedIndex);
                         List(selected);Draw();
-                        if(first){Play.IsEnabled=true;Preview(selected,0,true);}
-                        else{Seek(plan.Starts[active]+local,playing);}
+                        Play.IsEnabled=true;
+                        Preview(selected,0,true);
                     })));
                 if(scan!=job || closed || job.IsCancellationRequested)return;
+                if(!ReferenceEquals(plan,result)){
+                    bool first=plan==null;
+                    double local=first?0:position-plan.Starts[active];
+                    plan=result;
+                    int selected=first?Math.Max(0,Clips.SelectedIndex):active;
+                    List(selected);Draw();Play.IsEnabled=true;
+                    if(resume!=null){
+                        int i=Math.Max(0,Math.Min(paths.Count-1,resume.Selected));
+                        active=i;original=resume.Original;
+                        position=Math.Max(0,Math.Min(Total,original?plan.Starts[i]+Math.Min(plan.Ends[i]-plan.Starts[i],resume.Position):resume.Position));
+                        changing=true;Clips.SelectedIndex=i;changing=false;Mark();
+                        Empty.Text="已恢复上次位置，点击播放继续预览";
+                    }else if(first)Preview(selected,0,true);
+                    else if(original){
+                        // The source has not changed. Keep the decoder and only shift its clock.
+                        double shift=plan.Starts[active]+local-position;
+                        position+=shift;origin+=shift;playEnd=plan.Ends[active];Mark();
+                    }else Seek(plan.Starts[active]+local,playing);
+                }
                 Export.IsEnabled=files.Length>=2;
-                Status.Text=files.Length==1?"继续添加录播即可拼接":$"共 {files.Length} 段，选用 {plan.Kept.Length} 个素材，去重 {Time(plan.Skips.Sum())}。点击素材查看原片，点击轨道预览导出内容。";
+                if(files.Length>1)ReportState?.Invoke(detect?$"比对完成 · {files.Length} 段 · 去重 {Removed(plan.Skips.Sum())}":"按列表顺序拼接 · 自动去重已关闭");
+                Status.Text=files.Length==1?"继续添加录播即可拼接":$"共 {files.Length} 段，选用 {plan.Kept.Length} 个素材，去重 {Removed(plan.Skips.Sum())}。点击素材查看原片，点击轨道预览导出内容。";
             }catch(OperationCanceledException){}
             catch(Exception ex){if(scan==job && !closed){Status.Text="检测失败 · "+ex.Message;Retry.Visibility=Visibility.Visible;}}
             finally{if(scan==job){scan=null;StopDetection.Visibility=Work.Visibility=Visibility.Collapsed;}}
         }
 
         void StopVideo(){
-            stream?.Dispose();stream=null;
-            View.Visibility=Visibility.Collapsed;
+            // A VideoView owns a foreground window that cannot be shown again
+            // after Unloaded. Never carry it across navigation or a new stream.
+            var old=stream;
+            stream=null;
+            try { old?.Dispose(); }
+            finally { PreviewHost.Children.Clear(); }
             playing=false;Play.Content="播放";
         }
         void Preview(int i,double local,bool autoplay,bool raw=true){
@@ -181,8 +223,9 @@ namespace kirakira.WPF.Pages
             if(!IsVisible || !IsLoaded){Empty.Text="点击播放继续预览";return;}
             try{
                 rate=Speed.SelectedIndex+1;
-                View.Visibility=Visibility.Visible;
-                stream=new PreviewStream(View,paths[i],local,Quality.SelectedIndex==1,rate,plan.Fps,length:Math.Max(1/plan.Fps,playEnd-origin));
+                var view=new LibVLCSharp.WPF.VideoView();
+                PreviewHost.Children.Add(view);
+                stream=new PreviewStream(view,paths[i],local,Quality.SelectedIndex==1,rate,plan.Fps,length:Math.Max(1/plan.Fps,playEnd-origin));
                 playing=autoplay;Play.Content=playing?"暂停":"播放";
             }catch(Exception ex){StopVideo();Empty.Text="预览失败 · "+ex.Message;}
         }
@@ -245,7 +288,7 @@ namespace kirakira.WPF.Pages
         void Draw(){
             if(Track==null)return;
             Track.Children.Clear();cursor=null;
-            Summary.Text=plan==null?"视频轨道":$"视频轨道    {paths.Count} 段    ·    {Time(Total)}    ·    去重 {Time(plan.Skips.Sum())}";
+            Summary.Text=plan==null?"视频轨道":$"视频轨道    {paths.Count} 段    ·    {Time(Total)}    ·    {(scan!=null && !plan.IsFinal && Detect.IsChecked==true && paths.Count>1?"全片检测中":Detect.IsChecked==true?"去重 "+Removed(plan.Skips.Sum()):"自动去重已关闭")}";
             double width=Math.Max(1,Scroll.ViewportWidth-1);
             Track.Width=width;Track.Height=1;
             TrackHint.Visibility=plan==null?Visibility.Visible:Visibility.Collapsed;

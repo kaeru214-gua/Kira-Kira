@@ -1,7 +1,6 @@
 <UserControl x:Class="kirakira.WPF.Pages.JoinStudio"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
  Foreground="{DynamicResource MacTextPrimaryBrush}" FontFamily="{DynamicResource MacFontFamily}"
  AllowDrop="True" Background="Transparent" PreviewDrop="Dropped" PreviewDragOver="Dragging" FontSize="13">
  <UserControl.Resources>
@@ -107,7 +106,7 @@
       <Border x:Name="Screen" Background="{DynamicResource MacHoverBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="6">
        <Grid>
         <TextBlock x:Name="Empty" Margin="6" TextWrapping="Wrap" TextAlignment="Center" Text="添加视频后自动预览" Foreground="{DynamicResource MacTextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-        <vlc:VideoView x:Name="View" Visibility="Collapsed"/>
+        <Grid x:Name="PreviewHost"/>
        </Grid>
       </Border>
      </Grid>

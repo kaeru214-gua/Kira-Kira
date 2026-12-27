@@ -136,6 +136,7 @@
     <Compile Include="Services\BiliUploadSession.cs" />
     <Compile Include="Services\BiliUploadQueue.cs" />
     <Compile Include="Services\GitHubReleaseService.cs" />
+    <Compile Include="Services\UpdateResume.cs" />
     <Compile Include="Services\SelfUpdater.cs" />
     <Compile Include="Services\OverlapJoin.cs" />
     <Compile Include="Services\SongCut.Cast.cs" />

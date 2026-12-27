@@ -415,6 +415,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                     foreach (var r in recorder.Rooms)
                         SubscribeClip(r);
 
+                    var resume=UpdateResume.Take(GitHubReleaseService.NormalizeTag(kirakiraVersion.FullSemVer));
                     _ = Task.Run(async () =>
                     {
                         await Task.Delay(150);
@@ -437,6 +438,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
 
                             if (CommandArgumentHide)
                                 Application.Current.MainWindow.WindowState = WindowState.Minimized;
+                            RestoreWorkspace(resume);
                             await AboutPage.CheckAtStartup(recorder);
                         }));
                     });
@@ -445,7 +447,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
 
                     // 启动后恢复上次未完成的压制任务，并补合并最近断流分段。
                     if (Environment.GetEnvironmentVariable("KIRAKIRA_NO_BACKGROUND_TASKS")=="1") break;
-                    CompressSession.Instance.RestorePending();
+                    await Dispatcher.InvokeAsync(()=>CompressSession.Instance.RestorePending(resume));
                     _ = Task.Run(async () =>
                     {
                         await Task.Delay(8000).ConfigureAwait(false);
@@ -512,6 +514,32 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             }
             if (sender is DockIcon { Tag: string tag })
                 this.NavigateToPage(tag);
+        }
+
+        internal void SaveWorkspace(UpdateResume state)
+        {
+            var tag=MainFrame.Content?.GetType().Name;
+            if(tag=="AboutPage" || tag=="SettingsPage")
+                tag=history.FirstOrDefault(x=>x!="AboutPage" && x!="SettingsPage")??tag;
+            state.Page=tag;
+            if(pageCache.TryGetValue(nameof(ToolboxAutoFixPage),out var page) && page is ToolboxAutoFixPage fix)
+                fix.SaveWorkspace(state);
+        }
+
+        private void RestoreWorkspace(UpdateResume? state)
+        {
+            if(state==null)return;
+            try{
+                if(state.Sources?.Length>0){
+                    if(!pageCache.TryGetValue(nameof(ToolboxAutoFixPage),out var page)){
+                        page=new ToolboxAutoFixPage();
+                        pageCache[nameof(ToolboxAutoFixPage)]=page;
+                    }
+                    ((ToolboxAutoFixPage)page).RestoreWorkspace(state);
+                }
+                if(!string.IsNullOrEmpty(state.Page) && PageMap.ContainsKey(state.Page) && state.Page!="PlaybackPage")
+                    NavigateToPage(state.Page);
+            }catch(Exception ex){logger.Warning(ex,"[更新] 恢复页面失败");}
         }
 
         internal void NavigateToPage(string tag)
@@ -1204,7 +1232,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
 
         private async Task AutoUploadLocalAsync(string work, TimeSpan minAge)
         {
-            if (!BiliUploadSettings.AutoUploadEnabled) return;
+            if (CompressSession.Instance.WaitingForUpdate || !BiliUploadSettings.AutoUploadEnabled) return;
             var entries = UploadPendingService.Find(work, TimeSpan.FromDays(30), minAge);
             if (entries.Count > 0)
                 logger.Information("[上传] 本地扫描发现 {Count} 个未上传录播", entries.Count);

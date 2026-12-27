@@ -1,4 +1,5 @@
 ﻿"""Timeline matcher. Full-duration audio envelope and video keyframes."""
+import zipfile
 import os, sys, json, re, tempfile, subprocess, hashlib, time
 from pathlib import Path
 os.environ["OPENBLAS_NUM_THREADS"]="1"
@@ -63,28 +64,37 @@ def features(stem,dest):
 
 def scan(ff,p,has_sound,duration,index):
     dest=fingerprint(p)
-    if not dest.exists():
-        with tempfile.TemporaryDirectory(dir=CACHE) as d:
-            stem=Path(d)/'sample'
-            cmd=[ff,'-nostdin','-hide_banner','-nostats','-progress','pipe:1','-skip_frame','nokey','-threads','2','-i',str(p),
-                '-map','0:v:0','-vf','scale=16:10:flags=area,format=gray,showinfo','-vsync','0','-f','rawvideo',str(stem)+'.gray']
-            if has_sound:cmd+=['-map','0:a:0','-ac','1','-ar','2000','-af','aresample=async=1:first_pts=0','-f','s16le',str(stem)+'.pcm']
-            with open(str(stem)+'.info','wb') as log:
-                with subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW) as proc:
-                    try:
-                        for line in proc.stdout:
-                            if os.name=="nt":
-                                import ctypes
-                                if ctypes.windll.kernel32.WaitForSingleObject(parent_handle,0)==0:raise InterruptedError()
-                            if line.startswith(b'out_time_us=') and line[12:].strip().isdigit():
-                                say('P',index,min(99,int(float(line[12:])/10000/duration)))
-                    finally:
-                        if proc.poll() is None:
-                            try:proc.wait(timeout=2)
-                            except subprocess.TimeoutExpired:proc.kill()
-                    if proc.wait():raise ValueError("解码失败，请检查原片")
-            features(stem,dest)
-            if fingerprint(p)!=dest:raise ValueError("录播仍在写入，请完成录制后重试")
+    if dest.exists():
+        try:
+            with np.load(dest,allow_pickle=False) as f:
+                e,t,g=f['e'],f['t'],f['g']
+                if (g.shape==(len(t),160) and len(t) and np.all(np.isfinite(t))
+                        and np.all(np.diff(t)>=0) and np.all(np.isfinite(e))
+                        and (not has_sound or len(e)>0)):
+                    return e,t,g.astype(np.float32),duration
+        except (OSError,ValueError,KeyError,EOFError,zipfile.BadZipFile):
+            pass
+    with tempfile.TemporaryDirectory(dir=CACHE) as d:
+        stem=Path(d)/'sample'
+        cmd=[ff,'-nostdin','-hide_banner','-nostats','-progress','pipe:1','-skip_frame','nokey','-threads','2','-i',str(p),
+            '-map','0:v:0','-vf','scale=16:10:flags=area,format=gray,showinfo','-vsync','0','-f','rawvideo',str(stem)+'.gray']
+        if has_sound:cmd+=['-map','0:a:0','-ac','1','-ar','2000','-af','aresample=async=1:first_pts=0','-f','s16le',str(stem)+'.pcm']
+        with open(str(stem)+'.info','wb') as log:
+            with subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW) as proc:
+                try:
+                    for line in proc.stdout:
+                        if os.name=="nt":
+                            import ctypes
+                            if ctypes.windll.kernel32.WaitForSingleObject(parent_handle,0)==0:raise InterruptedError()
+                        if line.startswith(b'out_time_us=') and line[12:].strip().isdigit():
+                            say('P',index,min(99,int(float(line[12:])/10000/duration)))
+                finally:
+                    if proc.poll() is None:
+                        try:proc.wait(timeout=2)
+                        except subprocess.TimeoutExpired:proc.kill()
+                if proc.wait():raise ValueError("解码失败，请检查原片")
+        features(stem,dest)
+        if fingerprint(p)!=dest:raise ValueError("录播仍在写入，请完成录制后重试")
     with np.load(dest) as f:
         return f['e'],f['t'],f['g'].astype(np.float32),duration
 
@@ -119,7 +129,77 @@ def video_candidates(a,b):
     peaks=find_peaks(c,distance=3)[0]
     return [(i+1-len(y))*.5 for i in peaks[np.argsort(c[peaks])[-6:]] if c[i]>0]
 
-def match(a,b):
+def short_match(a,b):
+    # Check both orientations, including non-adjacent and out-of-order files.
+    # Require a unique audio peak AND timestamp-aligned pictures. This covers
+    # short GOPs which were excluded by the six-second long-match gate.
+    x,y=a[0],b[0]
+    if min(len(x),len(y))<HZ:return []
+    limit=min(len(x),len(y),8*HZ)
+    u,v=x[-limit:].astype('d'),y[:limit].astype('d')
+    n=np.arange(HZ,limit+1)
+    cross=np.correlate(u,v,'full')[2*limit-1-n]
+    aa=np.cumsum(u[::-1]**2)[n-1]
+    bb=np.cumsum(v**2)[n-1]
+    rho=cross/np.sqrt(1.e-7+aa*bb)
+    possible=np.flatnonzero((rho>.78)&(np.minimum(aa,bb)>n*.004))
+    out=[]
+    for idx in possible[np.argsort(rho[possible])[::-1][:12]]:
+        k=int(n[idx])
+        d=(len(x)-k)/HZ
+        end=min(a[3]-d,b[3])
+        if end<.9:continue
+        ids=np.flatnonzero((b[1]>=0)&(b[1]<end))
+        if not len(ids):continue
+        times=b[1][ids]+d
+        near=np.searchsorted(a[1],times)
+        errors=np.full(len(ids),255.)
+        for offset in (-1,0):
+            ix=np.clip(near+offset,0,len(a[1])-1)
+            diff=np.abs(a[2][ix]-b[2][ids]).mean(axis=1)
+            errors=np.minimum(errors,np.where(abs(a[1][ix]-times)<.09,diff,255.))
+        if (errors<7).mean()<.8 or (len(ids)==1 and (errors[0]>2 or rho[idx]<.93)):continue
+        # Reject a single shared transient surrounded by unrelated audio.
+        blocks=np.array_split(np.arange(k),3)
+        scores=[np.dot(u[-k:][j],v[j])/(1.e-7+np.linalg.norm(u[-k:][j])*np.linalg.norm(v[j])) for j in blocks]
+        if sum(r>.58 for r in scores)<2 or min(scores)<-.1:continue
+        pic=float((errors<7).mean())
+        out.append((.65*rho[idx]+.35*pic,d,end,float(rho[idx]),pic,1.,0,3))
+    return out
+
+def aligned_frames(ff,paths,d,lo,hi):
+    # Different GOPs can sample opposite sides of every cut in a fast scene.
+    # Only for a strong audio match, decode at identical times on both clocks.
+    span=hi-lo
+    length=min(5.,span-.15)
+    if length<1:return 0.
+    def sample(p,start):
+        cmd=[ff,'-nostdin','-v','error','-ss',f'{start:.6f}','-threads','2',
+             '-i',str(p),'-t',f'{length:.6f}','-map','0:v:0','-an','-vf',
+             'fps=4,scale=32:18:flags=area,format=gray','-f','rawvideo','pipe:1']
+        with subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                              creationflags=subprocess.CREATE_NO_WINDOW) as proc:
+            try:
+                data,_=proc.communicate(timeout=60)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                return None
+        if proc.returncode or len(data)%576:return None
+        return np.frombuffer(data,np.uint8).reshape(-1,576).astype('f')
+    quality=[]
+    for at in np.linspace(lo+.05,hi-length-.05,3 if span>=14 else 1):
+        x,y=sample(paths[0],at+d),sample(paths[1],at)
+        if x is None or y is None:return 0.
+        n=min(len(x),len(y))
+        if n<max(4,3*length):return 0.
+        # Ignore uniform black frames as evidence of a duplicate.
+        keep=(x[:n].std(axis=1)>5)&(y[:n].std(axis=1)>5)
+        if keep.sum()<3:continue
+        quality.append(float((np.abs(x[:n]-y[:n]).mean(axis=1)[keep]<14).mean()))
+    return min(quality) if quality else 0.
+
+def match(a,b,verify=None):
     # d is the start of b on a's clock. Search every possible offset with
     # normalized cross-correlation, then inspect all windows along each match.
     x,y=a[0],b[0]
@@ -162,6 +242,9 @@ def match(a,b):
         other=picture(b,a,-d,lo+d,hi+d)
         if other[0]>pic:pic,err=other
         if voiced:
+            if pic<.47 and audio>.84 and support>.85 and bad==0 and verify:
+                checked=verify(d,lo,hi)
+                if checked>=.78:pic=checked
             if pic<.47 or bad>max(2,voiced*.1) or (dur<12 and audio<.74):continue
         else:
             if dur<8 or pic<.94 or err>2.5:continue
@@ -169,6 +252,9 @@ def match(a,b):
             if len(frames)<4 or frames.std(axis=0).mean()<6:continue
         confidence=(.65*audio+.35*pic if voiced else .8-err*.04)
         best.append((confidence,d,dur,audio,pic,support,bad,voiced))
+    if not best:
+        best=short_match(a,b)
+        best.extend((c,-d,*rest) for c,d,*rest in short_match(b,a))
     if not best:return None
     best.sort(reverse=True)
     z=best[0]
@@ -208,9 +294,9 @@ def main():
     data=json.loads(sys.stdin.buffer.read().decode('utf-8-sig'))
     CACHE.mkdir(parents=True, exist_ok=True)
     for old in CACHE.glob('*.npz'):
-        if old.stat().st_mtime<time.time()-14*86400:
-            try:old.unlink()
-            except OSError:pass
+        try:
+            if old.stat().st_mtime<time.time()-14*86400:old.unlink()
+        except OSError:pass
     sources=data['files']
     clips=[]
     for i,p in enumerate(sources):
@@ -221,7 +307,8 @@ def main():
     for i,a in enumerate(clips):
         for j in range(i+1,len(clips)):
             say("C",i,j)
-            z=match(a,clips[j])
+            z=match(a,clips[j],lambda d,lo,hi: aligned_frames(
+                data['ff'],(sources[i],sources[j]),d,lo,hi))
             if z:
                 confidence,d,dur,audio,pic,support,bad,count=z
                 say("M",i,j,round(d,4),round(dur,4),round(audio,3),round(pic,3),bad,count)

@@ -92,7 +92,15 @@ namespace kirakira.WPF.Services
                 var tempRoot=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"kirakiraUpdate",Guid.NewGuid().ToString("N"))).FullName;
                 var setupPath=Path.Combine(tempRoot,"kirakira-Setup.exe");
                 await Fetch(info.DownloadUrl,setupPath,info.Digest,progress);
-                if(busy()){File.Delete(setupPath);Failure="录制或压制正在进行，暂不安装";return false;}
+                var session=CompressSession.Instance;
+                if(busy() || session.IsPaused){File.Delete(setupPath);Failure="录制、导出、上传或暂停的压制任务尚未结束，请稍后更新";return false;}
+                progress.Report(-1);
+                await session.FinishCurrentForUpdate();
+                if(busy() || VideoCompressService.IsRunning){
+                    session.ReleaseUpdate();
+                    File.Delete(setupPath);Failure="有任务正在进行，安装已推迟";return false;
+                }
+                UpdateResume.Save(tempRoot,version);
                 // ② 写批处理：等程序退出 → 静默安装 → 重启
                 var bat = Path.Combine(tempRoot, "update.bat");
                 File.WriteAllText(bat, BuildBatch(), Encoding.ASCII);
@@ -112,6 +120,7 @@ namespace kirakira.WPF.Services
             }
             catch (Exception ex)
             {
+                CompressSession.Instance.ReleaseUpdate();
                 Failure=ex is InvalidDataException?ex.Message:
                     ex is OperationCanceledException || ex is ObjectDisposedException?"下载超时，请检查网络后重试":
                     ex is HttpRequestException?"无法下载安装包，请检查网络或打开发布页手动下载":
@@ -132,9 +141,11 @@ exit /b 1
 ""%~1"" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /DIR=""%~2"" /LOG=""%~dp0install.log""
 if errorlevel 1 goto failed
 del /q ""%~1""
+set ""KIRAKIRA_RETURN=%~dp0resume.json""
 start """" ""%~2\kirakira.WPF.exe""
 exit /b 0
 :failed
+del /q ""%~dp0resume.json""
 start """" notepad.exe ""%~dp0install.log""
 exit /b 1
 ";

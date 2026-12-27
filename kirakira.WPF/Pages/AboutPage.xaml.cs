@@ -30,7 +30,7 @@ namespace kirakira.WPF.Pages
                 var host=Application.Current?.MainWindow;
                 if(host==null || info==null || downloading ||
                    !GitHubReleaseService.IsNewer(info.TagName,kirakiraVersion.FullSemVer))return;
-                bool BusyNow()=>VideoCompressService.IsRunning || recorder.Rooms.Any(r=>r.Recording);
+                bool BusyNow()=>Locked() || recorder.Rooms.Any(r=>r.Recording);
                 void Notify()
                 {
                     if(!host.IsVisible || host.WindowState==WindowState.Minimized || !host.IsActive)
@@ -51,13 +51,13 @@ namespace kirakira.WPF.Pages
                     downloading=true;
                     try
                     {
-                        var question=$"检测到新版本 {info.TagName}，当前版本为 {kirakiraVersion.FullSemVer}。\n\n确认后将下载安装并重启。请先完成上传等任务。\n\n现在更新吗？";
+                        var question=$"检测到新版本 {info.TagName}，当前版本为 {kirakiraVersion.FullSemVer}。\n\n确认后将下载安装并重启。当前文件压制完成后安装，重启后继续队列并恢复工作页。\n\n现在更新吗？";
                         if(MessageBox.Show(host,question,"Kira Kira 更新",MessageBoxButton.OKCancel,MessageBoxImage.Information)!=MessageBoxResult.OK)return;
-                        if(BusyNow()){MessageBox.Show(host,"录制或压制正在进行，请完成后到「关于」检查更新。");return;}
+                        if(BusyNow()){MessageBox.Show(host,"请先结束录制、导出、上传，或继续已暂停的压制任务。");return;}
                         var title=host.Title;
                         try
                         {
-                            var progress=new Progress<int>(p=>{if(downloading)host.Title=$"Kira Kira · 下载更新 {p}%";});
+                            var progress=new Progress<int>(p=>{if(downloading)host.Title=p<0?"正在等待当前文件压制完成":$"Kira Kira · 下载更新 {p}%";});
                             if(!await SelfUpdater.DownloadAndApplyAsync(info,progress,BusyNow))
                                 MessageBox.Show(host,SelfUpdater.Failure);
                         }
@@ -70,7 +70,9 @@ namespace kirakira.WPF.Pages
             }
             catch(Exception ex){Serilog.Log.Debug(ex,"跳过本次启动检查");}
         }
-        private bool Busy()=> VideoCompressService.IsRunning || (DataContext as kirakira.Core.IRecorder)?.Rooms.Any(x=>x.Recording)==true;
+        private static bool Locked()=> VideoCompressService.Repairing || BiliUploadSession.Instance.IsRunning ||
+            CompressSession.Instance.IsPaused || (RootPage.Current?.Model.Recorder?.Rooms.Any(r=>r.Recording)??false);
+        private bool Busy()=> Locked() || (DataContext as kirakira.Core.IRecorder)?.Rooms.Any(x=>x.Recording)==true;
         private async void CheckUpdate_Click(object sender,RoutedEventArgs e)
         {
             if(downloading)return;
@@ -96,7 +98,7 @@ namespace kirakira.WPF.Pages
 
             var body = string.IsNullOrWhiteSpace(info.Body) ? "" : info.Body;
             var r = MessageBox.Show(
-                "发现新版本 " + info.TagName + "\n\n" + body + "\n\n是否立即下载并更新？",
+                "发现新版本 " + info.TagName + "\n\n" + body + "\n\n当前文件压制完成后安装，重启后继续队列并恢复工作页。是否下载更新？",
                 "检查更新", MessageBoxButton.YesNo, MessageBoxImage.Information);
 
             if (r != MessageBoxResult.Yes)
@@ -112,8 +114,8 @@ namespace kirakira.WPF.Pages
             }
 
             this.UpdateStatusText.Text = "正在下载更新，请稍候...";
-            if(Busy()){UpdateStatusText.Text="请等待录制和压制结束后再更新";return;}
-            var ok = await SelfUpdater.DownloadAndApplyAsync(info,new Progress<int>(p=>UpdateStatusText.Text="下载安装包 "+p+"%"),Busy);
+            if(Busy()){UpdateStatusText.Text="请先结束录制、导出、上传，或继续已暂停的压制任务";return;}
+            var ok = await SelfUpdater.DownloadAndApplyAsync(info,new Progress<int>(p=>UpdateStatusText.Text=p<0?"等待当前文件压制完成后安装":"下载安装包 "+p+"%"),Busy);
             if (!ok)
                 this.UpdateStatusText.Text = SelfUpdater.Failure;
             // 成功时 SelfUpdater 已调用 Application.Shutdown，程序会直接退出

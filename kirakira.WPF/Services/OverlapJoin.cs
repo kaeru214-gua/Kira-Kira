@@ -239,6 +239,7 @@ namespace kirakira.WPF.Services
                 Sections=sections.ToArray();
                 Kept=Sections.Select(s=>s.Source).Distinct().ToArray();
             }
+            internal bool IsFinal;
             internal bool[] DarkSilentTail;
             internal double Total=>Ends.Max();
             internal bool Covered(int i)=>Skips[i]>=Ends[i]-Starts[i]-.5/Fps;
@@ -300,7 +301,7 @@ namespace kirakira.WPF.Services
                     for(int j=0;j<positions.Length;j++)if(positions[j]>=cut)positions[j]-=skip;
                 }
             }
-            var result=new Plan{Files=files,DarkSilentTail=plan.DarkSilentTail,Inputs=inputs,Sizes=plan.Sizes,Modified=plan.Modified,Fps=plan.Fps,
+            var result=new Plan{IsFinal=true,Files=files,DarkSilentTail=plan.DarkSilentTail,Inputs=inputs,Sizes=plan.Sizes,Modified=plan.Modified,Fps=plan.Fps,
                 Starts=new double[files.Length],Ends=new double[files.Length],Skips=new double[files.Length]};
             result.Layout(positions);
             ready?.Invoke(result);

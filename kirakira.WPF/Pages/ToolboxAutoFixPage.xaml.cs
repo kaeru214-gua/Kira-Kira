@@ -338,6 +338,28 @@ namespace kirakira.WPF.Pages
         }
 
         private void Join_Click(object sender,RoutedEventArgs e) => StartJoin(Array.Empty<string>());
+        Services.UpdateResume? pendingWorkspace;
+        internal void SaveWorkspace(Services.UpdateResume state)
+        {
+            if(studio!=null){
+                studio.SaveWorkspace(state);
+                state.Open=StudioPane.Visibility==Visibility.Visible;
+            }else if(pendingWorkspace!=null){
+                state.Sources=pendingWorkspace.Sources;
+                state.Detect=pendingWorkspace.Detect;
+                state.HD=pendingWorkspace.HD;
+                state.Speed=pendingWorkspace.Speed;
+                state.Selected=pendingWorkspace.Selected;
+                state.Position=pendingWorkspace.Position;
+                state.Original=pendingWorkspace.Original;
+            }
+        }
+        internal void RestoreWorkspace(Services.UpdateResume state)
+        {
+            if(state.Sources==null || !state.Sources.All(File.Exists))return;
+            pendingWorkspace=state;
+            if(state.Open)StartJoin(Array.Empty<string>());
+        }
         private JoinStudio? studio;
         private void StartJoin(string[] files)
         {
@@ -352,6 +374,11 @@ namespace kirakira.WPF.Pages
             }
             SinglePane.Visibility=Visibility.Collapsed;
             StudioPane.Visibility=Visibility.Visible;
+            if(pendingWorkspace!=null){
+                var saved=pendingWorkspace;
+                pendingWorkspace=null;
+                studio.RestoreWorkspace(saved);
+            }
             if(files.Length>0)studio.Insert(files);
         }
 

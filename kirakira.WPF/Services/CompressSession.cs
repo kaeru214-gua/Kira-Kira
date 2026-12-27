@@ -186,9 +186,58 @@ namespace kirakira.WPF.Services
             }
         }
 
-        /// <summary>恢复上次异常退出时尚未完成的压制任务。</summary>
-        public void RestorePending()
+        private volatile bool updateWaiting;
+        internal bool WaitingForUpdate => updateWaiting;
+        private bool resumeAfterUpdate;
+
+        internal Task FinishCurrentForUpdate()
         {
+            lock(sync){
+                if(paused)throw new InvalidOperationException("请先继续或停止已暂停的压制任务");
+                updateWaiting=true;
+                resumeAfterUpdate=running;
+                return WaitUntilIdleAsync();
+            }
+        }
+        internal void ReleaseUpdate()
+        {
+            bool restart;
+            lock(sync){
+                restart=updateWaiting && resumeAfterUpdate && !running;
+                updateWaiting=resumeAfterUpdate=false;
+            }
+            if(restart)Start(VideoCompressSettings.Current);
+        }
+        internal void SaveForUpdate(UpdateResume state)
+        {
+            lock(sync){
+                state.Active=resumeAfterUpdate;
+                foreach(var item in Items)
+                    if(!item.Stopped && !item.Committed && item.StatusText!="失败" && item.StatusText!="完成")
+                        state.Pending.Add(new UpdateResume.Entry {File=item.FilePath, Subtitle=item.SubtitlePath});
+            }
+        }
+        private void RestoreUpdate(UpdateResume state)
+        {
+            if(state?.Pending==null)return;
+            foreach(var entry in state.Pending){
+                if(entry==null || !File.Exists(entry.File) || (!string.IsNullOrWhiteSpace(entry.Subtitle) && !File.Exists(entry.Subtitle)))continue;
+                if(Items.Any(x=>string.Equals(ItemKey(x.FilePath,x.SubtitlePath),ItemKey(entry.File,entry.Subtitle),StringComparison.OrdinalIgnoreCase)))continue;
+                try{
+                    var item=new CompressFileItem(entry.File){SubtitlePath=entry.Subtitle};
+                    if(!string.IsNullOrWhiteSpace(entry.Subtitle))item.SubtitleText=Path.GetExtension(entry.Subtitle).TrimStart('.').ToUpperInvariant();
+                    AddItem(item);
+                }catch(Exception ex){logger.Warning(ex,"[更新] 跳过无法读取的素材");}
+            }
+        }
+
+        internal void RestorePending(UpdateResume? state = null)
+        {
+            if(state!=null){
+                RestoreUpdate(state);
+                // A manually staged queue was never started by the user.
+                if(!state.Active && Items.Count>0)return;
+            }
             var pending = CompressResumeStore.Load().Where(x=>SongCut.Performance(x.Input,x.Subtitle) ? VideoCompressSettings.Current.AutoPerformances : VideoCompressSettings.Current.AutoCompressEnabled).ToList();
             SongCut.RestoreJobs(this);
             if (pending.Count == 0 && this.Items.Count == 0) return;
@@ -422,6 +471,7 @@ namespace kirakira.WPF.Services
                 if(!dispatcher.HasShutdownStarted) dispatcher.Invoke(()=>Start(options, restartStopped));
                 return;
             }
+            lock(sync){if(updateWaiting){resumeAfterUpdate=true;return;}}
             if (IsBusy) return;
             if (restartStopped)
                 foreach (var stopped in Items.Where(x => x.Stopped).ToArray())
@@ -477,6 +527,7 @@ namespace kirakira.WPF.Services
                     CompressFileItem? item;
                     lock (sync)
                     {
+                        if(updateWaiting)break;
                         item = Ordered(this.Items,activeItem?.FilePath).FirstOrDefault(x => !x.Stopped && !processed.Contains(x)
                                                               && x.StatusText != "完成"
                                                               && x.StatusText != "失败");
@@ -548,7 +599,7 @@ namespace kirakira.WPF.Services
                         if(!SongCut.Performance(item.FilePath,item.SubtitlePath)){
                             while(!encoding.IsCompleted && !token.IsCancellationRequested){
                                 if(await Task.WhenAny(encoding,Task.Delay(500)).ConfigureAwait(false)==encoding)break;
-                                CompressFileItem? NextClip()=>Items.FirstOrDefault(x=>!x.Stopped && !processed.Contains(x)
+                                CompressFileItem? NextClip()=>updateWaiting?null:Items.FirstOrDefault(x=>!x.Stopped && !processed.Contains(x)
                                     && x.StatusText!="完成" && x.StatusText!="失败" && SongCut.Performance(x.FilePath,x.SubtitlePath));
                                 CompressFileItem? clip;
                                 lock(sync){
@@ -667,7 +718,7 @@ namespace kirakira.WPF.Services
         {
             lock (sync)
             {
-                if (!running || this.paused == paused || !VideoCompressService.IsRunning) return;
+                if (updateWaiting || !running || this.paused == paused || !VideoCompressService.IsRunning) return;
                 if (paused)
                 {
                     VideoCompressService.PauseCurrent();
@@ -687,7 +738,7 @@ namespace kirakira.WPF.Services
 
         public void Stop()
         {
-            lock (sync) cts?.Cancel();
+            lock (sync) {resumeAfterUpdate=false;cts?.Cancel();}
             try { VideoCompressService.KillCurrent(); } catch { }
         }
 
