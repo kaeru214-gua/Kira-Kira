@@ -32,6 +32,16 @@ namespace kirakira.WPF.Services
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36 Edg/132.0.0.0";
 
         private const int DefaultQn = 10000;
+        internal bool NativePlayback { get; set; }
+
+        internal static JToken? BestNativeCodec(JArray? codecs, int ceiling) =>
+            codecs?.Where(c => c.Value<int?>("current_qn") is int qn && qn > 0 && qn <= ceiling
+                        && !string.IsNullOrWhiteSpace(c.Value<string>("base_url"))
+                        && (c.Value<string>("base_url")!.StartsWith("http",StringComparison.OrdinalIgnoreCase)
+                            || !string.IsNullOrWhiteSpace(c.SelectToken("url_info[0].host")?.Value<string>())))
+                   .OrderByDescending(c => c.Value<int>("current_qn"))
+                   .ThenByDescending(c => c.Value<string>("codec_name") == "avc")
+                   .FirstOrDefault();
 
         private static readonly int[] WbiMixin =
         {
@@ -138,7 +148,7 @@ namespace kirakira.WPF.Services
                     ["room_id"] = roomId.ToString(CultureInfo.InvariantCulture),
                     ["protocol"] = "0",
                     ["format"] = "0",
-                    ["codec"] = "0",
+                    ["codec"] = NativePlayback ? "0,1" : "0",
                     ["qn"] = requestedQn.ToString(CultureInfo.InvariantCulture),
                     ["platform"] = "web",
                     ["ptype"] = "8",
@@ -201,7 +211,8 @@ namespace kirakira.WPF.Services
                     return null;
                 }
 
-                var codec = (best["codec"] as JArray)?.FirstOrDefault();
+                var codecs = best["codec"] as JArray;
+                var codec = NativePlayback ? BestNativeCodec(codecs, requestedQn) : codecs?.FirstOrDefault();
                 if (codec == null) return null;
 
                 var baseUrl = codec.Value<string>("base_url") ?? "";
@@ -259,7 +270,9 @@ namespace kirakira.WPF.Services
                 var media = jo.SelectToken("data.durl[0].url")?.Value<string>();
                 if (string.IsNullOrWhiteSpace(media)) return null;
 
-                var qn = jo.SelectToken("data.current_qn")?.Value<int?>() ?? DefaultQn;
+                var reported = jo.SelectToken("data.current_qn")?.Value<int?>();
+                if (NativePlayback && !(reported > 0)) return null;
+                var qn = reported ?? DefaultQn;
                 logger.Information("[直播取流] 老接口成功 room={Room} qn={Qn}", roomId, qn);
                 return new LiveStreamInfo(media!, roomId, qn);
             }

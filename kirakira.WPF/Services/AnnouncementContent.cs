@@ -8,9 +8,12 @@ namespace kirakira.WPF.Services
     {
         /// <summary>本次更新对应的版本号。</summary>
         public const string Version = "2.0.6";
-        public const string Headline = "多段录播拼接与弹幕合并";
-        public const string Intro = "多段录播和弹幕现在可以分别合并，歌舞切片也能记住你选的导出目录。";
+        public const string Headline = "直播画质切换与多段录播修复";
+        public const string Intro = "直播间可直接切换画质。断流后，可以分别合并多段录播和弹幕。";
         public static readonly string[] Items = new[] {
+            "直播间可选杜比、4K、2K、原画、蓝光和超清。自动降档时，按钮显示实际播放画质，录制画质保持不变。",
+            "画质、弹幕和 SC 设置从对应按钮上方展开，收起聊天栏后也能调整。",
+            "更新使用教程，补充直播剪辑带弹幕导出的方法。使用纯回放缓存时，勾选「显示并压制弹幕」后才开始收集。",
             "录播修复新增多段拼接。拖入视频即可在 16:9 预览区查看，支持 1 至 5 倍速播放。全片比对音画，重叠处优先保留质量较高的片段，并同步处理音频。",
             "修复导出时可继续使用其他页面。导出优先执行，结束后恢复原来的压制队列。",
             "弹幕修复支持一次加入多个文件，按时间戳重新排序，合并并去除断流重连产生的重复弹幕。",

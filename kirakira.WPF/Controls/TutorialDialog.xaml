@@ -61,24 +61,28 @@
 <TextBlock Style="{StaticResource TutorialHeading}" Text="01   先选模式，再添加主播"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="扫码登录后，读到本页底部再确认。只看直播选「观看」，需要保存视频选「录制」并指定有足够空间的文件夹。以后可以在设置里切换。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="首次导入只列出能确认属于虚拟区的关注。取消全选后点头像挑选，也可以跳过，在首页「添加房间」粘贴房间号或直播链接。"/>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="02   找直播和投稿"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点房间卡片进入直播间。左下角可调音量、开关弹幕和截图。监控室自动排列最多九路，拖动画面换位，右下角单独静音，单击画面进入房间。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="推荐只读取已添加主播的投稿。切换页面会保留列表，想换一批再点刷新。动态只展示本周内容。"/>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="03   录制一场直播"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="先检查录制目录和磁盘空间，再确认卡片显示录制中。首次开启录制会自动解压独立环境，无需安装 Python。人声分离模型需要另行下载。监控中表示等待开播。日程表可以跳过某场录制。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="最小化后任务继续。关闭时选「最小化到托盘」可以留在后台，退出或安装更新会中断工作。"/>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="04   从一场录播剪出片段"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在工具箱打开时间轴切片，选一场录播。直播中也可以从直播间进入剪辑。拖动时间轴、放大并微调起点和终点，再试听选段。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="打开弹幕才读取对应时段的弹幕并压制。只想留在电脑上，点「导出」。要投稿，先填好标题、选择封面并确认账号，再点「上传」。"/>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="05   看懂精华标签"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="语音分析会给候选段落加标签。点标签查看内容摘要，听不清时可以精细复听。直播会继续追加，录播从头分析。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="基础版提供语音摘录。需要更详细的摘要或更高精度复听时，到「设置 → 模型管理」下载对应模型。声纹不足时可能没有人名，多人对话请结合原声判断。"/>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="06   自动歌舞切片"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="先在工具箱检查自动识别和投稿开关。第一次建议关闭自动投稿，选一场录播试跑，逐段检查歌名、翻唱或翻跳、起止点和歌词。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="直播时切换到歌舞面板可查看候选。画面左下已有歌词时会尝试跳过重复字幕。切片优先压制，整场录播排在后面。启用自动投稿可能直接公开发布。"/>
-<TextBlock Style="{StaticResource TutorialHeading}" Text="07   排查与更新"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="没有房间先检查登录与房间号。没有弹幕先确认同场弹幕文件存在。识曲失败时检查网络与服务额度，安装语音模型不会扩大在线曲库。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="每次启动会自动检查一次更新。发现新版时点确认即可下载安装并重启，取消可稍后在「关于」手动检查。请先等录制、压制和上传结束。"/>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="02   直播间画质和弹幕"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点房间卡片进入直播间。左下角的画质按钮显示实际播放档位。点它可选杜比、4K、2K、原画、蓝光或超清。默认先尝试最高档，所选画质不可用时自动向下降档。例如选杜比，但最高只能播原画，按钮就显示「原画」。观看画质不会改变录制设置。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点弹幕开关可快速显示或隐藏弹幕。旁边的弹幕设置可调整字号、密度和显示区域。点 SC 可设置醒目留言的位置和透明度。面板从按钮上方展开，点画面空白处收起。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="监控室最多同时显示九路直播。拖动画面换位，单击进入房间。推荐页可浏览已添加主播的投稿，刷新可换一批。"/>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="03   录制和回看"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在设置中切换到录制模式，选择保存目录和录制画质。首次启用会准备离线环境，请等准备完成。房间卡片显示「监控中」表示等待开播，显示「录制中」才开始保存视频。日程表可跳过指定场次。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="要继续后台录制，关闭窗口时选「最小化到托盘」。退出软件、关机或安装更新会中断任务。"/>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="04   剪出带弹幕的片段"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="从已添加的直播间点「更多 → 直播剪辑」进入时间轴。临时打开的房间请先添加到首页。剪已有录播可在工具箱选择文件。拖动时间轴，标好起点和终点，再试听选段。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="要把弹幕压进视频，在剪辑页勾选「显示并压制弹幕」。仅使用直播回放缓存时，请在精彩片段开始前勾选。程序只收集从勾选起收到的弹幕，无法补回之前的内容。直播间的显示开关只管观看。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="使用录播文件时，把同名 ASS 或 XML 放在视频旁边。选段没有弹幕时，请调整范围或取消勾选。带弹幕导出会重新编码，另存同名 ASS。纯净版默认按关键帧剪切，需要更准的边界可勾选「精确剪切」。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点「导出到本地」选择文件夹。勾选「下次仍导出至此文件夹」可记住位置，未勾选则下次重新选择。投稿前请核对账号、标题、封面和选段。"/>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="05   精华标签和歌舞切片"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="精华标签结合语音与弹幕提示候选段落。需要精细复听或摘要，可在「设置 → 模型管理」下载模型。多人说话时请对照原声确认。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「工具箱 → 歌舞切片」中点「扫描留存录播」分析已有文件。首次建议关闭自动投稿，先核对曲名、表演者、起止点和歌词。画面已有歌词时可直接使用原片。识别不确定的片段会留在列表中等待复核。"/>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="06   合并断流前后的录播和弹幕"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「工具箱 → 录播修复」点「多段录播修复」，按时间顺序拖入同一场的各段视频。开启自动去重后，软件比对全片音画，重叠部分优先保留质量较高的片段。请在时间轴核对衔接处再点「导出 MP4」。预览画质和倍速不改变导出效果。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="导出期间可以切到其他页面，正在进行的自动压制会让出资源，导出结束后继续。查看整批进度时，在任务列表内滚动。选中任务点「停止」可保留任务，点「取消」会把它移出队列。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="弹幕请单独处理。在「工具箱 → 弹幕合并」拖入同场多个 XML 文件，程序按录制时间排列并去重。请保留原文件中的录制开始时间。"/>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="07   外观和更新"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在常规设置开启「按时间切换深浅色」，每天 07:00 切换浅色，19:00 切换深色。手动切换会保留至下一时段。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="启动时自动检查更新，也可到「关于」手动检查。安装前请等录制、压制和上传结束。"/>
 <Border Background="{DynamicResource MacFieldBrush}" CornerRadius="8" Padding="14,10" Margin="0,8,0,4"><TextBlock Style="{StaticResource TutorialText}" Foreground="{DynamicResource MacTextPrimaryBrush}" Text="你已经读到这里了。首次使用请选择下方模式。想重看某一步，打开「设置 → 声明 → 打开使用教程」。"/></Border></StackPanel>
 </ScrollViewer>
 

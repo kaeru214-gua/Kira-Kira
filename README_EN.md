@@ -1,8 +1,15 @@
 # Kira Kira 2.0
 
-[Windows x64 download](../../releases/download/v2.0.0/kirakira-Setup-2.0.0.exe) · [中文](README.md)
+[Windows x64 download](../../releases/latest) · [中文](README.md)
 
-Windows client for Bilibili livestreams, nine-room monitoring, recording, video editing and publishing. Automatic song and dance detection and pitch-aware ASS subtitles are experimental. Check your clips before enabling automatic uploads. Online recognition may transmit fingerprints or short samples to the configured provider. See the Chinese build guide for required runtime assets.
+Windows client for Bilibili livestreams, nine-room monitoring, recording, video editing and publishing. Automatic song and dance detection and lyric matching are experimental. Check your clips before enabling automatic uploads. Online recognition may transmit fingerprints or short samples to the configured provider. See the Chinese build guide for required runtime assets.
+
+## Using 2.0.6
+
+- The live quality button shows the stream actually playing. If a requested quality is unavailable, the player falls back without changing recording settings. Quality, chat and Super Chat settings open above their respective controls.
+- Open the clip editor in a saved room. Enable the editor’s chat option before the moment you want to capture. Replay-only mode collects new messages from that point onward. Local recordings use matching ASS or XML files. Exporting a selection with comments creates a subtitled MP4 and a separate ASS file. The export dialog can remember the destination folder.
+- Use recording repair to align multiple files, review overlaps and export the repaired video and audio. Use the separate XML merge tool to sort and deduplicate comments by recording time.
+- Review detected performers and titles before publishing clips. The default lyric template fades from blue to white.
 
 ## License
 

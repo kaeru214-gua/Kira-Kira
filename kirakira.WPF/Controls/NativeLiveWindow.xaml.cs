@@ -25,7 +25,7 @@ namespace kirakira.WPF.Controls
         private static readonly ILogger logger = Log.ForContext<NativeLiveWindow>();
         private static readonly Random random = new();
         private readonly IRoom room;
-        private readonly LiveStreamProvider provider = new();
+        private readonly LiveStreamProvider provider;
         private readonly DanmakuSender sender = new();
         private readonly ObservableCollection<ChatEntry> chat = new();
         private readonly CancellationTokenSource cts = new();
@@ -64,8 +64,11 @@ namespace kirakira.WPF.Controls
         {
             this.room = room;
             isPreview = preview;
+            provider = new LiveStreamProvider { NativePlayback = !preview };
             this.InitializeComponent();
             VideoOverlay.SizeChanged += (_, args) => ResizeSc(args.NewSize.Width);
+            HoverTools.SizeChanged += (_,__) => PositionOptions();
+            ToolStrip.SizeChanged += (_,__) => PositionOptions();
             StreamRate.DataContext = room;
             this.Unloaded += Window_Closing;
             SizeChanged += (_, args) =>
@@ -91,7 +94,7 @@ namespace kirakira.WPF.Controls
                 ScRight.IsChecked = prefs.ScRight;
                 ScOpacity.Value = Math.Round(prefs.ScOpacity/10d,MidpointRounding.AwayFromZero)*10;
                 Sound.Value = Math.Round(prefs.Volume/10d,MidpointRounding.AwayFromZero)*10;
-                requestedQn = PreferredLiveQuality();
+                requestedQn = 30000;
             }
             if (preview)
             {
@@ -194,26 +197,87 @@ namespace kirakira.WPF.Controls
             }
         }
 
-        private static int PreferredLiveQuality()
-        {
-            var value=kirakira.WPF.Pages.RootPage.Current?.Model.Recorder?.Config.Global.RecordingQuality;
-            return int.TryParse(value?.Split(',')[0].Replace("hevc",""),out var quality) && quality>0?quality:10000;
-        }
         internal static int[] FallbackLevels(int ceiling)=>new[]{30000,20000,15000,10000,400,250,150,80}.Where(v=>v<=ceiling).ToArray();
-        private async Task<LiveStreamInfo> SelectLiveStream(int ceiling)
+        private int actualQn;
+        internal static string QualityName(int value) => value switch
         {
-            var id=room.RoomConfig.RoomId;
-            if(isPreview)return await provider.GetAsync(id,ceiling,cts.Token).ConfigureAwait(false);
+            30000 => "杜比", 20000 => "4K", 15000 => "2K", 10000 => "原画",
+            400 => "蓝光", 250 => "超清", 150 => "高清", 80 => "流畅",
+            _ => value > 0 ? value.ToString() : "画质"
+        };
+
+        private void RenderQuality()
+        {
+            QualityLabel.Text = QualityName(actualQn);
+            QualityTab.ToolTip = actualQn > 0
+                ? "正在播放 " + QualityLabel.Text + (actualQn < requestedQn ? " · 已从" + QualityName(requestedQn) + "自动降档" : "")
+                : "直播画质";
+            if (QualityTab.IsChecked != true) return;
+            QualityItems.Children.Clear();
+            foreach (int qn in FallbackLevels(30000))
+            {
+                if (qn < 250 && actualQn != qn) continue;
+                var selected = actualQn == qn;
+                var row = new Button {
+                    Style = (Style)FindResource("LiveButton"), Height = 33, Padding = new Thickness(10,0,10,0),
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal
+                };
+                row.SetResourceReference(ForegroundProperty, selected ? "MacAccentBrush" : "MacTextPrimaryBrush");
+                var layout = new DockPanel();
+                var mark = new TextBlock { Text = selected ? "✓" : "", VerticalAlignment = VerticalAlignment.Center };
+                DockPanel.SetDock(mark,Dock.Right);
+                layout.Children.Add(mark);
+                layout.Children.Add(new TextBlock { Text = QualityName(qn), VerticalAlignment = VerticalAlignment.Center });
+                row.Content = layout;
+                row.Click += (_,__) => ChangeLiveQuality(qn);
+                QualityItems.Children.Add(row);
+            }
+        }
+
+        private async void ChangeLiveQuality(int qn)
+        {
+            CloseOptions();
+            if (!room.Streaming || player == null) {
+                requestedQn = qn;
+                ShowLiveNotice("开播后优先尝试" + QualityName(qn));
+                return;
+            }
+            int previous = requestedQn;
+            int attempt = streamVersion + 1;
+            provider.ForgetStream(room.RoomConfig.RoomId, qn);
+            try { await PlayAsync(qn); }
+            catch (Exception ex) when (!cts.IsCancellationRequested) {
+                if (attempt != streamVersion) return;
+                requestedQn = previous;
+                logger.Debug(ex,"切换直播画质失败");
+                SetStatus(player?.IsPlaying == true ? "直播中" : "连接失败，请重试");
+                ShowLiveNotice("画质切换失败，请重试");
+                RenderQuality();
+            }
+            catch (Exception) when (cts.IsCancellationRequested) { }
+        }
+
+        private Task<LiveStreamInfo> SelectLiveStream(int ceiling)
+        {
+            var id = room.RoomConfig.RoomId;
+            return isPreview ? provider.GetAsync(id,ceiling,cts.Token)
+                : SelectAvailable(ceiling,level => provider.GetAsync(id,level,cts.Token),cts.Token);
+        }
+
+        internal static async Task<LiveStreamInfo> SelectAvailable(int ceiling, Func<int,Task<LiveStreamInfo>> fetch, CancellationToken token)
+        {
+
             LiveStreamInfo? best=null;
             foreach(var level in FallbackLevels(ceiling))
             {
-                cts.Token.ThrowIfCancellationRequested();
+                token.ThrowIfCancellationRequested();
                 if(best!=null && best.Qn>=level)break;
                 try{
-                    var candidate=await provider.GetAsync(id,level,cts.Token).ConfigureAwait(false);
-                    if(candidate.Qn<=ceiling && (best==null || candidate.Qn>best.Qn))best=candidate;
+                    var candidate=await fetch(level).ConfigureAwait(false);
+                    if(candidate.Qn>0 && candidate.Qn<=ceiling && (best==null || candidate.Qn>best.Qn))best=candidate;
                 }
-                catch(Exception ex) when(!cts.IsCancellationRequested){logger.Debug(ex,"直播画质 {Quality} 不可用",level);}
+                catch(Exception ex) when(!token.IsCancellationRequested){Log.Debug(ex,"直播画质 {Quality} 不可用",level);}
             }
             return best??throw new InvalidOperationException("当前画质及以下档位均不可用");
         }
@@ -222,7 +286,6 @@ namespace kirakira.WPF.Controls
         {
             if (this.player == null || this.libVlc == null) return;
             int version = Interlocked.Increment(ref streamVersion);
-            if(!isPreview)qn=PreferredLiveQuality();
             this.requestedQn = qn;
             this.SetStatus("连接中…");
 
@@ -247,7 +310,13 @@ namespace kirakira.WPF.Controls
                 lastMovement = DateTime.UtcNow;
                 lastPosition = -1;
                 if (!this.player.Play(media)) { QueueRetry(); return; }
-                if (!isPreview) rateTimer.Start();
+                if (!isPreview)
+                {
+                    actualQn = info.Qn;
+                    RenderQuality();
+                    if (actualQn < qn) ShowLiveNotice(QualityName(qn) + "不可用，已切换到" + QualityName(actualQn));
+                    rateTimer.Start();
+                }
                 this.player.Volume = (int)Sound.Value;
                 PauseLive.IsEnabled = true;
                 this.SetStatus("直播中");
@@ -690,6 +759,7 @@ namespace kirakira.WPF.Controls
             TopHeight.Height = new GridLength(hide ? 0 : 44);
             ChatWidth.Width = new GridLength(hide ? 0 : PanelWidth);
             TopBar.Visibility = ChatPanel.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+            if (enabled) CloseOptions();
             HoverTools.Visibility = ScStack.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
             DanmakuCanvas.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -730,16 +800,50 @@ namespace kirakira.WPF.Controls
             if (DmOn.IsChecked != true) DanmakuCanvas.Children.Clear();
         }
 
+        private FrameworkElement? optionAnchor;
+        private void PositionOptions()
+        {
+            var anchor = optionAnchor;
+            if (anchor == null || HoverTools.ActualWidth < 1 || anchor.ActualWidth < 1) return;
+            var mid = anchor.TranslatePoint(new Point(anchor.ActualWidth / 2,0), HoverTools);
+            var width = Math.Min(anchor == QualityTab ? 126 : anchor == ScTab ? 232 : 324, Math.Max(0,HoverTools.ActualWidth-12));
+            var left = Math.Max(6,Math.Min(mid.X-width/2,HoverTools.ActualWidth-width-6));
+            LiveOptions.Width = width;
+            LiveOptions.MaxHeight = Math.Max(0,mid.Y-14);
+            LiveOptions.Margin = new Thickness(left,0,0,Math.Max(0,HoverTools.ActualHeight-mid.Y+7));
+        }
+
+        private void CloseOptions() => PanelClick(this,new RoutedEventArgs());
+
+        private void OverlayPressed(object sender, MouseButtonEventArgs e)
+        {
+            if (LiveOptions.IsMouseOver || DmTab.IsMouseOver || ScTab.IsMouseOver || QualityTab.IsMouseOver) return;
+            CloseOptions();
+        }
+
+        private void OverlayKey(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Escape || optionAnchor == null) return;
+            CloseOptions();
+            e.Handled=true;
+        }
+
         private void PanelClick(object sender, RoutedEventArgs e)
         {
             EmojiPane.Visibility = Visibility.Collapsed;
-            foreach (var (tab, panel) in new[] { (DmTab,DmPane), (ScTab,ScPane), (WheelTab,WheelPane) })
+            optionAnchor = null;
+            foreach (var (tab, panel) in new[] { (DmTab,DmPane), (ScTab,ScPane), (WheelTab,WheelPane), (QualityTab,QualityPane) })
             {
                 if (sender != tab) tab.IsChecked = false;
                 panel.Visibility = tab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+                if (tab != WheelTab && tab.IsChecked == true) optionAnchor=tab;
             }
+            LiveOptions.Visibility = optionAnchor == null ? Visibility.Collapsed : Visibility.Visible;
+            if (optionAnchor == null) return;
+            if (optionAnchor == QualityTab) RenderQuality();
+            PositionOptions();
+            Dispatcher.BeginInvoke(new Action(PositionOptions),System.Windows.Threading.DispatcherPriority.Loaded);
         }
-
         private CancellationTokenSource? wheel;
         private void StopWheel(object sender, RoutedEventArgs e) => wheel?.Cancel();
 
