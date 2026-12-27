@@ -80,6 +80,7 @@ namespace kirakira.WPF.Pages
         private void RefreshViewState()
         {
             bool busy = Session.IsBusy;
+            RefreshSelection();
             ListView.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
             ProgressView.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
             if (!busy) { displayedItem = null; return; }
@@ -141,17 +142,55 @@ namespace kirakira.WPF.Pages
             this.UpdateInputOutput();
         }
 
+        private void Selection_Changed(object sender, SelectionChangedEventArgs e) => RefreshSelection();
+
+        private void RefreshSelection()
+        {
+            var item = ProgressFileList.SelectedItem as CompressFileItem;
+            CancelSelected.IsEnabled = item != null && !item.Committed && item.StatusText != "完成";
+            StopSelected.IsEnabled = CancelSelected.IsEnabled && !item!.Stopped && item.StatusText != "失败";
+        }
+
+        private void StopItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (ProgressFileList.SelectedItem is CompressFileItem item) Session.StopItem(item);
+            RefreshSelection();
+        }
+
+        private void CancelAll_Click(object sender, RoutedEventArgs e)
+        {
+            if (MessageBox.Show("将所有未完成任务移出队列？源视频、字幕和已完成的文件都会保留。", "全部取消",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            try { Session.CancelAll(); }
+            catch (Exception ex) { MessageBox.Show("未能全部取消：" + ex.Message, "全部取消"); }
+        }
+
+        private void CancelItem_Click(object sender,RoutedEventArgs e)
+        {
+            if (ProgressFileList.SelectedItem is not CompressFileItem item) return;
+            if(MessageBox.Show($"取消「{item.Name}」的{item.Edition}任务？其他任务会继续，源文件和字幕会保留。","取消单个压制任务",
+                MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            try{
+                if(!Session.CancelItem(item))MessageBox.Show("此任务已经结束或移出队列。","取消任务");
+            }catch(Exception ex){MessageBox.Show("取消未完成："+ex.Message,"取消任务");}
+        }
+
         private void Remove_Click(object sender, RoutedEventArgs e)
         {
             if (Session.IsBusy) return;
-            foreach (var item in this.FileList.SelectedItems.Cast<CompressFileItem>().ToList())
-                Session.Items.Remove(item);
+            try
+            {
+                foreach (var item in FileList.SelectedItems.Cast<CompressFileItem>().ToArray())
+                    Session.RemoveIdle(item);
+            }
+            catch (Exception ex) { MessageBox.Show("移除未完成：" + ex.Message, "移除任务"); }
             this.UpdateInputOutput();
         }
 
         private void RemoveAll_Click(object sender, RoutedEventArgs e)
         {
-            Session.RemoveAll();
+            try { Session.RemoveAll(); }
+            catch (Exception ex) { MessageBox.Show("清空未完成：" + ex.Message, "清空队列"); }
             this.UpdateInputOutput();
         }
 
@@ -216,7 +255,7 @@ namespace kirakira.WPF.Pages
             displayedItem = null;
             this.PauseButton.Content = "暂停";
 
-            Session.Start(this.Options);
+            Session.Start(this.Options, restartStopped: true);
             this.RefreshViewState();
         }
 
@@ -269,9 +308,9 @@ namespace kirakira.WPF.Pages
 
         private void Stop_Click(object sender, RoutedEventArgs e)
         {
-            if (MessageBox.Show("停止当前压制并中止后续队列？当前输出文件可能不完整。", "停止压制",
+            if (MessageBox.Show("停止所有压制任务并保留队列？再次开始压制时，未完成的任务会从头压制。", "全部停止",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
-                Session.Stop();
+                Session.StopAll();
         }
 
         private void CloseProgress_Click(object sender, RoutedEventArgs e)

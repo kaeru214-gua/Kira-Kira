@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -226,8 +226,9 @@ namespace kirakira.WPF.Services
                     {
                         if (ct.IsCancellationRequested)
                         {
-                            try { proc.Kill(); } catch { }
-                            break;
+                            try { proc.Kill(); } catch (InvalidOperationException) { }
+                            proc.WaitForExit();
+                            ct.ThrowIfCancellationRequested();
                         }
                     }
                 }

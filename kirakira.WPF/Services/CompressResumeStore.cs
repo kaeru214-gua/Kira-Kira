@@ -21,7 +21,7 @@ namespace kirakira.WPF.Services
             public string? Subtitle { get; set; }
         }
 
-        private static string FilePath => Path.Combine(
+        private static readonly string FilePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             kirakiraVersion.ProfileName, "compress_pending.json");
 
@@ -89,6 +89,39 @@ namespace kirakira.WPF.Services
                 return probe != null && probe.DurationSec > .5 && !string.IsNullOrEmpty(probe.VideoCodec) ? mp4 : input;
             }
             return CompressRecoveryService.IsFullVideo(input, mp4) ? mp4 : input;
+        }
+
+        // A cancellation belongs to one edition of one recording, not every future file with that name.
+        private static string CancelPath => Path.Combine(Path.GetDirectoryName(FilePath)!, "compress_cancelled.json");
+        private static Dictionary<string,string> Cancelled()
+        {
+            if(!File.Exists(CancelPath))return new Dictionary<string,string>();
+            return JsonConvert.DeserializeObject<Dictionary<string,string>>(File.ReadAllText(CancelPath))
+                ?? new Dictionary<string,string>();
+        }
+        private static string Stamp(string input)
+        {
+            var file=new FileInfo(input);
+            return file.Exists ? file.Length+"|"+file.LastWriteTimeUtc.Ticks : "missing";
+        }
+        internal static bool IsCancelled(string input,string? subtitle)
+        {
+            lock(Gate){
+                try{return Cancelled().TryGetValue(NormalizedKey(input,subtitle),out var id) && id==Stamp(input);}
+                catch(Exception ex){Logger.Warning(ex,"[压制] 读取取消记录失败");return false;}
+            }
+        }
+        internal static void Remember(string input,string? subtitle,bool cancel)
+        {
+            lock(Gate){
+                var records=Cancelled();
+                var key=NormalizedKey(input,subtitle);
+                if(cancel)records[key]=Stamp(input);
+                else if(!records.Remove(key))return;
+                Directory.CreateDirectory(Path.GetDirectoryName(CancelPath)!);
+                kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(CancelPath,JsonConvert.SerializeObject(records));
+                if(cancel)Remove(input,subtitle);
+            }
         }
 
         public static void Add(string input, string? subtitle)

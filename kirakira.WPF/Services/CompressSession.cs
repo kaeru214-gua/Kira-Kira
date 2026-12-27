@@ -23,6 +23,7 @@ namespace kirakira.WPF.Services
         private readonly List<TaskCompletionSource<bool>> idleWaiters = new List<TaskCompletionSource<bool>>();
 
         private CancellationTokenSource? cts;
+        private readonly Dictionary<CompressFileItem,CancellationTokenSource> encoders = new();
         private bool running;
         private bool paused;
         private DateTime pausedAt;
@@ -110,6 +111,8 @@ namespace kirakira.WPF.Services
         {
             if (!File.Exists(path)) return;
             path = Path.GetFullPath(path);
+            CompressResumeStore.Remember(path,null,false);
+            CompressResumeStore.Remember(path,Path.ChangeExtension(path,".ass"),false);
             var prior = this.Items.FirstOrDefault(x => string.Equals(x.FilePath, path, StringComparison.OrdinalIgnoreCase));
             if (prior != null)
             {
@@ -146,6 +149,7 @@ namespace kirakira.WPF.Services
             var mp4 = Path.ChangeExtension(videoPath, ".mp4");
             if (videoPath.EndsWith(".flv", StringComparison.OrdinalIgnoreCase) && CompressRecoveryService.IsFullVideo(videoPath, mp4))
                 videoPath = mp4;
+            if(CompressResumeStore.IsCancelled(videoPath,subtitlePath))return;
             var key = ItemKey(videoPath, subtitlePath);
             if (this.Items.Any(x => string.Equals(ItemKey(x.FilePath, x.SubtitlePath), key,
                                                 StringComparison.OrdinalIgnoreCase)))
@@ -224,7 +228,78 @@ namespace kirakira.WPF.Services
             }
         }
 
-        public void RemoveAll() { if (!this.IsBusy) this.Items.Clear(); }
+        public bool StopItem(CompressFileItem item)
+        {
+            lock (sync)
+            {
+                if (!running || !Items.Contains(item) || item.Stopped || item.Committed ||
+                    item.StatusText == "完成" || item.StatusText == "失败") return false;
+                item.Stopped = true;
+                if (encoders.TryGetValue(item, out var worker)) worker.Cancel();
+                total = Math.Max(done, total - 1);
+                if (activeItem == item) currentPercent = 0;
+                SetStatus(item, "已停止");
+            }
+            Notify();
+            return true;
+        }
+
+        public void StopAll()
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+            {
+                dispatcher.Invoke(StopAll);
+                return;
+            }
+            lock (sync)
+                foreach (var item in Items.ToArray()) StopItem(item);
+        }
+
+        public void CancelAll()
+        {
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+            {
+                dispatcher.Invoke(CancelAll);
+                return;
+            }
+            lock (sync)
+                foreach (var item in Items.ToArray()) CancelItem(item);
+        }
+
+        public bool CancelItem(CompressFileItem item)
+        {
+            var dispatcher=Application.Current?.Dispatcher;
+            if(dispatcher!=null && !dispatcher.CheckAccess())
+                return dispatcher.Invoke(()=>CancelItem(item));
+            lock(sync)
+            {
+                if(!Items.Contains(item) || item.Committed || item.StatusText=="完成")return false;
+                CompressResumeStore.Remember(item.FilePath,item.SubtitlePath,true);
+                if(encoders.TryGetValue(item,out var worker))worker.Cancel();
+                Items.Remove(item);
+                if(running && !item.Stopped){
+                    if(item.StatusText=="失败" && done>0)done--;
+                    total=Math.Max(done,total-1);
+                    if(activeItem==item)currentPercent=0;
+                }
+            }
+            Notify();
+            return true;
+        }
+        public void RemoveIdle(CompressFileItem item)
+        {
+            if (IsBusy) return;
+            if (item.Committed || item.StatusText == "完成") Items.Remove(item);
+            else CancelItem(item);
+        }
+
+        public void RemoveAll()
+        {
+            if (!IsBusy)
+                foreach (var item in Items.ToArray()) RemoveIdle(item);
+        }
 
         // UI and worker use the same ordering. A late arrival cannot separate
         // the current recording from its second edition.
@@ -274,6 +349,7 @@ namespace kirakira.WPF.Services
 
             foreach (var item in items)
             {
+                if (item.Stopped) continue;
                 try
                 {
                     if (!File.Exists(item.FilePath) ||
@@ -319,7 +395,7 @@ namespace kirakira.WPF.Services
             // 输出已经完整时不要再压一遍；无效的半成品保留给 ffmpeg 覆盖重压。
             foreach (var item in this.Items.ToList())
             {
-                if (item.StatusText == "完成" || item.StatusText == "失败") continue;
+                if (item.Stopped || item.StatusText == "完成" || item.StatusText == "失败") continue;
                 var dir = Path.GetDirectoryName(item.FilePath) ?? "";
                 var baseName = item.OutputStem;
                 var suffix = SongCut.IsCaptioned(item.FilePath) ? "【原字幕版】" : SongCut.IsDance(item.FilePath) ? "【翻跳版】" : SongCut.IsLyricTask(item.SubtitlePath) ? "【歌词版】" : string.IsNullOrWhiteSpace(item.SubtitlePath) ? "【纯净版】" : "【弹幕版】";
@@ -338,15 +414,21 @@ namespace kirakira.WPF.Services
         }
 
         /// <summary>确保循环运行；已在运行时，新加入的项会被自动拾取。</summary>
-        public void Start(VideoCompressOptions options)
+        public void Start(VideoCompressOptions options, bool restartStopped = false)
         {
             var dispatcher=Application.Current?.Dispatcher;
             if(dispatcher!=null && !dispatcher.CheckAccess())
             {
-                if(!dispatcher.HasShutdownStarted) dispatcher.Invoke(()=>Start(options));
+                if(!dispatcher.HasShutdownStarted) dispatcher.Invoke(()=>Start(options, restartStopped));
                 return;
             }
             if (IsBusy) return;
+            if (restartStopped)
+                foreach (var stopped in Items.Where(x => x.Stopped).ToArray())
+                {
+                    stopped.Stopped = false;
+                    SetStatus(stopped, "等待", true);
+                }
             foreach (var failed in Items.Where(x => x.StatusText == "失败").ToArray())
                 SetStatus(failed, "等待", true);
             this.EnsureTaskIntegrity(options);
@@ -355,12 +437,12 @@ namespace kirakira.WPF.Services
                 if (running) return;
                 DeduplicateItems();
                 SortQueue();
-                if (this.Items.All(x => x.StatusText == "完成" || x.StatusText == "失败")) return;
+                if (this.Items.All(x => x.Stopped || x.StatusText == "完成" || x.StatusText == "失败")) return;
 
                 running = true;
                 paused = false;
                 progress = new CompressProgress();
-                total = this.Items.Count;
+                total = this.Items.Count(x => !x.Stopped);
                 done = this.Items.Count(x => x.StatusText == "完成" || x.StatusText == "失败");
                 currentPercent = 0;
                 startedUtc = DateTime.UtcNow;
@@ -395,7 +477,7 @@ namespace kirakira.WPF.Services
                     CompressFileItem? item;
                     lock (sync)
                     {
-                        item = Ordered(this.Items,activeItem?.FilePath).FirstOrDefault(x => !processed.Contains(x)
+                        item = Ordered(this.Items,activeItem?.FilePath).FirstOrDefault(x => !x.Stopped && !processed.Contains(x)
                                                               && x.StatusText != "完成"
                                                               && x.StatusText != "失败");
                         if (item == null)
@@ -411,9 +493,22 @@ namespace kirakira.WPF.Services
 
                 async Task EncodeOne(CompressFileItem item)
                 {
+                    using var worker=CancellationTokenSource.CreateLinkedTokenSource(ct);
                     lock(sync)
                     {
-                        total = Math.Max(total, this.Items.Count);
+                        if(item.Stopped || !Items.Contains(item) || processed.Contains(item))return;
+                        encoders.Add(item,worker);
+                    }
+                    try { await EncodeBody(item,worker.Token).ConfigureAwait(false); }
+                    finally { lock(sync)encoders.Remove(item); }
+                }
+
+                async Task EncodeBody(CompressFileItem item,CancellationToken token)
+                {
+                    lock(sync)
+                    {
+                        if(token.IsCancellationRequested)return;
+
                         currentPercent = 0;
                         currentName = item.Name;
                         activeItem = item;
@@ -435,6 +530,7 @@ namespace kirakira.WPF.Services
                     lock (sync) outputPath = output;
                     Notify();
                     var partial = output + ".partial." + ext;
+                    bool existingPartial=File.Exists(partial);
                     int code;
                     try
                     {
@@ -448,22 +544,22 @@ namespace kirakira.WPF.Services
                                 lock (sync) { if(activeItem!=item)return; progress = p; currentPercent = p.Percent; }
                                 this.NotifyProgress();
                                 this.Tick?.Invoke(this, p);
-                            }, ct);
+                            }, token);
                         if(!SongCut.Performance(item.FilePath,item.SubtitlePath)){
-                            while(!encoding.IsCompleted && !ct.IsCancellationRequested){
+                            while(!encoding.IsCompleted && !token.IsCancellationRequested){
                                 if(await Task.WhenAny(encoding,Task.Delay(500)).ConfigureAwait(false)==encoding)break;
-                                CompressFileItem? NextClip()=>Items.FirstOrDefault(x=>!processed.Contains(x)
+                                CompressFileItem? NextClip()=>Items.FirstOrDefault(x=>!x.Stopped && !processed.Contains(x)
                                     && x.StatusText!="完成" && x.StatusText!="失败" && SongCut.Performance(x.FilePath,x.SubtitlePath));
                                 CompressFileItem? clip;
                                 lock(sync){
                                     clip=NextClip();
-                                    if(clip==null || paused || !VideoCompressService.ParkRecording())continue;
+                                    if(clip==null || paused || token.IsCancellationRequested || !VideoCompressService.ParkRecording())continue;
                                 }
                                 var saved=(progress,currentPercent,fileStarted);
                                 var parkedAt=DateTime.UtcNow;
                                 try{
                                     SetStatus(item,"暂停 · 切片优先");
-                                    while(clip!=null && !ct.IsCancellationRequested){
+                                    while(clip!=null && !token.IsCancellationRequested){
                                         await EncodeOne(clip).ConfigureAwait(false);
                                         lock(sync)clip=NextClip();
                                     }
@@ -475,25 +571,37 @@ namespace kirakira.WPF.Services
                                         paused=false;
                                         VideoCompressService.RestoreRecording();
                                     }
-                                    SetStatus(item,"压制中");Notify();
+                                    if(!token.IsCancellationRequested)SetStatus(item,"压制中");Notify();
                                 }
                             }
                         }
                         code=await encoding.ConfigureAwait(false);
-                        ct.ThrowIfCancellationRequested();
-                        if (code == 0)
-                        {
-                            if (!CompressRecoveryService.IsFullVideo(item.FilePath, partial))
-                                throw new InvalidDataException("压制结果时长与源视频不符或无视频轨");
-                            if (File.Exists(output))
-                                File.Replace(partial, output, output + ".incomplete-" + Guid.NewGuid().ToString("N"));
-                            else File.Move(partial, output);
+                        token.ThrowIfCancellationRequested();
+                        if(code==0 && !CompressRecoveryService.IsFullVideo(item.FilePath,partial))
+                            throw new InvalidDataException("压制结果时长与源视频不符或无视频轨");
+                        // Cancellation and the final rename must never both win.
+                        lock(sync){
+                            token.ThrowIfCancellationRequested();
+                            if(code==0){
+                                if(File.Exists(output))
+                                    File.Replace(partial,output,output+".incomplete-"+Guid.NewGuid().ToString("N"));
+                                else File.Move(partial,output);
+                                item.Committed=true;
+                            }
                         }
                     }
-                    catch (OperationCanceledException)
+                    catch (Exception) when (token.IsCancellationRequested)
                     {
-                        this.SetStatus(item, "等待");
-                        throw;
+                        if(ct.IsCancellationRequested && Items.Contains(item)){
+                            this.SetStatus(item,"等待");
+                            ct.ThrowIfCancellationRequested();
+                        }
+                        if(!existingPartial){
+                            try { File.Delete(partial); }
+                            catch(Exception ex){logger.Warning(ex,"[压制] 无法清理已取消任务的临时文件 {Path}",partial);}
+                        }
+                        logger.Information("[压制] 已单独取消 {Output}",output);
+                        return;
                     }
                     catch (Exception ex)
                     {
@@ -501,7 +609,10 @@ namespace kirakira.WPF.Services
                         logger.Warning(ex, "[压制] 单项任务出错 {Input}", item.FilePath);
                     }
 
-                    lock (sync) { done++; currentPercent = 0; }
+                    lock (sync) {
+                        if(item.Stopped || !Items.Contains(item))return;
+                        done++;currentPercent=0;
+                    }
                     this.SetStatus(item, code == 0 ? "完成" : "失败");
                     if (code == 0) CompressResumeStore.Remove(item.FilePath, item.SubtitlePath);
                     logger.Information("[压制] {Result} {Output} 退出码 {ExitCode}", code == 0 ? "完成" : "失败", output, code);
@@ -605,12 +716,12 @@ namespace kirakira.WPF.Services
             var app = Application.Current;
             if (app != null && !app.Dispatcher.CheckAccess())
             {
-                var update = new Action(() => item.StatusText = status);
+                var update = new Action(() => item.StatusText = item.Stopped ? "已停止" : status);
                 if (synchronous) app.Dispatcher.Invoke(update);
                 else app.Dispatcher.BeginInvoke(update);
             }
             else
-                item.StatusText = status;
+                item.StatusText = item.Stopped ? "已停止" : status;
         }
 
         private void NotifyProgress()

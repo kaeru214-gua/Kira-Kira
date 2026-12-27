@@ -111,7 +111,12 @@
             <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
                 <Button DockPanel.Dock="Right" Style="{StaticResource MacAccentButtonStyle}" Content="后台压制" Padding="18,7" ToolTip="返回工具箱，压制继续运行" Click="CloseProgress_Click"/>
                 <Button DockPanel.Dock="Left" x:Name="PauseButton" Style="{StaticResource MacQuietButtonStyle}" Padding="18,7" Content="暂停" Click="Pause_Click"/>
-                <Button HorizontalAlignment="Left" Style="{StaticResource MacQuietButtonStyle}" Padding="18,7" Margin="8,0" Content="停止队列" Click="Stop_Click"/>
+                <WrapPanel>
+                    <Button x:Name="StopSelected" Style="{StaticResource MacQuietButtonStyle}" Padding="14,7" Margin="8,0,0,0" Content="停止" IsEnabled="False" Click="StopItem_Click" ToolTip="停止选中任务，保留在队列中"/>
+                    <Button x:Name="CancelSelected" Style="{StaticResource MacQuietButtonStyle}" Padding="14,7" Margin="6,0,0,0" Content="取消" IsEnabled="False" Click="CancelItem_Click" ToolTip="将选中任务移出队列"/>
+                    <Button Style="{StaticResource MacQuietButtonStyle}" Padding="14,7" Margin="20,0,0,0" Content="全部停止" Click="Stop_Click" ToolTip="停止所有任务，保留队列"/>
+                    <Button Style="{StaticResource MacQuietButtonStyle}" Padding="14,7" Margin="6,0,0,0" Content="全部取消" Click="CancelAll_Click" ToolTip="移除所有未完成任务"/>
+                </WrapPanel>
             </DockPanel>
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel MaxWidth="1360">
@@ -152,16 +157,34 @@
                             </DockPanel>
                             <ProgressBar x:Name="AllProgress" Maximum="100" Height="5" Margin="0,10,0,7" Foreground="{DynamicResource MacAccentBrush}"/>
                             <TextBlock x:Name="AllElapsedText" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,0,0,10"/>
-                            <ItemsControl x:Name="ProgressFileList">
-                                <ItemsControl.ItemTemplate><DataTemplate>
+                            <ListBox x:Name="ProgressFileList" SelectionMode="Single" SelectionChanged="Selection_Changed"
+                                     BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="Row" CornerRadius="6" Padding="8,1" BorderThickness="2" Background="Transparent" BorderBrush="Transparent">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#15888888"/></Trigger>
+                                                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource MacAccentBrush}"/></Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate><DataTemplate>
                                     <DockPanel Margin="0,6">
-                                        <TextBlock DockPanel.Dock="Right" Width="68" TextAlignment="Right" Text="{Binding StatusText}" Foreground="{Binding StatusBrush}"/>
+                                        <TextBlock DockPanel.Dock="Right" Width="118" VerticalAlignment="Center" TextAlignment="Right" Text="{Binding StatusText}" Foreground="{Binding StatusBrush}"/>
                                         <TextBlock DockPanel.Dock="Right" Margin="12,0" Text="{Binding DurationText}" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
                                         <TextBlock DockPanel.Dock="Left" Margin="0,0,12,0" Text="{Binding Edition}" Foreground="{DynamicResource MacAccentBrush}"/>
                                         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FilePath}"/>
                                     </DockPanel>
-                                </DataTemplate></ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                                </DataTemplate></ListBox.ItemTemplate>
+                            </ListBox>
                         </StackPanel>
                     </Border>
                 </StackPanel>
