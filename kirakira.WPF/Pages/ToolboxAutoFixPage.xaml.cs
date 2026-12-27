@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
+using System.Windows.Controls;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -337,18 +339,65 @@ namespace kirakira.WPF.Pages
 
         private CancellationTokenSource? joinCancellation;
         private void CancelJoin_Click(object sender,RoutedEventArgs e) => joinCancellation?.Cancel();
+        private const string JoinFilter="视频|*.flv;*.mp4;*.mkv;*.ts;*.mov;*.webm";
+        private static string[]? ConfirmOrder(string[] files)
+        {
+            var dialog=new Window{Title="确认录播顺序",Width=670,Height=430,MinWidth=460,MinHeight=260,
+                Owner=Application.Current.MainWindow,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var panel=new DockPanel{Margin=new Thickness(18)};
+            dialog.Content=panel;
+            var title=new TextBlock{Text="从上到下依次拼接，音频随画面同步修复。请预留临时文件空间。",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,12)};
+            DockPanel.SetDock(title,Dock.Top);
+            panel.Children.Add(title);
+            var bar=new WrapPanel{Margin=new Thickness(0,12,0,0)};
+            DockPanel.SetDock(bar,Dock.Bottom);
+            panel.Children.Add(bar);
+            var list=new ListBox();
+            foreach(var file in files)list.Items.Add(file);
+            list.SelectedIndex=0;
+            panel.Children.Add(list);
+            void Move(int offset){
+                int index=list.SelectedIndex,next=index+offset;
+                if(index<0 || next<0 || next>=list.Items.Count)return;
+                var item=list.Items[index];
+                list.Items.RemoveAt(index);
+                list.Items.Insert(next,item);
+                list.SelectedIndex=next;
+                list.ScrollIntoView(item);
+            }
+            Button Add(string label,Action action){
+                var button=new Button{Content=label,Margin=new Thickness(0,0,8,0),Padding=new Thickness(12,6,12,6)};
+                button.Click+=(s,e)=>action();
+                bar.Children.Add(button);
+                return button;
+            }
+            Add("上移",()=>Move(-1));
+            Add("下移",()=>Move(1));
+            Add("添加",()=>{
+                var picker=new Microsoft.Win32.OpenFileDialog{Multiselect=true,Filter=JoinFilter};
+                if(picker.ShowDialog(dialog)==true)
+                    foreach(var file in picker.FileNames)if(!list.Items.Contains(file))list.Items.Add(file);
+            });
+            Add("移除",()=>{if(list.SelectedIndex>=0)list.Items.RemoveAt(list.SelectedIndex);});
+            Add("取消",()=>dialog.DialogResult=false).IsCancel=true;
+            Add("确认顺序",()=>{
+                if(list.Items.Count<2){MessageBox.Show(dialog,"请至少添加两段视频");return;}
+                dialog.DialogResult=true;
+            });
+            return dialog.ShowDialog()==true?list.Items.Cast<string>().ToArray():null;
+        }
+
         private void Join_Click(object sender,RoutedEventArgs e)
         {
-            var dialog=new Microsoft.Win32.OpenFileDialog{Multiselect=true,Filter="视频|*.flv;*.mp4;*.mkv;*.ts;*.mov;*.webm"};
+            var dialog=new Microsoft.Win32.OpenFileDialog{Multiselect=true,Filter=JoinFilter};
             if(dialog.ShowDialog()==true) StartJoin(dialog.FileNames);
         }
         private async void StartJoin(string[] files)
         {
             if(joinCancellation!=null)return;
-            if(files.Length!=2){MessageBox.Show("请选择两段视频");return;}
-            var choice=MessageBox.Show($"第一段　{Path.GetFileName(files[0])}\n第二段　{Path.GetFileName(files[1])}\n\n按此顺序拼接吗？选择“否”交换顺序。","确认顺序",MessageBoxButton.YesNoCancel);
-            if(choice==MessageBoxResult.Cancel)return;
-            if(choice==MessageBoxResult.No)Array.Reverse(files);
+            var ordered=ConfirmOrder(files);
+            if(ordered==null)return;
+            files=ordered;
             var save=new Microsoft.Win32.SaveFileDialog{Filter="MP4|*.mp4",FileName=Path.GetFileNameWithoutExtension(files[0])+"-拼接.mp4",InitialDirectory=Path.GetDirectoryName(files[0])};
             if(save.ShowDialog()!=true)return;
             string target=save.FileName;
@@ -359,9 +408,8 @@ namespace kirakira.WPF.Pages
             CancelJoin.Visibility=Visibility.Visible;
             try{
                 JoinStatus.Text="读取视频";
-                double removed=await Task.Run(()=>Services.OverlapJoin.Join(files[0],files[1],target,detect,cancel.Token,
+                await Task.Run(()=>Services.OverlapJoin.Join(files,target,detect,cancel.Token,
                     msg=>Dispatcher.Invoke(()=>{JoinStatus.Text=msg;})));
-                JoinStatus.Text=$"拼接完成，去除 {removed:0.###} 秒";
             }catch(OperationCanceledException){JoinStatus.Text="已取消";}
             catch(Exception ex){JoinStatus.Text="拼接失败";MessageBox.Show(ex.Message);}
             finally{joinCancellation=null;JoinVideos.IsEnabled=true;CancelJoin.Visibility=Visibility.Collapsed;}
@@ -374,7 +422,7 @@ namespace kirakira.WPF.Pages
                 if (e.Data.GetDataPresent(DataFormats.FileDrop))
                 {
                     var files = (string[])e.Data.GetData(DataFormats.FileDrop);
-                    if(files.Length==2) StartJoin(files);
+                    if(files.Length>=2) StartJoin(files);
                     else this.FileNameTextBox.Text = files[0];
                 }
             }
