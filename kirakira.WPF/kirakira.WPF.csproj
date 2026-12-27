@@ -666,4 +666,11 @@
     </Compile>
     <Compile Include="Services\MacTheme.cs" />
     <Compile Include="Services\WindowEffects.cs" />
-  </ItemGroup></Project>
+  </ItemGroup>  <Target Name="CheckCommonLyrics" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <NonPublicStyle Include="Assets\SongStyles\**\*" Exclude="Assets\SongStyles\Default.ass;Assets\SongStyles\使用说明.md" />
+    </ItemGroup>
+    <Error Condition="'@(NonPublicStyle)' != ''" Text="Only the common lyric template belongs in this build." />
+    <Error Condition="Exists('Services\SongCut.Cast.cs') or Exists('Services\SongCut.Batch.cs')" Text="Local song tools found in the public project." />
+  </Target>
+</Project>

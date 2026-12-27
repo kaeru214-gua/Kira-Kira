@@ -29,18 +29,11 @@ namespace kirakira.WPF.Services
             return "&H"+rgb.Substring(4)+rgb.Substring(2,2)+rgb.Substring(0,2)+"&";
         }
         static string SafeText(string text) => Regex.Replace(text??"",@"[{}\\\r\n]"," ").Trim();
-        static readonly System.Collections.Generic.Dictionary<string,string> StyleFiles =
-            new System.Collections.Generic.Dictionary<string,string>{
-                {"22632424","01_Bella_贝拉"},{"22637261","02_Diana_嘉然"},{"22625027","03_Eileen_乃琳"},
-                {"30849777","04_Fiona_心宜"},{"30858592","05_Gladys_思诺"}};
         public static string StylePath(string room,bool edit=false)
         {
-            if(!StyleFiles.TryGetValue(room,out string name))name="Default";
             string original=Path.Combine(AppContext.BaseDirectory,"Assets","SongStyles","Default.ass");
             string local=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                kirakiraVersion.ProfileName,"SongStyles",name+".ass");
-            if(!File.Exists(local) && name!="Default")
-                local=Path.Combine(Path.GetDirectoryName(local),"Default.ass");
+                kirakiraVersion.ProfileName,"SongStyles","Default.ass");
             if(edit && !File.Exists(local))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(local));

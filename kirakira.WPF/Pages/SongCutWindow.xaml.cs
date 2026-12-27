@@ -281,9 +281,8 @@ namespace kirakira.WPF.Pages
         void EditLyrics(object sender,RoutedEventArgs e)
         {
             var menu=new ContextMenu{PlacementTarget=(Button)sender,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
-            foreach(var item in new[]{"22632424 贝拉","22637261 嘉然","22625027 乃琳","30849777 心宜","30858592 思诺","Default 通用"})
+            const string item="Default 通用";
             {
-                if(!item.StartsWith("Default") && Path.GetFileName(SongCut.StylePath(item.Split(' ')[0]))=="Default.ass")continue;
                 var entry=new MenuItem{Header=item.Split(' ')[1]+" · Aegisub"};
                 entry.Click+=(_,__)=>{
                     try
@@ -293,7 +292,7 @@ namespace kirakira.WPF.Pages
                         var app=File.Exists(exe)?new ProcessStartInfo(exe,"\""+path+"\""):new ProcessStartInfo(path);
                         app.UseShellExecute=true;
                         Process.Start(app);
-                        Status.Text="保存后下次导出自动生效。可修改 Song 字体和配色，音高和位置由录播生成。";
+                        Status.Text="保存后下次导出自动生效。可修改 Song 字体和配色，字幕由蓝色过渡到白色。";
                     }
                     catch(Exception ex) {Status.Text=ex.Message;}
                 };

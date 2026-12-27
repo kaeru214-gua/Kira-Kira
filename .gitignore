@@ -50,3 +50,11 @@ history-*.json
 
 /kirakira.WPF/lib/Story/*.gguf
 !/kirakira.WPF/lib/perform/speakers.py
+
+# Public lyrics use the common template only
+**/SongStyles/**
+!kirakira.WPF/Assets/SongStyles/Default.ass
+!kirakira.WPF/Assets/SongStyles/使用说明.md
+**/SongCut.Cast.cs
+**/SongCut.Batch.cs
+**/SurfaceLocal/
