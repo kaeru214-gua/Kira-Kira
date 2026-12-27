@@ -1,0 +1,139 @@
+<UserControl x:Class="kirakira.WPF.Pages.JoinStudio"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
+ Foreground="{DynamicResource MacTextPrimaryBrush}" FontFamily="{DynamicResource MacFontFamily}"
+ AllowDrop="True" Background="Transparent" PreviewDrop="Dropped" PreviewDragOver="Dragging" FontSize="13">
+ <UserControl.Resources>
+  <!-- Avoid the ModernWpf scroll animation targeting a discarded theme brush. -->
+  <ControlTemplate x:Key="TrackPage" TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
+  <Style TargetType="ScrollBar">
+   <Setter Property="Width" Value="12"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ScrollBar">
+      <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}" IsDirectionReversed="True">
+       <Track.DecreaseRepeatButton><RepeatButton x:Name="Less" Command="ScrollBar.PageUpCommand" Template="{StaticResource TrackPage}" Focusable="False"/></Track.DecreaseRepeatButton>
+       <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+        <Border x:Name="Grip" Margin="2" CornerRadius="4" Background="{DynamicResource MacStrongBorderBrush}"/>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource MacAccentBrush}"/></Trigger>
+         <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource MacAccentBrush}"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+       <Track.IncreaseRepeatButton><RepeatButton x:Name="More" Command="ScrollBar.PageDownCommand" Template="{StaticResource TrackPage}" Focusable="False"/></Track.IncreaseRepeatButton>
+      </Track>
+      <ControlTemplate.Triggers>
+       <Trigger Property="Orientation" Value="Horizontal">
+        <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+        <Setter TargetName="Less" Property="Command" Value="ScrollBar.PageLeftCommand"/>
+        <Setter TargetName="More" Property="Command" Value="ScrollBar.PageRightCommand"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+   <Style.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="12"/></Trigger></Style.Triggers>
+  </Style>
+  <Style TargetType="Button" BasedOn="{StaticResource MacQuietButtonStyle}">
+   <Setter Property="Padding" Value="9,5"/><Setter Property="MinWidth" Value="0"/>
+  </Style>
+  <Style x:Key="Card" TargetType="Border">
+   <Setter Property="Background" Value="{DynamicResource MacCardBrush}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource MacBorderBrush}"/>
+   <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="12"/>
+   <Setter Property="Padding" Value="12,9"/>
+  </Style>
+  <Style x:Key="Muted" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="{DynamicResource MacTextSecondaryBrush}"/>
+   <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FontSize" Value="12"/>
+   <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+  </Style>
+ </UserControl.Resources>
+ <Grid Margin="16,8,16,8">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2.45*"/><RowDefinition Height="*" MaxHeight="212" MinHeight="146"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <DockPanel Margin="0,0,0,8">
+   <Button Click="Back" ToolTip="返回录播修复，后台任务继续" Content="← 录播修复"/>
+   <Button DockPanel.Dock="Right" x:Name="Export" Style="{StaticResource MacAccentButtonStyle}" Padding="16,6" Click="Save" Content="导出 MP4" IsEnabled="False"/>
+   <Button DockPanel.Dock="Right" x:Name="Cancel" Click="CancelWork" Content="取消导出" Visibility="Collapsed"/>
+   <Button DockPanel.Dock="Right" x:Name="StopDetection" Visibility="Collapsed" Content="停止检测" Click="StopScan"/>
+   <Button DockPanel.Dock="Right" x:Name="Retry" Visibility="Collapsed" Content="重新检测" Click="Changed"/>
+   <CheckBox DockPanel.Dock="Right" x:Name="Detect" VerticalAlignment="Center" Margin="4,0,12,0" IsChecked="True" Click="Changed" Content="自动去重 · 画质优先" ToolTip="比对完整音画，重叠时优先保留高画质片段。关闭后按列表顺序拼接。"/>
+   <TextBlock FontSize="17" Margin="8,0" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="多段录播修复"/>
+  </DockPanel>
+  <Grid Grid.Row="1">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="0.34*" MinWidth="196" MaxWidth="340"/><ColumnDefinition Width="0.66*"/></Grid.ColumnDefinitions>
+   <Border Style="{StaticResource Card}" Margin="0,0,10,0" Padding="8">
+    <DockPanel x:Name="Library">
+     <DockPanel DockPanel.Dock="Top" Margin="6,0,0,4">
+      <Button DockPanel.Dock="Right" Content="＋ 添加视频" Click="Add" Foreground="{DynamicResource MacAccentTextBrush}"/>
+      <TextBlock x:Name="Count" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Text="素材  0"/>
+     </DockPanel>
+     <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource MacSeparatorBrush}" BorderThickness="0,1,0,0" Padding="0,4,0,0">
+      <UniformGrid Rows="1">
+       <Button x:Name="MoveUp" IsEnabled="False" Click="Up" Content="上移"/><Button x:Name="MoveDown" IsEnabled="False" Click="Down" Content="下移"/>
+       <Button x:Name="DeleteClip" IsEnabled="False" Click="Remove" Content="移除" ToolTip="仅从列表移除"/>
+      </UniformGrid>
+     </Border>
+     <Grid>
+      <ListBox x:Name="Clips" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource MacListItemBaseStyle}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="Selected" AutomationProperties.Name="录播素材"/>
+      <StackPanel x:Name="Hint" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+       <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="22" Foreground="{DynamicResource MacAccentTextBrush}" HorizontalAlignment="Center"/>
+       <TextBlock Margin="0,6" Text="拖入多段录播" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+       <TextBlock Style="{StaticResource Muted}" Text="可分批添加，按列表调整顺序"/>
+      </StackPanel>
+     </Grid>
+    </DockPanel>
+   </Border>
+   <Border Grid.Column="1" Style="{StaticResource Card}">
+    <DockPanel>
+     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+      <ComboBox DockPanel.Dock="Right" x:Name="Quality" SelectedIndex="0" Width="92" MinWidth="0" SelectionChanged="Resolution" AutomationProperties.Name="预览画质">
+       <ComboBoxItem Content="408p"/><ComboBoxItem Content="720p"/>
+      </ComboBox>
+      <TextBlock DockPanel.Dock="Right" Text="预览画质" Margin="8,0,6,0" Style="{StaticResource Muted}"/>
+      <ComboBox DockPanel.Dock="Right" x:Name="Speed" Width="76" MinWidth="0" SelectedIndex="0" ToolTip="预览倍速" AutomationProperties.Name="预览倍速" SelectionChanged="Resolution">
+       <ComboBoxItem Content="1×"/><ComboBoxItem Content="2×"/><ComboBoxItem Content="3×"/><ComboBoxItem Content="4×"/><ComboBoxItem Content="5×"/>
+      </ComboBox>
+      <TextBlock x:Name="Now" Text="视频预览" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+     </DockPanel>
+     <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+      <Button x:Name="Play" Click="Toggle" Content="播放" IsEnabled="False"/>
+      <Button x:Name="PrevCut" IsEnabled="False" Click="Previous" Content="上一接缝"/>
+      <Button x:Name="NextCut" IsEnabled="False" Click="Next" Content="下一接缝"/>
+      <TextBlock x:Name="Clock" VerticalAlignment="Center" HorizontalAlignment="Right" FontFamily="Consolas" Text="00:00:00 / 00:00:00"/>
+     </DockPanel>
+     <Grid SizeChanged="FitPreview" ClipToBounds="True">
+      <Border x:Name="Screen" Background="{DynamicResource MacHoverBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="6">
+       <Grid>
+        <TextBlock x:Name="Empty" Margin="6" TextWrapping="Wrap" TextAlignment="Center" Text="添加视频后自动预览" Foreground="{DynamicResource MacTextSecondaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <vlc:VideoView x:Name="View" Visibility="Collapsed"/>
+       </Grid>
+      </Border>
+     </Grid>
+    </DockPanel>
+   </Border>
+  </Grid>
+  <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,9,0,0">
+   <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+     <Slider DockPanel.Dock="Right" Width="108" Minimum="0" Maximum="13" Value="0" x:Name="Zoom" Style="{StaticResource MacSliderStyle}" ValueChanged="Zoomed" AutomationProperties.Name="轨道缩放"/>
+     <TextBlock DockPanel.Dock="Right" Margin="14,0,6,0" Text="缩放" Style="{StaticResource Muted}"/>
+     <TextBlock DockPanel.Dock="Right" Text="■ 保留" Foreground="{DynamicResource MacAccentTextBrush}" VerticalAlignment="Center" FontSize="12"/>
+     <TextBlock x:Name="Summary" FontWeight="SemiBold" Text="视频轨道" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    </DockPanel>
+    <Grid>
+     <ScrollViewer x:Name="Scroll" ScrollChanged="Scrolled" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" SizeChanged="Resized">
+      <Canvas x:Name="Track" Background="Transparent" MouseLeftButtonDown="BeginSeek" MouseMove="DragSeek" MouseLeftButtonUp="EndSeek"/>
+     </ScrollViewer>
+     <TextBlock x:Name="TrackHint" Text="对齐后，点击轨道预览拼接结果" Style="{StaticResource Muted}" HorizontalAlignment="Center" IsHitTestVisible="False"/>
+    </Grid>
+   </DockPanel>
+  </Border>
+  <DockPanel Grid.Row="3" Margin="3,7,2,0">
+   <Button x:Name="OpenFolder" DockPanel.Dock="Right" Click="Reveal" Content="打开文件夹" Visibility="Collapsed"/>
+   <ProgressBar x:Name="Work" DockPanel.Dock="Right" Visibility="Collapsed" Width="128" Height="5" Style="{StaticResource MacProgressBarStyle}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+   <TextBlock x:Name="Status" Style="{StaticResource Muted}" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" Text="支持 FLV、MP4、MKV、TS、MOV 和 WebM"/>
+  </DockPanel>
+ </Grid>
+</UserControl>

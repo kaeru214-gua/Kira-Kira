@@ -24,6 +24,7 @@ namespace kirakira.WPF.Services
         public bool UseAcrylic { get; set; } = true;      // 窗口亚克力材质
         public int PageZoom { get; set; } = 100;
         public bool DarkMode { get; set; }
+        public bool ScheduledDarkMode { get; set; }
 
         /// <summary>12 个预设主题色：白色（默认） + 11 个参考配色。</summary>
         public static readonly (string Name, string Hex, string Rgb)[] Presets = new[]

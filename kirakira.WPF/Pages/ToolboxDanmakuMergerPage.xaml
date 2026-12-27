@@ -25,15 +25,23 @@
             </CollectionViewSource>
         </ResourceDictionary>
     </ui:Page.Resources>
-    <Grid Margin="24,14,24,20">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <TextBlock Text="弹幕合并" FontSize="21" FontWeight="SemiBold" Margin="0,0,0,6"/>
-        <TextBlock Grid.Row="1" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Text="默认保留断流间隔。跟随同名视频时按视频时长和重叠帧拼接，忽略手动偏移。"/>
+    <Grid Margin="24,14,24,20" Background="Transparent" AllowDrop="True" Drop="DropAuto">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <TextBlock Text="弹幕合并" FontSize="21" FontWeight="SemiBold"/>
+      <Border Grid.Row="1" Margin="0,16" CornerRadius="12" Background="{DynamicResource MacCardBrush}" Padding="22">
+       <StackPanel>
+        <TextBlock Text="拖入多个 XML 文件，自动按录制时间合并并去重" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        <TextBlock Text="保留断流间隔，结果另存到第一个文件所在的目录。" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,6,0,16"/>
+        <StackPanel Orientation="Horizontal">
+         <Button x:Name="Quick" Content="选择弹幕文件" Click="ChooseAuto" Style="{StaticResource MacAccentButtonStyle}" Padding="16,7"/>
+         <Button x:Name="Abort" Content="取消" Click="AbortAuto" Visibility="Collapsed" Margin="8,0" Style="{StaticResource MacQuietButtonStyle}"/>
+        </StackPanel>
+        <ProgressBar x:Name="Progress" Maximum="100" Height="6" Margin="0,18,0,8"/>
+        <TextBlock x:Name="Result" TextWrapping="Wrap" Text="等待添加文件"/>
+       </StackPanel>
+      </Border>
+      <Expander Grid.Row="2" x:Name="Advanced" Header="手动合并" IsExpanded="False">
+       <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
         <Border Grid.Row="2" Margin="0,14,0,12" Background="{DynamicResource MacCardBrush}" CornerRadius="10" Padding="12,10">
             <DockPanel>
                 <Button DockPanel.Dock="Right" x:Name="RunTool" Click="Merge_Click" Style="{StaticResource MacAccentButtonStyle}" Content="合并导出" Padding="20,6" IsEnabled="False"/>
@@ -71,5 +79,7 @@
                 </GridView>
             </ListView.View>
         </ListView>
+       </Grid>
+      </Expander>
     </Grid>
 </ui:Page>

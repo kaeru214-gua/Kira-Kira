@@ -141,7 +141,8 @@ namespace kirakira.WPF.Services
         static string Time(int cs) => TimeSpan.FromMilliseconds(cs*10.0).ToString(@"h\:mm\:ss\.ff");
         // LRC timestamps are relative to the full recording, not to the exported clip.
         public bool EmbeddedLyrics {get;private set;}
-        public string Lyrics(string file,CancellationToken token=default)
+        public string Lyrics(string file,CancellationToken token=default)=>BuildWords(file,token,null,false);
+        string BuildWords(string file,CancellationToken token,string vocal,bool assign)
         {
             var lrc=Path.ChangeExtension(file,".lrc");
             if(SourceLyrics)return "";
@@ -167,6 +168,7 @@ namespace kirakira.WPF.Services
                 if(end<=Math.Max(0,t) || lines[i].Value.Length==0) continue;
                 matched.Add((Math.Max(0,t),end,lines[i].Value));
             }
+            if(assign){MatchCast(file,vocal,matched,token);return "";}
             return StaffLyrics(room,matched,file,token);
         }
 
@@ -208,18 +210,18 @@ namespace kirakira.WPF.Services
             string folder=Path.GetFileName(StreamerDirectory(path)??"");
             return Regex.IsMatch(folder,@"^\d+-.+") ? Regex.Replace(folder,@"^\d+-","") : Path.GetFileNameWithoutExtension(path).Split('-')[0];
         }
-        public static UploadOverrides Metadata(string source,string track,string kind)
+        public static UploadOverrides Metadata(string source,string track,string kind,string cast="")
         {
             var folder=StreamerDirectory(source);
-            var name=Anchor(source);
+            var name=string.IsNullOrWhiteSpace(cast)?Host(source):NormalizeCast(cast);
             var tags=StreamerTagPresetStore.Get(folder);
             var desc=BiliUploadOrchestrator.ReadDescriptionTxt(folder);
             var room=Room(source);
             var url="https://live.bilibili.com/"+room;
             return new UploadOverrides{
-                Title="【"+name+"】"+(kind=="唱跳"?"翻唱（唱跳）":kind)+"《"+(track.Length==0?"曲名待确认":track)+"》",
+                Title=CaptionTitle(source,track,kind,name),
                 Tags=BiliUploadOrchestrator.NormalizeTags((tags??"")+","+name+","+kind+","+(kind=="唱跳"?"翻唱,":"")+track),
-                Source=url,Desc=string.IsNullOrWhiteSpace(desc) ? name+" 直播片段，来源 "+url : desc,Copyright=2};
+                Source=url,Desc=RecordingTitle(source)+(desc??"").TrimStart('\r','\n'),Copyright=2};
         }
 
         // Use explicit track cues and time-local audience evidence. Never infer a cover from volume alone.
@@ -275,6 +277,7 @@ namespace kirakira.WPF.Services
                         var fields=line.Substring(j+1,close-j-1).Split(',');
                         string who=fields.Length>5?fields[5]:"";
                         if(who=="" || who=="0")who=msg;
+                        cut.VotePerformer(msg,fields.Length>5?fields[5]:"");
                         void Vote(string label)
                         {
                             if(voters[cut].Add(label+"|"+who)) votes[cut].Add(label);

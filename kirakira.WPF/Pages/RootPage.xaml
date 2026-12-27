@@ -170,7 +170,7 @@
                     <Border Height="1" VerticalAlignment="Bottom" Background="{DynamicResource MacSeparatorBrush}"/>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Border Width="64" Height="75" Background="{DynamicResource MacDockBrush}"/>
-                        <ann:ThemeGlyph x:Name="Brand" Icon="60" Margin="10,0,4,0" VerticalAlignment="Center" ToolTip="kirakira"><Viewbox Width="108" Height="32" AutomationProperties.Name="kirakira"><StaticResource ResourceKey="OriginalKiraWordmark"/></Viewbox></ann:ThemeGlyph>
+                        <ann:ThemeGlyph x:Name="Brand" Icon="60" Margin="10,0,4,0" VerticalAlignment="Center" ToolTip="kirakira"><Viewbox Width="50" Height="50" AutomationProperties.Name="KiraKira"><StaticResource ResourceKey="OriginalKiraWordmark"/></Viewbox></ann:ThemeGlyph>
                         <TextBlock x:Name="SectionTitle" Visibility="Collapsed" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
                     </StackPanel>
                 </Grid>
@@ -190,7 +190,7 @@
                 <Border x:Name="RoomSearchBox" Width="300" Height="36" HorizontalAlignment="Right" Margin="0,0,180,0" CornerRadius="6" Visibility="Collapsed"
                         Background="{DynamicResource MacDockBrush}" BorderBrush="{DynamicResource MacSeparatorBrush}" BorderThickness="1">
                     <DockPanel Margin="8,0,14,0">
-                        <ann:ThemeGlyph Icon="48" DockPanel.Dock="Right" VerticalAlignment="Center" GlyphSize="23"><Grid Width="23" Height="23" Background="Transparent"><Path Stroke="{DynamicResource MacTextSecondaryBrush}" StrokeThickness="1.8" StrokeEndLineCap="Round" Data="M16,10 A6,6 0 1 1 4,10 A6,6 0 1 1 16,10 Z M14.5,14.5 L20,20"/></Grid></ann:ThemeGlyph>
+                        <ann:ThemeGlyph Icon="48" DockPanel.Dock="Right" VerticalAlignment="Center" GlyphSize="23" Margin="4,0,0,0"><Grid Width="23" Height="23" Background="Transparent"><Path Stroke="{DynamicResource MacTextSecondaryBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M16,10 A6,6 0 1 1 4,10 A6,6 0 1 1 16,10 Z M14.25,14.25 L19.5,19.5"/></Grid></ann:ThemeGlyph>
                         <Button DockPanel.Dock="Right" Style="{StaticResource ChromeButton}" x:Name="ClearSearch" Content="&#xE894;" Visibility="Collapsed" ToolTip="清空搜索" Click="ClearSearch_Click"/>
                         <TextBox x:Name="RoomSearch" ui:ControlHelper.PlaceholderText="{Binding Tag, RelativeSource={RelativeSource Self}}" PreviewKeyDown="SearchKeyDown"
                                  BorderThickness="0" Background="Transparent" VerticalContentAlignment="Center"

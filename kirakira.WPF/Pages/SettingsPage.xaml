@@ -118,6 +118,15 @@
             <TextBlock Text="常规设置" Style="{StaticResource MacTitleTextStyle}"/>
             <Border Background="{DynamicResource MacCardBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="18,12">
                 <DockPanel>
+                    <ui:ToggleSwitch x:Name="ThemeClockSwitch" DockPanel.Dock="Right" VerticalAlignment="Center" AutomationProperties.Name="按时间切换深浅色"/>
+                    <StackPanel>
+                        <TextBlock FontWeight="SemiBold" Text="按时间切换深浅色"/>
+                        <TextBlock Foreground="{DynamicResource MacTextSecondaryBrush}" FontSize="12" Margin="0,4,8,0" TextWrapping="Wrap" Text="07:00 切换浅色，19:00 切换深色。手动切换会保留到下一个时段。"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <Border Background="{DynamicResource MacCardBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="18,12">
+                <DockPanel>
                     <ComboBox x:Name="IconThemeChoice" DockPanel.Dock="Right" Width="164" VerticalAlignment="Center" AutomationProperties.Name="图标主题">
                         <ComboBoxItem Content="原版"/><ComboBoxItem Content="贝拉 · 六周年"/><ComboBoxItem Content="嘉然 · 六周年"/><ComboBoxItem Content="乃琳 · 六周年"/>
                     </ComboBox>

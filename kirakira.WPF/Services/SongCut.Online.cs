@@ -451,6 +451,7 @@ namespace kirakira.WPF.Services
                     Track=((string)hit["title"]??"").Trim();
                     neteaseId=(long?)hit["neteaseId"]??0; matchedName=Track; songOriginMs=(int?)hit["originMs"];
                     backingMatch=(bool?)hit["backing"]==true;
+                    ConfirmedTrack=(bool?)hit["confirmed"]==true;
                     singleSignature=(hit["recording"]!=null || hit["neteaseId"]!=null) && (bool?)hit["confirmed"]!=true;
                     Artist=backingMatch?"":((string)hit["artist"]??"").Trim();
                     if(Track.Length==0 || Track.Length>100 || Track.Any(char.IsControl)) { Track=""; return; }
@@ -464,6 +465,7 @@ namespace kirakira.WPF.Services
                     try{
                         var evidence=await NcmLookup(file,ct).ConfigureAwait(false);
                         if(evidence!=null && (Artist==""?SameTitle((string)evidence["title"],Track):SameRelease(Track,Artist,(string)evidence["title"],(string)evidence["artist"]))){
+                            ConfirmedTrack=(bool?)evidence["confirmed"]==true;
                             matchedName=Track; neteaseId=(long?)evidence["neteaseId"]??0;
                             songOriginMs=(int?)evidence["originMs"];
                             if(Artist=="")Artist=(string)evidence["artist"]??"";
@@ -619,6 +621,7 @@ namespace kirakira.WPF.Services
                 }
                 if(uncertainEdition || supportedLines>0 || draftRows.Count>direct || singingPitch==null)VocalReviewRequired=true;
                 if(transcripts.Count==0) {Recognition="已有曲名，未找到可匹配的歌词";return;}
+                if(Alignment!=""){BuildWords(file,ct,stem,true);if(Rows.Count!=expectedLines)VocalReviewRequired=true;}
                 if(expectedLines>0)reports.Add($"所选歌词 {expectedLines} 行 · 直接匹配 {direct-supportedLines} 行");
                 Recognition=Alignment==""?"人声匹配不足，未加字幕":$"人声匹配 {direct-supportedLines} 行"+(supportedLines>0?$" (+{supportedLines} \u5f85\u590d\u6838)":"")+(VocalReviewRequired?" · 其余待核对":"");
             }

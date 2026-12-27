@@ -92,6 +92,12 @@ namespace kirakira.WPF.Pages
             this.userScriptRunner = userScriptRunner;
 
             this.InitializeComponent();
+            ThemeClockSwitch.IsOn=kirakira.WPF.Services.AppearanceManager.Current.ScheduledDarkMode;
+            ThemeClockSwitch.Toggled+=(_,__)=>{
+                kirakira.WPF.Services.AppearanceManager.Current.ScheduledDarkMode=ThemeClockSwitch.IsOn;
+                kirakira.WPF.Services.AppearanceManager.Save();
+                RootPage.Current?.CheckThemePeriod();
+            };
             this.Loaded += this.SettingsPage_Loaded;
             IconThemeChoice.SelectedIndex=kirakira.WPF.Controls.AnniversaryTheme.Index;
             IconThemeChoice.SelectionChanged+=(_,__)=>{

@@ -33,7 +33,7 @@ namespace kirakira.WPF.Controls
             elapsed.Start();
             check.Start();
             var theme = AnniversaryTheme.Index;
-            var logo = new Viewbox { Width = 288, HorizontalAlignment = HorizontalAlignment.Center,
+            var logo = new Viewbox { Width = theme == 0 ? 174 : 288, HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center };
             if (theme == 0)
                 logo.Child = (Canvas)FindResource("OriginalKiraWordmark");

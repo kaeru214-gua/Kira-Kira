@@ -11,12 +11,12 @@
   <StackPanel>
    <DockPanel>
     <Button x:Name="ReturnChat" DockPanel.Dock="Right" Click="Back" Visibility="Collapsed">返回弹幕</Button>
-    <Button x:Name="Open" Background="{DynamicResource MacAccentBrush}" Foreground="White" DockPanel.Dock="Right" Click="Choose">选择录播</Button>
+    <Button x:Name="Open" Background="{DynamicResource MacAccentBrush}" Foreground="{DynamicResource MacOnAccentBrush}" DockPanel.Dock="Right" Click="Choose">选择录播</Button>
     <TextBlock FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center">歌舞切片</TextBlock>
    </DockPanel>
    <WrapPanel VerticalAlignment="Center">
-     <CheckBox Name="DetectSongs" Content="自动识别歌舞" Margin="0,3,10,3" Click="ChangeSongs"/>
-     <CheckBox Name="PostSongs" Content="通过复核后自动公开投稿" Margin="0,3" Click="ChangeSongs"/>
+     <CheckBox Name="FilterPending" Content="仅待复核" Margin="0,3,10,3"/><CheckBox Name="DetectSongs" Content="自动识别歌舞" Margin="0,3,10,3" Click="ChangeSongs"/>
+     <CheckBox Name="PostSongs" Content="高置信片段自动公开投稿" Margin="0,3" Click="ChangeSongs"/>
     </WrapPanel>
    <TextBlock Name="LiveState" FontSize="12" Margin="0,6,0,8" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
   </StackPanel>
@@ -42,7 +42,7 @@
      </ListBox.ItemContainerStyle>
      <ListBox.ItemTemplate><DataTemplate>
       <StackPanel Width="{Binding Tag,RelativeSource={RelativeSource AncestorType=ListBox}}" Margin="9">
-       <Grid Height="134" Background="#18203248" ClipToBounds="True">
+       <Grid Height="134" Background="{DynamicResource MacFieldBrush}" ClipToBounds="True">
         <Image Source="{Binding ClipPoster}" Stretch="UniformToFill"/>
         <Border Background="#AB101628" CornerRadius="17" Width="34" Height="34">
          <Path Fill="White" HorizontalAlignment="Center" VerticalAlignment="Center" Data="M1,0 L14,8 1,16 Z"/>
@@ -81,16 +81,26 @@
      <StackPanel Name="Editor">
       <TextBlock Margin="0,3">表演类型与曲名</TextBlock>
       <DockPanel><ComboBox Name="Kind" Width="90" DockPanel.Dock="Left" Margin="0,0,5,0"/><TextBox Name="Track" VerticalContentAlignment="Center"/></DockPanel>
+      <TextBlock Margin="0,5,0,2">表演者（多人用顿号分隔）</TextBlock>
+      <TextBox Name="Performers" MinHeight="28"/>
+      <CheckBox Name="KeepCaptions" Margin="0,5" Content="原画已有歌词，直接使用切片"/>
+      <Expander Name="Roles" Header="逐句核对歌手">
+       <StackPanel>
+        <TextBlock TextWrapping="Wrap">只修改时间后的名称。可填贝拉、嘉然、乃琳或合唱。</TextBlock>
+        <TextBox Name="RoleText" AcceptsReturn="True" Height="144" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+        <Button Click="ApplyRoles">保存分句并刷新字幕</Button>
+       </StackPanel>
+      </Expander>
       <UniformGrid Columns="2" Margin="0,6"><TextBox Name="Begin" Margin="0,0,5,0" ToolTip="片段开始时间"/><TextBox Name="Finish" ToolTip="片段结束时间"/></UniformGrid>
       <WrapPanel><Button Click="Recheck">重新识别</Button><Button Click="ImportAss">导入 ASS</Button><Button Click="SeeAss" Name="Ass">打开字幕文件</Button><Button Click="LocalExport">另存片段</Button></WrapPanel>
       <TextBlock Name="Summary" TextWrapping="Wrap" Margin="0,7" FontSize="12"/>
       <WrapPanel>
-       <Button Name="Send" Click="Confirm" Background="{DynamicResource MacAccentBrush}" Foreground="White">检查投稿信息</Button>
+       <Button Name="Send" Click="Confirm" Background="{DynamicResource MacAccentBrush}" Foreground="{DynamicResource MacOnAccentBrush}">检查投稿信息</Button>
        <Button Click="Encode">仅压制</Button><Button Click="Ignore">跳过</Button>
       </WrapPanel>
       <StackPanel Name="Review" Visibility="Collapsed">
        <TextBlock Name="Meta" TextWrapping="Wrap" FontSize="12"/>
-       <WrapPanel><Button Click="Submit" Foreground="{DynamicResource MacAccentBrush}">确认公开投稿</Button><Button Click="Dismiss">取消</Button></WrapPanel>
+       <WrapPanel><Button Click="Submit" Foreground="{DynamicResource MacAccentTextBrush}">确认公开投稿</Button><Button Click="Dismiss">取消</Button></WrapPanel>
       </StackPanel>
      </StackPanel>
     </StackPanel>
@@ -100,7 +110,8 @@
    <DockPanel><Button DockPanel.Dock="Right" Name="Stop" Click="Cancel" Visibility="Collapsed">取消处理</Button><TextBlock Name="Status" FontSize="12" TextWrapping="Wrap" Margin="0,6" Foreground="{DynamicResource MacTextSecondaryBrush}"/></DockPanel>
    <Expander Header="识别与字幕设置" Name="Settings">
     <StackPanel>
-     <CheckBox Name="Online" Content="在线识曲与歌词匹配"/>
+     <WrapPanel><CheckBox Name="SavedScan" Content="启动时分析留存录播" Click="ChangeSongs" Margin="0,4,12,4"/><Button Click="RunSaved">扫描留存录播</Button></WrapPanel>
+     <CheckBox Click="ChangeSongs" Name="Online" Content="在线识曲与歌词匹配"/>
      <TextBlock TextWrapping="Wrap" FontSize="11">仅发送指纹和曲目信息。填写 AudD 令牌后，未识别片段可发送最多两段各 12 秒音频。</TextBlock>
      <DockPanel><TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,8,0">AudD</TextBlock><PasswordBox Name="KeyBox"/></DockPanel>
      <DockPanel><Button DockPanel.Dock="Right" Click="StoreKey">保存</Button><Button DockPanel.Dock="Right" Click="RegisterKey">申请密钥</Button><PasswordBox Name="AcoustBox" ToolTip="AcoustID 应用密钥"/></DockPanel>

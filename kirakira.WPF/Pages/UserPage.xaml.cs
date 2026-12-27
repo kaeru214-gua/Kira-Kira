@@ -761,7 +761,7 @@ namespace kirakira.WPF.Pages
                 var clean = Path.Combine(dir, baseName + "【纯净版】.mp4");
                 var danmaku = Path.Combine(dir, baseName + "【弹幕版】.mp4");
                 var streamerDir = Path.GetDirectoryName(dir) ?? dir;
-                var fangzhuang = FindFangzhuangLocal(streamerDir);
+                var fangzhuang = BiliUploadOrchestrator.RecordingIntro(dir);
 
                 var sb = new System.Text.StringBuilder();
                 sb.AppendLine((File.Exists(clean) ? "✔ 纯净版  " : "✘ 纯净版  ") + Path.GetFileName(clean));

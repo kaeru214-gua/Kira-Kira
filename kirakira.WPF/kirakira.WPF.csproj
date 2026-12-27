@@ -121,7 +121,7 @@
     <Compile Include="Services\SongCut.Lookup.cs" />
     <Compile Include="Services\SongCut.Shazam.cs" />
     <None Include="lib\chromaprint\*"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <None Include="lib\perform\reading.py;lib\perform\reading_deps\**\*;lib\perform\stem.py;lib\perform\signature.py;lib\perform\shazamio_core\*;lib\perform\analyze.py;lib\perform\speakers.py;lib\perform\*.pt;lib\perform\*.onnx;lib\perform\onnxruntime\**\*" Exclude="lib\perform\**\*.pyc">
+    <None Include="lib\perform\FullScan.py;lib\perform\reading.py;lib\perform\reading_deps\**\*;lib\perform\stem.py;lib\perform\signature.py;lib\perform\shazamio_core\*;lib\perform\analyze.py;lib\perform\speakers.py;lib\perform\*.pt;lib\perform\*.onnx;lib\perform\onnxruntime\**\*" Exclude="lib\perform\**\*.pyc">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="Assets\SongStyles\Default.ass"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
@@ -138,6 +138,15 @@
     <Compile Include="Services\GitHubReleaseService.cs" />
     <Compile Include="Services\SelfUpdater.cs" />
     <Compile Include="Services\OverlapJoin.cs" />
+    <Compile Include="Services\SongCut.Cast.cs" />
+    <Compile Include="Services\SongCut.Batch.cs" />
+    <Page Include="Pages\JoinStudio.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
+    <Compile Include="Pages\JoinStudio.xaml.cs">
+      <DependentUpon>JoinStudio.xaml</DependentUpon>
+    </Compile>
     <Compile Include="Services\MediaProbe.cs" />
     <Compile Include="Services\CompressSession.cs" />
     <Compile Include="Services\CompressFileItem.cs" />
@@ -671,6 +680,6 @@
       <NonPublicStyle Include="Assets\SongStyles\**\*" Exclude="Assets\SongStyles\Default.ass;Assets\SongStyles\使用说明.md" />
     </ItemGroup>
     <Error Condition="'@(NonPublicStyle)' != ''" Text="Only the common lyric template belongs in this build." />
-    <Error Condition="Exists('Services\SongCut.Cast.cs') or Exists('Services\SongCut.Batch.cs')" Text="Local song tools found in the public project." />
+    <Error Condition="Exists('Services\SurfacePower.cs') or Exists('Services\SurfaceMeter.cs')" Text="Machine-specific controls found in the public project." />
   </Target>
 </Project>

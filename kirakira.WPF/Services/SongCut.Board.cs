@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -54,6 +54,7 @@ namespace kirakira.WPF.Services
             }catch(Exception e){Mark("处理未完成 · "+e.Message,File.Exists(Saved));throw;}
         }
 
+        internal void UseOriginal(bool value){SourceLyrics=value;}
         internal async Task Approve(string track,string kind,bool upload,CancellationToken ct){
             lock(this){
                 if(!Ready || Processing || Submitted || Ignored)throw new InvalidOperationException("当前片段不可提交");
@@ -67,10 +68,10 @@ namespace kirakira.WPF.Services
                 if(File.Exists(Stem+".submitted") || File.Exists(Stem+".kiradance.submitted") || File.Exists(Stem+".kiracaption.submitted") || File.Exists(Stem+".queued"))
                     throw new InvalidOperationException("请先核对已有任务，避免重复投稿");
                 if(!File.Exists(Saved))throw new IOException("片段文件不可用");
-                if(Track!=track && kind!="翻跳" && !string.IsNullOrEmpty(PreparedAss))
+                if(!SourceLyrics && Track!=track && kind!="翻跳" && !string.IsNullOrEmpty(PreparedAss))
                     throw new InvalidOperationException("改曲名后请重新识别字幕");
                 Track=track;Kind=kind;
-                var meta=Metadata(Source,track,kind);
+                var meta=Metadata(Source,track,kind,Cast);
                 if(meta.Title.Length>80)throw new InvalidOperationException("标题超过 80 字");
                 var ass=NeedsLyrics && File.Exists(PreparedAss)?File.ReadAllText(PreparedAss):"";
                 if(NeedsLyrics && !ass.Split('\n').Any(x=>x.StartsWith("Dialogue:")))
@@ -90,11 +91,12 @@ namespace kirakira.WPF.Services
                 Track=track;Kind=kind;PreparedAss="";
                 await RecognitionGate.WaitAsync(ct).ConfigureAwait(false);
                 try{
-                    SourceLyrics=false; // Explicit recheck requests vocal alignment even when OCR saw captions.
+                    if(SourceLyrics){Mark("原画已有字幕，无需补字",true);return;}
+                    Rows.Clear();Singer.Clear();
                     await Enrich(Source,key,ct).ConfigureAwait(false);
                 }finally{RecognitionGate.Release();}
                 SaveReview(Source,Stem,NeedsLyrics?Lyrics(Source,ct):"",ct);
-                Mark("待确认 · "+Recognition,true);
+                Mark("待确认 · "+Recognition,true);PersistCard();
             }finally{Processing=false;}
         }
         void SaveReview(string source,string stem,string ass,CancellationToken ct){

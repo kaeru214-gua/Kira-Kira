@@ -47,7 +47,7 @@ namespace kirakira.WPF.Services
             var baseName = Path.GetFileNameWithoutExtension(info.FlvPath);
 
             var streamerFolder = Path.GetDirectoryName(dir) ?? dir;
-            var fangzhuangPath = FindFangzhuang(streamerFolder);
+            var fangzhuangPath = RecordingIntro(dir);
 
             // 纯净版/弹幕版不限容器（mp4/mkv/flv/ts），避免压制容器与硬编码不一致
             var cleanPath = FindVariant(dir, baseName, "【纯净版】");
@@ -410,7 +410,20 @@ namespace kirakira.WPF.Services
         {
             var dir = Path.GetDirectoryName(flvPath) ?? string.Empty;
             var streamerFolder = Path.GetDirectoryName(dir) ?? dir;
-            return FindFangzhuang(streamerFolder) != null;
+            return RecordingIntro(dir) != null;
+        }
+
+        internal static string? RecordingIntro(string dir)
+        {
+            var folder = Path.GetDirectoryName(dir) ?? dir;
+            var tag = RecordingGroupTagService.Load(dir);
+            if (tag?.Kind == "团播" && tag.Members.Count == 3 &&
+                new[] { "贝拉", "嘉然", "乃琳" }.All(n => tag.Members.Contains(n)))
+            {
+                var clip = Path.Combine(Path.GetDirectoryName(folder) ?? folder, "A-SOUL团播防撞", "防撞.mp4");
+                if (File.Exists(clip)) return clip;
+            }
+            return FindFangzhuang(folder);
         }
 
         private static string? FindFangzhuang(string folder)

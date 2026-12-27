@@ -179,11 +179,11 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
 
                 try
                 {
-                    await MergeSorted(readers, writer, timeDiff, request.AlignOverlaps, request.Offsets == null && request.VideoOffsets == null, cancellationToken, progress);
+                    await MergeSorted(readers, writer, timeDiff, request, request.AlignOverlaps, !request.TimestampOnly && request.Offsets == null && request.VideoOffsets == null, cancellationToken, progress);
                     writer.Dispose();
                     outputFile.Dispose();
                     cancellationToken.ThrowIfCancellationRequested();
-                    if(File.Exists(request.Output)) File.Replace(temporary,request.Output,null);
+                    if(!request.TimestampOnly && File.Exists(request.Output)) File.Replace(temporary,request.Output,null);
                     else File.Move(temporary,request.Output);
                 }
                 catch (OperationCanceledException) { return new CommandResponse<DanmakuMergerResponse>{Status=ResponseStatus.Cancelled}; }
@@ -223,7 +223,7 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
 
         // Keep the large raw payloads on disk, sort only indexes in memory.
         private static async Task MergeSorted(XmlReader?[] readers, XmlWriter output, TimeSpan[] offsets,
-            bool align, bool automatic, CancellationToken ct, ProgressCallback? progress)
+            DanmakuMergerRequest request, bool align, bool automatic, CancellationToken ct, ProgressCallback? progress)
         {
             using var spool = new FileStream(Path.Combine(Path.GetTempPath(), Guid.NewGuid()+".tmp"),
                 FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536, FileOptions.DeleteOnClose);
@@ -247,7 +247,7 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
                         if (p.Length >= 8 && p[6].Length > 0 && p[6] != "0" &&
                             long.TryParse(p[4], out var stamp) && stamp >= 1000000000)
                         {
-                            key = string.Join(",",p.Skip(1)) + "|" + el.Value;
+                            key = string.Join(",",request.TimestampOnly?p.Skip(1).Take(6):p.Skip(1)) + "|" + el.Value;
                             local[key] = local.ContainsKey(key) ? double.NaN : t;
                         }
                     }
@@ -285,7 +285,7 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
                 var row=index[j];
                 if(progress!=null && j%4096==0) await progress(.5+.5*j/index.Count);
                 if(row.key!=null){
-                    if(seen.TryGetValue(row.key,out var last) && last.file!=row.file && row.time-last.time<=.35) continue;
+                    if(seen.TryGetValue(row.key,out var last) && last.file!=row.file && row.time-last.time<=.35){request.Removed++;continue;}
                     seen[row.key]=(row.time,row.file);
                 }
                 spool.Position=row.pos;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -13,14 +13,14 @@ namespace kirakira.WPF.Services
     public sealed partial class SongCut
     {
         static readonly Dictionary<string,Dictionary<int,string>> LabelCache=new Dictionary<string,Dictionary<int,string>>();
-        internal static Dictionary<int,string> Speakers(string file,int start,int duration,List<double[]> spans,CancellationToken token)
+        internal static Dictionary<int,string> Speakers(string file,int start,int duration,List<double[]> spans,CancellationToken token,bool centiseconds=false)
         {
             var labels=new Dictionary<int,string>();
             string db=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"kirakira","Speakers","trio.npz");
             string folder=Path.Combine(AppContext.BaseDirectory,"lib","perform");
             if(!File.Exists(db)||!File.Exists(Python())||!File.Exists(Path.Combine(folder,"speakers.py"))||!spans.Any(x=>x[1]-x[0]>=2))return labels;
             try{
-                string key=JsonConvert.SerializeObject(new{file,start,duration,spans,source=File.GetLastWriteTimeUtc(file),profile=File.GetLastWriteTimeUtc(db)});
+                string key=JsonConvert.SerializeObject(new{file,start,duration,spans,centiseconds,source=File.GetLastWriteTimeUtc(file),profile=File.GetLastWriteTimeUtc(db)});
                 lock(LabelCache)if(LabelCache.TryGetValue(key,out var cached))return cached;
                 using(var limit=CancellationTokenSource.CreateLinkedTokenSource(token)){
                     limit.CancelAfter(TimeSpan.FromSeconds(60));
@@ -36,7 +36,7 @@ namespace kirakira.WPF.Services
                         if(p.ExitCode!=0){Serilog.Log.Debug("声纹分析不可用 {Reason}",err.GetAwaiter().GetResult());return labels;}
                         foreach(var item in JArray.Parse(output.GetAwaiter().GetResult())){
                             var name=(string)item[1];
-                            if(name=="乃琳"||name=="嘉然"||name=="贝拉")labels[start+(int)Math.Floor((double)item[0])]=name;
+                            if(name=="乃琳"||name=="嘉然"||name=="贝拉")labels[centiseconds?100*start+(int)Math.Round(100*(double)item[0]):start+(int)Math.Floor((double)item[0])]=name;
                         }
                     }
                 }

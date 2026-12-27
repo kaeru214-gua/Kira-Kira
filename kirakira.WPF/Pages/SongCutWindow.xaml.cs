@@ -42,6 +42,8 @@ namespace kirakira.WPF.Pages
             Unloaded+=(s,e)=>{pulse.Stop();ClosePreview();playing=false;Play.Content="播放";if(room!="")watch?.Cancel();};
             SizeChanged+=(s,e)=>ArrangeView();
             pulse.Tick+=(s,e)=>Tick();
+            Performers.TextChanged+=(s,e)=>Review.Visibility=Visibility.Collapsed;
+            KeepCaptions.Click+=(s,e)=>{Review.Visibility=Visibility.Collapsed;ClosePreview();Effects.IsEnabled=KeepCaptions.IsChecked!=true && Ass.IsEnabled;};
             Track.TextChanged+=(s,e)=>Review.Visibility=Visibility.Collapsed;
             Kind.SelectionChanged+=(s,e)=>Review.Visibility=Visibility.Collapsed;
             AcoustBox.Password=SongCut.ReadAppKey();
@@ -51,13 +53,30 @@ namespace kirakira.WPF.Pages
             DetectSongs.IsChecked=VideoCompressSettings.Current.AutoPerformances;
             PostSongs.IsChecked=VideoCompressSettings.Current.PublishPerformances;
             PostSongs.IsEnabled=DetectSongs.IsChecked==true;
+            SavedScan.IsChecked=VideoCompressSettings.Current.ScanSavedPerformances;
+            SavedScan.IsEnabled=DetectSongs.IsChecked==true;
         }
         private void ChangeSongs(object sender,RoutedEventArgs e){
             var options=VideoCompressSettings.Current;
             options.AutoPerformances=DetectSongs.IsChecked==true;
+            options.ScanSavedPerformances=options.AutoPerformances && SavedScan.IsChecked==true;
+            options.PerformancesOnline=Online.IsChecked==true;
             options.PublishPerformances=options.AutoPerformances && PostSongs.IsChecked==true;
             VideoCompressSettings.Save();
             SyncSongs();
+        }
+        void RunSaved(object sender,RoutedEventArgs e){
+            if(!RecordingModeSettings.AutoRecordEnabled || !Directory.Exists(RecordingModeSettings.RecordingDirectory)){
+                Status.Text="请先启用录制模式并设置录播目录";return;
+            }
+            if(!SongCut.SavedEnabled){Status.Text="请先开启自动识别歌舞和启动时分析留存录播";return;}
+            SongCut.ScanSaved(RecordingModeSettings.RecordingDirectory);
+        }
+        async void ApplyRoles(object sender,RoutedEventArgs e){
+            var c=selected;string text=RoleText.Text,cast=SongCut.NormalizeCast(Performers.Text);
+            if(c==null||!c.Ready||c.Processing)return;
+            ClosePreview();
+            await Busy(async ct=>{c.Cast=cast;await Task.Run(()=>c.SetRoles(text,ct),ct);c.PersistCard();});
         }
         void ArrangeView(){
             bool open=selected!=null;
@@ -71,8 +90,10 @@ namespace kirakira.WPF.Pages
             Details.Visibility=open?Visibility.Visible:Visibility.Collapsed;
             ToList.Visibility=Visibility.Visible;
         }
+        internal void OnlyPending(){FilterPending.IsChecked=true;Tick();}
         void Tick(){
-            var cards=SongCut.Board.Values.Where(c=>!c.Ignored && (room==""||SongCut.Room(c.Source)==room))
+            if(room=="" && SongCut.BatchState!="" && scanWork==null)LiveState.Text=SongCut.BatchState;
+            var cards=SongCut.Board.Values.Where(c=>!c.Ignored && (FilterPending.IsChecked!=true||c.Pending) && (room==""||SongCut.Room(c.Source)==room))
                 .OrderByDescending(c=>c.Source==scanSource).ThenByDescending(c=>c.Source).ThenBy(c=>c.Start).ToList();
             var mark=string.Join("|",cards.Select(c=>c.Stem+"#"+c.Revision));
             if(mark!=stamp){
@@ -100,9 +121,13 @@ namespace kirakira.WPF.Pages
         void Bind(){
             var c=selected;shown=c.Revision;
             Track.Text=c.Track;Kind.SelectedItem=c.Kind;
+            Performers.Text=c.Cast;
+            KeepCaptions.IsChecked=c.SourceLyrics;
+            Roles.Visibility=c.Rows.Count>0 && (c.Singer.Count>0 || c.CastIssue!="")?Visibility.Visible:Visibility.Collapsed;
+            RoleText.Text=c.RolesText;
             Begin.Text=TimeSpan.FromSeconds(c.Start).ToString("c");Finish.Text=TimeSpan.FromSeconds(c.End).ToString("c");
             Info.Text=Path.GetFileName(c.Source)+"\n"+c.Note+"\n"+c.Provider+" "+c.Artist+" "+c.Recognition+"\n"+c.VoiceReport;
-            Summary.Text=c.Kind=="翻跳"?"翻跳不添加歌词":File.Exists(c.PreparedAss)?"歌词字幕已准备 · 投稿前请核对":"暂未取得字幕";
+            Summary.Text=c.SourceLyrics?"已识别原画歌词，直接使用原片":c.Kind=="翻跳"?"翻跳不添加歌词":File.Exists(c.PreparedAss)?"歌词字幕已准备 · 投稿前请核对":"暂未取得字幕";
             Ass.IsEnabled=File.Exists(c.PreparedAss);
             Effects.IsEnabled=Ass.IsEnabled && File.Exists(c.Saved);
             if(Ass.IsEnabled && !Effects.IsEnabled)Summary.Text+=" · 原始切片不可用，无法切换字幕";
@@ -239,35 +264,44 @@ namespace kirakira.WPF.Pages
         string Type=>Kind.SelectedItem as string??"待确认";
         async void Recheck(object s,RoutedEventArgs e){
             if(Online.IsChecked!=true){Status.Text="请先在下方开启在线识曲";return;}
-            var c=selected;string track=Track.Text.Trim(),kind=Type,token=KeyBox.Password;
+            var c=selected;c.UseOriginal(KeepCaptions.IsChecked==true);string track=Track.Text.Trim(),kind=Type,token=KeyBox.Password;
             await Busy(async ct=>{ClosePreview();Status.Text="正在重新识别";await Task.Run(()=>c.Recheck(track,kind,token,ct),ct);Status.Text=c.Recognition;});
         }
         void ImportAss(object s,RoutedEventArgs e){
             var d=new OpenFileDialog{Filter="ASS 字幕|*.ass"};
             if(d.ShowDialog()!=true)return;
-            ClosePreview();selected.PreparedAss=d.FileName;selected.Track=Track.Text.Trim();selected.Kind=Type;Bind();
+            ClosePreview();selected.UseOriginal(false);selected.Singer.Clear();selected.Rows.Clear();selected.PreparedAss=d.FileName;selected.Track=Track.Text.Trim();selected.Kind=Type;Bind();
         }
         void SeeAss(object s,RoutedEventArgs e){
             try{Process.Start(new ProcessStartInfo(selected.PreparedAss){UseShellExecute=true});}catch(Exception ex){Status.Text=ex.Message;}
         }
-        void Ignore(object s,RoutedEventArgs e){selected.Ignored=true;ShowList(s,e);Tick();}
+        void Ignore(object s,RoutedEventArgs e){selected.SkipCard();ShowList(s,e);Tick();}
         void Dismiss(object s,RoutedEventArgs e)=>Review.Visibility=Visibility.Collapsed;
         void Confirm(object s,RoutedEventArgs e){
             try{
-                var meta=SongCut.Metadata(selected.Source,Track.Text.Trim(),Type);
-                confirmed=Track.Text.Trim()+"|"+Type;
+                if(selected==null)return;
+                if(string.IsNullOrWhiteSpace(Performers.Text))throw new InvalidOperationException("请先填写表演者");
+                if(KeepCaptions.IsChecked!=true && Roles.Visibility==Visibility.Visible && Type!="翻跳" &&
+                    (RoleText.Text.Replace("\r","")!=selected.RolesText || selected.Singer.Count!=selected.Rows.Count))
+                    throw new InvalidOperationException("请先核对并保存分句歌手");
+                var names=SongCut.NormalizeCast(Performers.Text);
+                if(KeepCaptions.IsChecked!=true && Type!="翻跳" && names!="A-SOUL" && selected.Singer.Values.Any(n=>n!="合唱"&&!names.Contains(n)))
+                    throw new InvalidOperationException("表演者与逐句歌手不一致，请先核对");
+                var meta=SongCut.Metadata(selected.Source,Track.Text.Trim(),Type,names);
+                confirmed=Track.Text.Trim()+"|"+Type+"|"+Performers.Text+"|"+KeepCaptions.IsChecked+"|"+RoleText.Text;
                 Meta.Text=meta.Title+"\n"+meta.Source+"\n"+meta.Tags+"\n"+meta.Desc;
                 Review.Visibility=Visibility.Visible;
             }catch(Exception ex){Status.Text=ex.Message;}
         }
-        async void Submit(object s,RoutedEventArgs e){if(confirmed==Track.Text.Trim()+"|"+Type)await Queue(true);}
+        async void Submit(object s,RoutedEventArgs e){if(confirmed==Track.Text.Trim()+"|"+Type+"|"+Performers.Text+"|"+KeepCaptions.IsChecked+"|"+RoleText.Text)await Queue(true);}
         async void Encode(object s,RoutedEventArgs e)=>await Queue(false);
         async Task Queue(bool upload){
             var c=selected;string name=Track.Text.Trim(),kind=Type;
             if(Begin.Text!=TimeSpan.FromSeconds(c.Start).ToString("c")||Finish.Text!=TimeSpan.FromSeconds(c.End).ToString("c")){
                 Status.Text="修改时间后请另存片段并重新识别";return;}
             ClosePreview();playing=false;
-            await Busy(async ct=>{await Task.Run(()=>c.Approve(name,kind,upload,ct),ct);Status.Text="已加入切片优先队列";});
+            c.Cast=SongCut.NormalizeCast(Performers.Text);c.UseOriginal(KeepCaptions.IsChecked==true);
+            await Busy(async ct=>{await Task.Run(()=>c.Approve(name,kind,upload,ct),ct);Status.Text=c.SourceLyrics?"已使用原画字幕":"已加入切片优先队列";});
         }
         async void LocalExport(object s,RoutedEventArgs e){
             var c=selected;
@@ -281,8 +315,9 @@ namespace kirakira.WPF.Pages
         void EditLyrics(object sender,RoutedEventArgs e)
         {
             var menu=new ContextMenu{PlacementTarget=(Button)sender,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
-            const string item="Default 通用";
+            foreach(var item in new[]{"22632424 贝拉","22637261 嘉然","22625027 乃琳","30849777 心宜","30858592 思诺","Default 通用"})
             {
+                if(!item.StartsWith("Default") && Path.GetFileName(SongCut.StylePath(item.Split(' ')[0]))=="Default.ass")continue;
                 var entry=new MenuItem{Header=item.Split(' ')[1]+" · Aegisub"};
                 entry.Click+=(_,__)=>{
                     try
@@ -292,7 +327,7 @@ namespace kirakira.WPF.Pages
                         var app=File.Exists(exe)?new ProcessStartInfo(exe,"\""+path+"\""):new ProcessStartInfo(path);
                         app.UseShellExecute=true;
                         Process.Start(app);
-                        Status.Text="保存后下次导出自动生效。可修改 Song 字体和配色，字幕由蓝色过渡到白色。";
+                        Status.Text="保存后下次导出自动生效。可修改 Song 字体和配色，音高和位置由录播生成。";
                     }
                     catch(Exception ex) {Status.Text=ex.Message;}
                 };

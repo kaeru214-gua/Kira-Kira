@@ -14,6 +14,8 @@ using System.Windows.Threading;
 using kirakira.WPF.Services;
 using LibVLCSharp.Shared;
 using Newtonsoft.Json.Linq;
+using Microsoft.WindowsAPICodePack.Dialogs;
+using Microsoft.WindowsAPICodePack.Dialogs.Controls;
 
 namespace kirakira.WPF.Pages
 {
@@ -934,6 +936,64 @@ namespace kirakira.WPF.Pages
             CancelExport.Visibility=ClipProgress.Visibility=Visibility.Collapsed;
             CloseEditor.IsEnabled=true;
         }
+        private static string FolderPreference => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            kirakiraVersion.ProfileName, "clip-export-folder.txt");
+
+        internal static string? ReadExportFolder(string preference)
+        {
+            try {
+                if(!File.Exists(preference))return null;
+                string path=File.ReadAllText(preference).Trim();
+                return Path.IsPathRooted(path) && Directory.Exists(path) ? path : null;
+            }
+            catch(IOException){return null;}
+            catch(UnauthorizedAccessException){return null;}
+            catch(ArgumentException){return null;}
+        }
+
+        internal static void SaveExportFolder(string preference,string? folder)
+        {
+            if(string.IsNullOrEmpty(folder)){
+                if(File.Exists(preference))File.Delete(preference);
+                return;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(preference)!);
+            File.WriteAllText(preference,folder);
+        }
+
+        private void ShowExportFolder(string? folder)
+        {
+            LocalFolderHint.Text=folder==null?"导出时选择文件夹":"保存到  "+folder;
+            LocalFolderHint.ToolTip=folder??"可在选择文件夹时勾选记住位置";
+            ForgetExportFolder.Visibility=folder==null?Visibility.Collapsed:Visibility.Visible;
+        }
+        private void LocalFolderHint_Loaded(object sender,RoutedEventArgs e)
+            =>ShowExportFolder(ReadExportFolder(FolderPreference));
+        private void ForgetExportFolder_Click(object sender,RoutedEventArgs e)
+        {
+            try {
+                SaveExportFolder(FolderPreference,null);
+                ShowExportFolder(null);
+                ClipHint.Text="下次导出时将重新选择文件夹";
+            }catch(Exception ex){ClipHint.Text="未能取消记住文件夹："+ex.Message;}
+        }
+
+        private string? ChooseExportFolder(out bool remember)
+        {
+            remember=false;
+            using var picker=new CommonOpenFileDialog {
+                Title="选择切片导出文件夹", IsFolderPicker=true, Multiselect=false,
+                EnsurePathExists=true, RestoreDirectory=true
+            };
+            var keep=new CommonFileDialogCheckBox("下次仍导出至此文件夹",false);
+            picker.Controls.Add(keep);
+            if(picker.ShowDialog(Window.GetWindow(this))!=CommonFileDialogResult.Ok)return null;
+            remember=keep.IsChecked;
+            if(!Directory.Exists(picker.FileName))throw new DirectoryNotFoundException("所选文件夹不可用，请重新选择");
+            return picker.FileName;
+        }
+
         private async void ExportClips(object sender,RoutedEventArgs e)
         {
             var server=_playbackServer;
@@ -976,6 +1036,20 @@ namespace kirakira.WPF.Pages
                 if (receipt.Files==null || receipt.Files.Count>ranges.Count || receipt.Files.Any(f=>!File.Exists(f))) receipt.Files=new List<string>();
             }
             catch(Exception ex) { ClipHint.Text="无法核对投稿记录："+ex.Message;return; }
+            string? destination=null;
+            bool picked=false,remember=false;
+            if(!publish){
+                try{
+                    destination=ReadExportFolder(FolderPreference);
+                    ShowExportFolder(destination);
+                    if(destination==null){
+                        var session=editSession;
+                        destination=ChooseExportFolder(out remember);
+                        if(destination==null || editSession!=session || session.IsCancellationRequested)return;
+                        picked=true;
+                    }
+                }catch(Exception ex){ClipHint.Text="无法选择导出文件夹："+ex.Message;return;}
+            }
             using var scope=CancellationTokenSource.CreateLinkedTokenSource(editSession.Token);
             var ct=scope.Token;
             if (!Submitting.Add(receiptPath)) { ClipHint.Text="选段正在处理";return; }
@@ -1013,8 +1087,8 @@ namespace kirakira.WPF.Pages
                         if(!input.Dvr)throw new InvalidOperationException("直播来源已切换，请更新范围");
                     }
                     try{
-                        var folder=editingLocal?System.IO.Path.Combine(System.IO.Path.GetDirectoryName(input.Path)!,"时间轴切片"):
-                            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),kirakiraVersion.ProfileName,"Clips");
+                        var folder=destination ?? (editingLocal?System.IO.Path.Combine(System.IO.Path.GetDirectoryName(input.Path)!,"时间轴切片"):
+                            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),kirakiraVersion.ProfileName,"Clips"));
                         IEnumerable<string>? rows=null;
                         if(withDm){
                             ClipHint.Text=$"截取弹幕并压制 · {files.Count+1}/{ranges.Count}";
@@ -1035,7 +1109,17 @@ namespace kirakira.WPF.Pages
                     ClipProgress.Value=100d*exportedCount/exportTotal;
                     if(cancelled) throw new OperationCanceledException("已取消导出");
                 }
-                if (!publish) { ClipHint.Text=$"已保存 {files.Count} 段\n{files.Last()}"; return; }
+                if (!publish) {
+                    ClipHint.Text=$"已保存 {files.Count} 段\n{files.Last()}";
+                    if(picked){
+                        try{
+                            SaveExportFolder(FolderPreference,remember?destination:null);
+                            ShowExportFolder(remember?destination:null);
+                            ClipHint.Text+=remember?"\n下次仍导出至此文件夹":"\n下次导出时重新选择文件夹";
+                        }catch(Exception ex){ClipHint.Text+="\n导出成功，但未能保存文件夹偏好："+ex.Message;}
+                    }
+                    return;
+                }
                 ct.ThrowIfCancellationRequested();
                 if(cancelled) throw new OperationCanceledException("已取消导出");
                 CancelExport.Visibility=Visibility.Collapsed;

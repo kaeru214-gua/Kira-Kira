@@ -292,7 +292,7 @@
                                         <StackPanel Margin="10,6">
                                             <StackPanel x:Name="PreviewRows" Loaded="RenderPreview"/>
 
-                                            <Button Foreground="#00AEEC" Content="{Binding ExpandText}" Padding="0,4" HorizontalAlignment="Left" Click="ExpandReplies" Style="{StaticResource Flat}"/>
+                                            <Button Foreground="{DynamicResource MacAccentTextBrush}" Content="{Binding ExpandText}" Padding="0,4" HorizontalAlignment="Left" Click="ExpandReplies" Style="{StaticResource Flat}"/>
                                         </StackPanel>
                                     </Border>
                                     <Border Height="1" Background="{DynamicResource MacBorderBrush}" Margin="-42,14,0,0"/>

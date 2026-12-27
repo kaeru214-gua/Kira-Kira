@@ -39,12 +39,41 @@ namespace kirakira.WPF.Services
         private static volatile Process? currentProcess;
         private static Process? parked;
         private static readonly object processLock=new object();
+        // Own one suspend count, separate from the user's Pause and clip preemption.
+        private static Process? repairHold;
+        private static volatile bool repairing;
+        internal static bool Repairing => repairing;
+
+        internal static void RunRepair(Action work, CancellationToken token)
+        {
+            lock(processLock){
+                token.ThrowIfCancellationRequested();
+                if(repairing)throw new InvalidOperationException("已有录播正在导出");
+                var p=currentProcess;
+                if(p!=null && !p.HasExited){
+                    if(NtSuspendProcess(p.Handle)==0)repairHold=p;
+                    else if(!p.HasExited)throw new InvalidOperationException("压制任务暂时无法暂停，请稍后重试");
+                }
+                repairing=true;
+            }
+            try{token.ThrowIfCancellationRequested();work();}
+            finally{
+                lock(processLock){
+                    var p=repairHold;
+                    repairHold=null;
+                    repairing=false;
+                    Monitor.PulseAll(processLock);
+                    if(p!=null && p==currentProcess && !p.HasExited && NtResumeProcess(p.Handle)!=0 && !p.HasExited)
+                        throw new InvalidOperationException("压制未能自动恢复，请在压制页检查任务");
+                }
+            }
+        }
 
         internal static bool ParkRecording()
         {
             lock(processLock){
                 var p=currentProcess;
-                if(parked!=null || p==null)return false;
+                if(repairing || parked!=null || p==null)return false;
                 try{
                     if(p.HasExited || NtSuspendProcess(p.Handle)!=0)return false;
                     parked=p;currentProcess=null;return true;
@@ -57,6 +86,7 @@ namespace kirakira.WPF.Services
                 var p=parked;parked=null;
                 if(p==null)return;
                 currentProcess=p;
+                if(repairing){repairHold=p;return;}
                 try{if(!p.HasExited && NtResumeProcess(p.Handle)!=0)KillTree(p);}
                 catch{if(!p.HasExited)KillTree(p);}
             }
@@ -90,7 +120,7 @@ namespace kirakira.WPF.Services
         public static void KillCurrent()
         {
             Process? p,other;
-            lock(processLock){p=currentProcess;other=parked;currentProcess=null;parked=null;}
+            lock(processLock){p=currentProcess;other=parked;currentProcess=null;parked=null;repairHold=null;}
             if (p != null) KillTree(p);
             if(other!=null)KillTree(other);
         }
@@ -131,7 +161,13 @@ namespace kirakira.WPF.Services
         }
 
         /// <summary>应用退出时调用，避免 ShanaEncoder 留在后台。</summary>
-        public static void Shutdown() => KillCurrent();
+        private static readonly CancellationTokenSource appClosing = new();
+        internal static CancellationToken ClosingToken => appClosing.Token;
+        public static void Shutdown()
+        {
+            try { appClosing.Cancel(); }
+            finally { KillCurrent(); }
+        }
 
         public static Task<int> RunAsync(VideoCompressOptions opts, string input, string output, string? subtitle,
             Action<CompressProgress>? onProgress, CancellationToken ct = default)        {
@@ -164,6 +200,7 @@ namespace kirakira.WPF.Services
                 using var proc = new Process { StartInfo = psi };
                 double totalSec = 0;
                 var prog = new CompressProgress();
+                var sampleClock=Stopwatch.StartNew();
 
                 proc.OutputDataReceived += (s, e) =>
                 {
@@ -198,6 +235,9 @@ namespace kirakira.WPF.Services
                         case "progress":
                             prog.TotalDurationSec = totalSec;
                             prog.Percent = totalSec > 0 ? Math.Min(100.0, prog.OutTimeSec / totalSec * 100.0) : 0;
+                            if(sampleClock.ElapsedMilliseconds>=3000 || val=="end"){
+                                sampleClock.Restart();
+                            }
                             onProgress?.Invoke(prog.Clone());
                             break;
                     }
@@ -214,6 +254,10 @@ namespace kirakira.WPF.Services
                 logger.Information("[压制] 开始 {Input} -> {Output}", input, output);
 
                 lock(processLock){
+                    while(repairing){
+                        ct.ThrowIfCancellationRequested();
+                        Monitor.Wait(processLock,150);
+                    }
                     ct.ThrowIfCancellationRequested();
                     proc.Start();
                     currentProcess=proc;
@@ -236,6 +280,7 @@ namespace kirakira.WPF.Services
                 {
                     lock(processLock){
                         if(currentProcess==proc)currentProcess=null;
+                        if(repairHold==proc)repairHold=null;
                         if(parked==proc)parked=null;
                     }
                 }

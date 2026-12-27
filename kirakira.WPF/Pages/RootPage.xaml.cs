@@ -111,6 +111,10 @@ namespace kirakira.WPF.Pages
                 mw.NativeBeforeWindowClose += this.RootPage_NativeBeforeWindowClose;
 
             Loaded += this.RootPage_Loaded;
+            var themeClock=new System.Windows.Threading.DispatcherTimer { Interval=TimeSpan.FromSeconds(30) };
+            themeClock.Tick+=(_,__)=>CheckThemePeriod();
+            Loaded+=(_,__)=>{CheckThemePeriod();themeClock.Start();};
+            Unloaded+=(_,__)=>themeClock.Stop();
             Loaded += (s, e) =>
             {
                 this.StartStatusTimer();
@@ -133,6 +137,17 @@ namespace kirakira.WPF.Pages
             catch { }
 
             SwitchToSettingsPage = () => this.NavigateToPage("SettingsPage");
+        }
+
+        private bool? lastDarkPeriod;
+        internal static bool DarkPeriod(int hour)=>hour<7 || hour>=19;
+        internal void CheckThemePeriod()
+        {
+            if(!AppearanceManager.Current.ScheduledDarkMode){lastDarkPeriod=null;return;}
+            var night=DarkPeriod(DateTime.Now.Hour);
+            if(lastDarkPeriod==night)return;
+            lastDarkPeriod=night;
+            if(night!=AppearanceManager.Current.DarkMode)AppearanceManager.SetDarkMode(night);
         }
 
         private static void CloseMainWindowWithoutConfirm()
@@ -1308,6 +1323,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 this.StartLocalUploadWatcher(work);
                 // 给本地尚未压制/上传的旧录播补双播、团播标签。
                 var tagged = RecordingGroupTagService.ScanUntagged(work, TimeSpan.FromDays(30));
+                SongCut.ScanSaved(work);
                 if (tagged > 0)
                     logger.Information("[标签] 已为 {Count} 个本地录播补上双播/团播标签", tagged);
                 // 先扫一遍已有产物，不能被后面的分段合并拖住。

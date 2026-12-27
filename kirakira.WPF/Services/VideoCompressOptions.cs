@@ -112,6 +112,7 @@ namespace kirakira.WPF.Services
 
         // ===== 自动化 =====
         public bool AutoPerformances { get; set; }
+        public bool ScanSavedPerformances { get; set; }
         public bool PerformancesOnline { get; set; }
         public bool PublishPerformances { get; set; }
         public bool AutoCompressEnabled { get; set; } = false;

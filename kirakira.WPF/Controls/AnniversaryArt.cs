@@ -69,6 +69,28 @@ namespace kirakira.WPF.Controls
             At(x,y,scale);Dot(0,0,8,gold,ink,2);Dot(0,0,6,paper);
             Stroke("M0 -4V0L3 2",coal,1.8);Back();
         }
+        void SearchBow()
+        {
+            // The bow spans the tangent of the lens, perpendicular to the handle.
+            dc.PushTransform(new RotateTransform(-45));
+            for(int side=-1;side<=1;side+=2){
+                dc.PushTransform(new ScaleTransform(side,1));
+                Path("M1 0 Q11 -10 10 0 Q11 10 1 0Z",Paint("#FFA1BD"),ink,1.75);
+                Stroke("M3 0L6.5 -1",paper,1.4);
+                dc.Pop();
+            }
+            Dot(0,0,2.85,gold,ink,1.4);
+            dc.Pop();
+        }
+        void SearchPlumes()
+        {
+            // The two quills share the lens joint, leaving the handle uncovered.
+            Path("M0 0 C-7 -3 -6 -12 -2 -17 L0 -11 L1 -13 Q5 -6 0 0Z",paper,ink,1.55);
+            Stroke("M0 0 Q-2 -5 -2 -10",ribbon,1.55);
+            Path("M0 0 Q4 -13 15 -10 L10 -6 L13 -6 Q9 0 0 0Z",Paint("#BFEFF3"),ink,1.55);
+            Stroke("M0 0 Q5 -5 10 -7",accent,1.4);
+            Path("M0 -3.8L3.5 0 0 3.8 -3.5 0Z",gold,ink,1.25);
+        }
         void Feather()
         {
             Path("M0 0Q-4 -20 -24 -14L-16 -12L-20 -10Q-11 -11 0 0Z",paper,ink);
@@ -326,6 +348,17 @@ namespace kirakira.WPF.Controls
             if(icon==6 || icon==7 || icon==12 || icon==13 || icon==14 || icon==48 || (icon>=54 && icon<=59)){
                 bool search=icon==48 || icon==54;
                 At(icon==7?10:14,12,search?.42:.48,-14);Hat();Back();
+                if(icon==48){
+                    // RootPage's 23-DIP lens joins the handle at (14.25, 14.25).
+                    const double joint=14.25*48/23;
+                    At(joint,joint,1);
+                    if(style==1)Watch(0,0,.69);
+                    else if(style==2)SearchBow();
+                    else SearchPlumes();
+                    Back();
+                    if(active)Spark(38,10,.8,gold);
+                    return;
+                }
                 var xx=search?9:icon==59?10:37;
                 if(style==1)Watch(xx,34,.72);
                 else if(style==2)Bow(xx,34,.64,ribbon,paper);

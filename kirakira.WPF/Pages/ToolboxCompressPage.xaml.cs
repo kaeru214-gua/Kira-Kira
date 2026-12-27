@@ -77,6 +77,8 @@ namespace kirakira.WPF.Pages
             if (e.PropertyName == nameof(CompressSession.Progress) && IsLoaded) RefreshViewState();
         }
 
+        partial void AdjustProgressHeading();
+
         private void RefreshViewState()
         {
             bool busy = Session.IsBusy;
@@ -100,6 +102,7 @@ namespace kirakira.WPF.Pages
                     (string.IsNullOrEmpty(item.SubtitlePath) ? "" : $"字幕  {item.SubtitlePath}\n") +
                     item.InputInfoText + "\n" + item.OutputInfoText;
             UpdateProgressUi(Session.Progress);
+            AdjustProgressHeading();
         }
 
         // ================= 添加 / 移除 =================

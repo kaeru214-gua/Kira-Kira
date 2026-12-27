@@ -17,7 +17,7 @@ namespace kirakira.WPF.Controls
         {
             try { if(File.Exists(FileName)) {int index=Array.IndexOf(Names,File.ReadAllText(FileName).Trim());if(index>=0)return index;} }
             catch(Exception ex){Serilog.Log.Warning(ex,"读取图标主题失败");}
-            return 1;
+            return 0;
         }
         public static int Index {get;private set;}=Read();
         public static Color Accent(Color fallback)=>Index==0?fallback:Colors[Index];
@@ -34,18 +34,21 @@ namespace kirakira.WPF.Controls
             image.Freeze();
             Application.Current.Resources["KirakiraAppIcon"] = image;
             IconChanged?.Invoke(null, EventArgs.Empty);
-            try { SyncDesktopShortcut(); }
-            catch(Exception ex) { Serilog.Log.Warning(ex,"同步桌面快捷方式图标失败"); }
+            string desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            if(!string.IsNullOrEmpty(desktop))
+            {
+                SyncShortcut(Path.Combine(desktop,"kirakira.lnk"));
+                SyncShortcut(Path.Combine(desktop,"Kira Kira.lnk"));
+            }
+            SyncShortcut(AdditionalShortcut);
         }
 
         [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
         static extern void SHChangeNotify(int eventId, uint flags, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string path, IntPtr unused);
 
-        static void SyncDesktopShortcut()
+        internal static string AdditionalShortcut { get; set; }
+        static void SyncShortcut(string path)
         {
-            string desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            if(string.IsNullOrEmpty(desktop)) return;
-            string path=Path.Combine(desktop,"kirakira.lnk");
             if(!File.Exists(path)) return;
             dynamic shell=null, link=null;
             try
@@ -71,6 +74,7 @@ namespace kirakira.WPF.Controls
                 link.Save();
                 SHChangeNotify(0x2000,0x0005,path,IntPtr.Zero); // UPDATEITEM, PATHW
             }
+            catch(Exception ex) { Serilog.Log.Warning(ex,"同步快捷方式图标失败 {Shortcut}",path); }
             finally
             {
                 if(link!=null)System.Runtime.InteropServices.Marshal.ReleaseComObject((object)link);

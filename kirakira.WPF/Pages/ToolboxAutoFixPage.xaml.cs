@@ -337,6 +337,24 @@ namespace kirakira.WPF.Pages
             }
         }
 
+        private void Join_Click(object sender,RoutedEventArgs e) => StartJoin(Array.Empty<string>());
+        private JoinStudio? studio;
+        private void StartJoin(string[] files)
+        {
+            if(studio==null){
+                studio=new JoinStudio();
+                studio.BackRequested+=(_,__)=>{
+                    StudioPane.Visibility=Visibility.Collapsed;
+                    SinglePane.Visibility=Visibility.Visible;
+                };
+                studio.ReportState=message=>JoinHint.Text=message;
+                StudioPane.Children.Add(studio);
+            }
+            SinglePane.Visibility=Visibility.Collapsed;
+            StudioPane.Visibility=Visibility.Visible;
+            if(files.Length>0)studio.Insert(files);
+        }
+
         private void FileNameTextBox_Drop(object sender, DragEventArgs e)
         {
             try
@@ -344,8 +362,8 @@ namespace kirakira.WPF.Pages
                 if (e.Data.GetDataPresent(DataFormats.FileDrop))
                 {
                     var files = (string[])e.Data.GetData(DataFormats.FileDrop);
-                    if(files.Length==1)this.FileNameTextBox.Text=files[0];
-                    else MessageBox.Show("请一次选择一个录播文件进行分析或修复。");
+                    if(files.Length>=2) StartJoin(files);
+                    else this.FileNameTextBox.Text = files[0];
                 }
             }
             catch (Exception)

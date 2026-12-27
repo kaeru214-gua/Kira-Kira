@@ -23,11 +23,10 @@
                 <ResourceDictionary Source="Resources/PlayerIcons.xaml" />
                 <ResourceDictionary Source="Resources/MacTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <Canvas x:Key="OriginalKiraWordmark" x:Shared="False" Width="201" Height="46">
-                            <Canvas.Resources><PathGeometry x:Key="KiraLetters" Figures="M1 3Q1 2 3 2L12 0L11 22L21 12L28 18L16 28L27 39L19 45L10 34L10 42L0 44Z M30 16L40 14L39 42L29 44Z M35 0Q36 5 42 7Q36 8 35 14Q34 8 28 7Q34 5 35 0Z M44 16L53 14L54 18Q58 12 66 13L64 23Q54 22 54 32L54 42L43 44Z M95 13L94 42L85 44L84 41C71 49 62 39 66 26Q69 11 84 16L85 14Z M84 24Q76 21 76 31Q76 37 83 33Z"/></Canvas.Resources>
-                            <Path Data="{StaticResource KiraLetters}" Fill="#FB598B" RenderTransform="1,0,-0.11,1,5,0"/>
-                            <Path Data="{StaticResource KiraLetters}" Fill="#FB598B" RenderTransform="1,0,-0.11,1,104,0"/>
-                        </Canvas>
+            <Canvas x:Key="OriginalKiraWordmark" x:Shared="False" Width="256" Height="256">
+                <Image Width="256" Height="256" RenderOptions.BitmapScalingMode="HighQuality"
+                       Source="/kirakira.WPF;component/Resources/AppIcons/original.round.png"/>
+            </Canvas>
             <!-- 全局字体由 MacTheme.Apply 跟随系统消息字体设置。 -->
             <ContextMenu x:Key="CopyTextContextMenu" DataContext="{Binding RelativeSource={RelativeSource Mode=Self},Path=PlacementTarget}"
                      l:ResxLocalizationProvider.DefaultDictionary="Strings">

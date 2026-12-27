@@ -153,6 +153,12 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                         <TextBlock Text="列表为空时导出当前选段，多段分别保存。" TextWrapping="Wrap" Margin="0,6" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                        <DockPanel Visibility="{Binding Visibility, ElementName=Export}" IsEnabled="{Binding IsEnabled, ElementName=Export}" Margin="0,3">
+                            <Button x:Name="ForgetExportFolder" DockPanel.Dock="Right" Content="取消记住" Style="{StaticResource MacQuietButtonStyle}"
+                                    Padding="6,3" Click="ForgetExportFolder_Click" ToolTip="下次导出时重新选择文件夹" Visibility="Collapsed"/>
+                            <TextBlock x:Name="LocalFolderHint" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource MacTextSecondaryBrush}" Loaded="LocalFolderHint_Loaded"/>
+                        </DockPanel>
                         <Button x:Name="Export" Content="导出到本地" Click="ExportClips" HorizontalAlignment="Stretch" Style="{StaticResource MacQuietButtonStyle}" Margin="0,4"/>
                         <Button x:Name="CancelExport" Content="取消导出" Click="CancelClipExport" HorizontalAlignment="Stretch" Visibility="Collapsed" Style="{StaticResource MacQuietButtonStyle}"/>
                         <ProgressBar x:Name="ClipProgress" Height="5" Margin="0,6" Visibility="Collapsed" Maximum="100"/>

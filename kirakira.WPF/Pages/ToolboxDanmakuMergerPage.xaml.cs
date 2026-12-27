@@ -39,6 +39,61 @@ namespace kirakira.WPF.Pages
             cvs.Source = this.Files;
         }
 
+        private CancellationTokenSource? automatic;
+        private string? pending;
+        private void ChooseAuto(object sender,RoutedEventArgs e)
+        {
+            var picker=new Microsoft.Win32.OpenFileDialog{Multiselect=true,Filter="弹幕文件|*.xml"};
+            if(picker.ShowDialog()==true)AutoMerge(picker.FileNames);
+        }
+        private void AbortAuto(object sender,RoutedEventArgs e)
+        {
+            automatic?.Cancel();pending=null;
+            if(automatic==null){Result.Text="已清空选择";Abort.Visibility=Visibility.Collapsed;}
+        }
+        private void DropAuto(object sender,DragEventArgs e)
+        {
+            e.Handled=true;
+            if(e.Data.GetData(DataFormats.FileDrop) is string[] files)AutoMerge(files);
+        }
+        private async void AutoMerge(string[] files)
+        {
+            if(automatic!=null)return;
+            var paths=files.Where(p=>File.Exists(p) && p.EndsWith(".xml",StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if(pending!=null && !paths.Contains(pending,StringComparer.OrdinalIgnoreCase))paths.Insert(0,pending);
+            Progress.Value=0;
+            if(paths.Count<2){
+                pending=paths.FirstOrDefault();
+                Result.Text=pending==null?"请选择 XML 文件":"已加入 "+Path.GetFileName(pending)+"，请继续添加";
+                Abort.Visibility=pending==null?Visibility.Collapsed:Visibility.Visible;
+                return;
+            }
+            pending=null;
+            using var job=new CancellationTokenSource();
+            automatic=job;
+            Quick.IsEnabled=false;Advanced.IsEnabled=false;Abort.Visibility=Visibility.Visible;
+            try{
+                string folder=Path.GetDirectoryName(paths[0])!;
+                string name=Path.GetFileNameWithoutExtension(paths[0])+"-弹幕合并";
+                string output=Path.Combine(folder,name+".xml");
+                for(int i=2;File.Exists(output);i++)output=Path.Combine(folder,name+"-"+i+".xml");
+                var request=new DanmakuMergerRequest{Inputs=paths.ToArray(),Output=output,AlignOverlaps=true,TimestampOnly=true};
+                Result.Text=$"正在读取 {paths.Count} 个弹幕文件…";
+                var response=await Task.Run(()=>new DanmakuMergerHandler().Handle(request,job.Token,async fraction=>{
+                    await Dispatcher.InvokeAsync(()=>{
+                        Progress.Value=Math.Min(99,fraction*100);
+                        Result.Text=(fraction<.5?"读取时间戳":"排序、去重并写入")+$"   {Progress.Value:0}%";
+                    });
+                }));
+                if(response.Status==ResponseStatus.Cancelled){Result.Text="已取消";return;}
+                if(response.Status!=ResponseStatus.OK)throw new IOException(response.ErrorMessage);
+                Progress.Value=100;
+                Result.Text=$"已合并 {paths.Count} 个文件，去除 {request.Removed} 条重复弹幕。保存至 "+output;
+            }catch(OperationCanceledException){Result.Text="已取消";}
+            catch(Exception ex){Result.Text="合并失败   "+ex.Message;}
+            finally{automatic=null;Abort.Visibility=Visibility.Collapsed;Quick.IsEnabled=true;Advanced.IsEnabled=true;}
+        }
         private void RemoveFile_Click(object sender, RoutedEventArgs e)
         {
             var b = (Button)sender;
@@ -52,6 +107,7 @@ namespace kirakira.WPF.Pages
         private async void DragDrop(object sender, DragEventArgs e)
 #pragma warning restore VSTHRD100 // Avoid async void methods
         {
+            e.Handled=true;
             try
             {
                 if (e.Data.GetDataPresent(DataFormats.FileDrop))

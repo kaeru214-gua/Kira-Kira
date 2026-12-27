@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -107,7 +107,7 @@ namespace kirakira.WPF.Services
                     int at=Start+(int)((End-Start)*(.12+.123*frame));
                     using(var bytes=new MemoryStream())
                     using(var stream=new InMemoryRandomAccessStream()){
-                        Run(Path.GetDirectoryName(file),$@"-ss {at} -i ""{file}"" -frames:v 1 -vf ""scale=1920:-2,crop=iw*0.61:ih*0.32:0:ih*0.68"" -c:v png -f image2pipe -",s=>s.CopyTo(bytes),ct);
+                        Run(Path.GetDirectoryName(file),$@"-ss {at} -i ""{file}"" -frames:v 1 -vf ""scale=1920:-2,crop=iw:ih*0.32:0:ih*0.68"" -c:v png -f image2pipe -",s=>s.CopyTo(bytes),ct);
                         if(bytes.Length==0)continue;
                         bytes.Position=0;
                         var sink=stream.AsStreamForWrite();await bytes.CopyToAsync(sink,81920,ct).ConfigureAwait(false);await sink.FlushAsync(ct).ConfigureAwait(false);
@@ -122,14 +122,14 @@ namespace kirakira.WPF.Services
                                 var x=line.Words.Min(w=>w.BoundingRect.Left);
                                 var y=line.Words.Average(w=>w.BoundingRect.Top);
                                 var h=line.Words.Average(w=>w.BoundingRect.Height);
-                                if(x>400||h<18||h>100||y<6)continue;
+                                if(x>1280||h<18||h>100||y<6)continue;
                                 rows.Add((frame,x,y,h,text));
                             }
                         }
                     }
                 }
                 foreach(var anchor in rows){
-                    var band=rows.Where(r=>Math.Abs(r.x-anchor.x)<48&&Math.Abs(r.y-anchor.y)<14&&Math.Abs(r.h-anchor.h)<anchor.h*.38).ToArray();
+                    var band=rows.Where(r=>(Math.Abs(r.x-anchor.x)<48 || (r.x>400 && anchor.x>400))&&Math.Abs(r.y-anchor.y)<14&&Math.Abs(r.h-anchor.h)<anchor.h*.38).ToArray();
                     if(band.Select(r=>r.frame).Distinct().Count()<4||band.Select(r=>r.text).Distinct().Count()<4)continue;
                     if(band.Max(r=>r.frame)-band.Min(r=>r.frame)<4)continue;
                     if(band.Any(r=>rows.Count(other=>other.frame==r.frame&&Math.Abs(other.x-r.x)<35)>=4))continue;

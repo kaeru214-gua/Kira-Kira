@@ -10,6 +10,8 @@ namespace kirakira.ToolBox.Tool.DanmakuMerger
 
         public double[]? VideoOffsets { get; set; }
 
+        public bool TimestampOnly { get; set; }
+        public int Removed { get; internal set; }
         public bool AlignOverlaps { get; set; }
 
         public string Output { get; set; } = string.Empty;
