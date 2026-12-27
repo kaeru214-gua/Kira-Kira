@@ -90,17 +90,37 @@ namespace kirakira.WPF.Services
             int size=Math.Min(94,Math.Max(43,1040/Math.Max(1,title.Length)));
             string line(int y,int px,string font,string color,string value) =>
                 "Dialogue: 0,0:00:00.00,0:00:10.00,Song,,0,0,0,,{\\an"+side+"\\pos("+x+","+y+")\\fn"+font+@"\fs"+px+@"\1c"+color+@"\3c&H201627&\bord4\shad2\fsp2}"+value+"\n";
-            return ass.Substring(0,ass.IndexOf("Dialogue:",StringComparison.Ordinal))+
+            return PosterHeader(ass)+
                 line(884,38,"Microsoft YaHei","&HFFFFFF&",label)+
                 line(997,size,Font(room),"&HFFFFFF&",title)+
                 line(826,42,"Microsoft YaHei",Hue(room),"━━━━━━");
         }
         static string Truncate(string s,int len) => new StringInfo(s).SubstringByTextElements(0,Math.Min(len,new StringInfo(s).LengthInTextElements));
 
+        static string PosterHeader(string text)
+        {
+            int i=text.IndexOf("Dialogue:",StringComparison.Ordinal);
+            return (i < 0 ? text : text.Substring(0,i)).TrimEnd()+"\n";
+        }
+
+        static readonly SemaphoreSlim CoverGate = new SemaphoreSlim(1, 1);
         public static string MakeCover(string video,string folder,string caption,string title,string room,bool shortClip,CancellationToken token)
         {
+            var existing = shortClip ? null : Core.FolderCover.Find(folder);
+            if (existing != null) return existing;
+            CoverGate.Wait(token);
+            try
+            {
+                if (!shortClip && Core.FolderCover.Find(folder) is string found) return found;
+                return RenderCover(video, folder, caption, title, room, shortClip, token);
+            }
+            finally { CoverGate.Release(); }
+        }
+
+        static string RenderCover(string video,string folder,string caption,string title,string room,bool shortClip,CancellationToken token)
+        {
             string id=Guid.NewGuid().ToString("N"), bestFile=null;
-            string result=Path.Combine(folder,"cover_"+id+".jpg");
+            string result=Path.Combine(folder,id+".jpg");
             var files=new System.Collections.Generic.List<string>();
             double duration=MediaProbe.Probe(video)?.DurationSec??0;
             double start=shortClip || duration<=600?duration*.14:600;
@@ -125,13 +145,16 @@ namespace kirakira.WPF.Services
                 }
                 if(bestFile==null) return null;
                 if(high==0) Serilog.Log.Warning("未找到明确人物特征，使用候选关键帧");
+                // Clip covers use the selected frame directly, without an added caption or a second JPEG encode.
+                token.ThrowIfCancellationRequested();
+                if (shortClip) return Core.FolderCover.PublishClip(Path.Combine(folder,bestFile));
                 string ass=Path.Combine(folder,id+".ass");
                 files.Add(ass);
                 File.WriteAllText(ass,Poster(video,room,caption,title,right),Encoding.UTF8);
-                Run(folder,"-i "+bestFile+" -vf ass="+id+".ass -frames:v 1 -q:v 2 cover_"+id+".jpg",s=>s.CopyTo(Stream.Null),token);
-                return File.Exists(result)?result:null;
+                Run(folder,"-i "+bestFile+" -vf ass="+id+".ass -frames:v 1 -q:v 2 "+id+".jpg",s=>s.CopyTo(Stream.Null),token);
+                return File.Exists(result) ? Core.FolderCover.Publish(result, ".jpg") : null;
             }
-            finally {foreach(var p in files) File.Delete(p);}
+            finally {File.Delete(result); foreach(var p in files) File.Delete(p);}
         }
     }
 }

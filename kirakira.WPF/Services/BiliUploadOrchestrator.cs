@@ -100,7 +100,6 @@ namespace kirakira.WPF.Services
 
             // 用户指定封面优先，否则使用带场次信息的人物帧。
             string? coverLocal;
-            var coverIsAuto = false;
             if (!string.IsNullOrWhiteSpace(overrides?.CoverPath) && File.Exists(overrides!.CoverPath))
             {
                 coverLocal = overrides.CoverPath;
@@ -108,8 +107,7 @@ namespace kirakira.WPF.Services
             else
             {
                 var coverSource = cleanExists ? cleanPath! : (danmakuExists ? danmakuPath! : fangzhuangPath!);
-                coverLocal = await VideoCoverExtractor.ExtractKeyframeAsync(coverSource,null,info.StreamerName+" · "+info.Date.ToString("yyyy.MM.dd HH:mm"),info.LiveTitle,info.RoomId.ToString()).ConfigureAwait(false);
-                coverIsAuto = true;
+                coverLocal = await VideoCoverExtractor.ExtractKeyframeAsync(coverSource,dir,info.StreamerName+" · "+info.Date.ToString("yyyy.MM.dd HH:mm"),info.LiveTitle,info.RoomId.ToString()).ConfigureAwait(false);
             }
 
             logger.Information("[上传] 待上传：纯净版={Clean} | 弹幕版={Danmaku} | 防撞={Fangzhuang}",
@@ -151,8 +149,7 @@ namespace kirakira.WPF.Services
             var (aid, bvid) = await this.SubmitWithCaptchaAsync(svc, payload, cookie).ConfigureAwait(false);
             logger.Information("[上传] 投稿成功 aid={Aid} bvid={Bvid}", aid, bvid);
 
-            // 仅删除自动抽取的封面，不删用户指定的封面图
-            DeleteRecordingFiles(dir, baseName, coverIsAuto ? coverLocal : null);
+            DeleteRecordingFiles(dir, baseName);
             return bvid;
         }
 
@@ -466,7 +463,7 @@ namespace kirakira.WPF.Services
             return null;
         }
 
-        private static void DeleteRecordingFiles(string dir, string baseName, string? coverPath)
+        private static void DeleteRecordingFiles(string dir, string baseName)
         {
             bool keep = MaterialSettings.Enabled;
             var files = new[]
@@ -477,7 +474,6 @@ namespace kirakira.WPF.Services
                 keep ? "" : Path.Combine(dir, baseName + ".mp4"),
                 Path.Combine(dir, baseName + "【纯净版】.mp4"),
                 Path.Combine(dir, baseName + "【弹幕版】.mp4"),
-                coverPath ?? string.Empty,
             };
             foreach (var f in files)
             {

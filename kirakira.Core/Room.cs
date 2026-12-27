@@ -705,6 +705,8 @@ namespace kirakira.Core
         retry:
             try
             {
+                var folder = Path.GetDirectoryName(flvFullPath);
+                if (FolderCover.Find(folder, FolderCover.Room) != null) return;
                 var coverUrl = this.RawBilibiliApiJsonData?["room_info"]?["cover"]?.ToObject<string>();
 
                 if (string.IsNullOrWhiteSpace(coverUrl))
@@ -713,13 +715,16 @@ namespace kirakira.Core
                     return;
                 }
 
-                var targetPath = Path.ChangeExtension(flvFullPath, "cover" + Path.GetExtension(coverUrl));
-
-                var stream = await coverDownloadHttpClient.GetStreamAsync(coverUrl).ConfigureAwait(false);
-                using var file = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None);
-                await stream.CopyToAsync(file).ConfigureAwait(false);
-
-                this.logger.Debug("直播间封面已成功从 {CoverUrl} 保存到 {FilePath}", coverUrl, targetPath);
+                var temp = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".tmp");
+                try
+                {
+                    using (var stream = await coverDownloadHttpClient.GetStreamAsync(coverUrl).ConfigureAwait(false))
+                    using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                        await stream.CopyToAsync(file).ConfigureAwait(false);
+                    var path = FolderCover.Publish(temp, Path.GetExtension(new Uri(coverUrl).AbsolutePath), FolderCover.Room);
+                    this.logger.Debug("直播间封面已保存到 {FilePath}", path);
+                }
+                finally { File.Delete(temp); }
             }
             catch (Exception ex)
             {

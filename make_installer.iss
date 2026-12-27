@@ -15,6 +15,10 @@
 #define MyAppPublisher "kirakira Contributors"
 #define MyAppExeName "kirakira.WPF.exe"
 
+#if FileExists(AppSource + "\.exclude-from-release")
+  #error "This build is excluded from distribution"
+#endif
+
 #if !FileExists(AppSource + "\Assets\NodeRuntime\node.exe") || !FileExists(AppSource + "\Assets\NodeRuntime\LICENSE.txt")
   #error "Missing bundled Node.js runtime or license"
 #endif

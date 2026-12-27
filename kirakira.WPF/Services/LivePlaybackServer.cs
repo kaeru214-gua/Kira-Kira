@@ -719,9 +719,13 @@ namespace kirakira.WPF.Services
                 {
                     try
                     {
-                        var bytes = Convert.FromBase64String(cover.Substring(23));
-                        using var jpg = new FileStream(Path.ChangeExtension(output, ".jpg"), FileMode.CreateNew);
-                        jpg.Write(bytes, 0, bytes.Length);
+                        var temp = Path.Combine(Path.GetDirectoryName(output), Guid.NewGuid().ToString("N") + ".tmp");
+                        try
+                        {
+                            File.WriteAllBytes(temp, Convert.FromBase64String(cover.Substring(23)));
+                            Core.FolderCover.PublishClip(temp);
+                        }
+                        finally { File.Delete(temp); }
                         savedCover = true;
                     }
                     catch (IOException) { }

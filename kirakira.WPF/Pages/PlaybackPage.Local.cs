@@ -75,7 +75,7 @@ namespace kirakira.WPF.Pages
         }
         void SetCover(BitmapSource frame){
             Directory.CreateDirectory(EditFolder);
-            var path=System.IO.Path.Combine(EditFolder,Guid.NewGuid().ToString("N")+".jpg");
+            var path=System.IO.Path.Combine(EditFolder,Core.FolderCover.Clip+".jpg");
             var encoder=new JpegBitmapEncoder{QualityLevel=92};
             encoder.Frames.Add(BitmapFrame.Create(frame));
             using(var stream=File.Create(path))encoder.Save(stream);
