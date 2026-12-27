@@ -226,14 +226,38 @@ namespace kirakira.WPF.Services
 
         public void RemoveAll() { if (!this.IsBusy) this.Items.Clear(); }
 
+        // UI and worker use the same ordering. A late arrival cannot separate
+        // the current recording from its second edition.
+        internal static IEnumerable<CompressFileItem> Ordered(IEnumerable<CompressFileItem> items,string? current)
+        {
+            var regular=items.Where(x=>!SongCut.Performance(x.FilePath,x.SubtitlePath))
+                .GroupBy(x=>x.FilePath,StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(g=>string.Equals(g.Key,current,StringComparison.OrdinalIgnoreCase))
+                .ThenBy(g=>g.Min(x=>x.RecordingTime))
+                .ThenBy(g=>g.Key,StringComparer.OrdinalIgnoreCase)
+                .SelectMany(g=>g.OrderBy(x=>!string.IsNullOrWhiteSpace(x.SubtitlePath)));
+            return items.Where(x=>SongCut.Performance(x.FilePath,x.SubtitlePath)).Concat(regular);
+        }
+
+        private void SortQueue()
+        {
+            var ordered=Ordered(Items,running?activeItem?.FilePath:null).ToArray();
+            for(int i=0;i<ordered.Length;i++)
+                if(Items[i]!=ordered[i])Items.Move(Items.IndexOf(ordered[i]),i);
+        }
+
         private void AddItem(CompressFileItem item)
         {
-            var app = Application.Current;
-            if (app != null && !app.Dispatcher.CheckAccess())
-                app.Dispatcher.Invoke(() => { lock (sync) { this.Items.Add(item); if (running) total++; } });
-            else
-                lock (sync) { this.Items.Add(item); if (running) total++; }
-            Notify();
+            void Insert(){
+                lock(sync){
+                    Items.Add(item);
+                    if(running)total++;
+                    SortQueue();
+                }
+            }
+            var dispatcher=Application.Current?.Dispatcher;
+            if(dispatcher!=null && !dispatcher.CheckAccess())dispatcher.Invoke(Insert);
+            else Insert();
         }
 
         // ================= 启动 / 运行 =================
@@ -330,6 +354,7 @@ namespace kirakira.WPF.Services
             {
                 if (running) return;
                 DeduplicateItems();
+                SortQueue();
                 if (this.Items.All(x => x.StatusText == "完成" || x.StatusText == "失败")) return;
 
                 running = true;
@@ -370,7 +395,7 @@ namespace kirakira.WPF.Services
                     CompressFileItem? item;
                     lock (sync)
                     {
-                        item = this.Items.OrderByDescending(x=>SongCut.Performance(x.FilePath,x.SubtitlePath)).FirstOrDefault(x => !processed.Contains(x)
+                        item = Ordered(this.Items,activeItem?.FilePath).FirstOrDefault(x => !processed.Contains(x)
                                                               && x.StatusText != "完成"
                                                               && x.StatusText != "失败");
                         if (item == null)
@@ -479,7 +504,7 @@ namespace kirakira.WPF.Services
                     lock (sync) { done++; currentPercent = 0; }
                     this.SetStatus(item, code == 0 ? "完成" : "失败");
                     if (code == 0) CompressResumeStore.Remove(item.FilePath, item.SubtitlePath);
-                    logger.Information("[压制] {Result} {Output}", code == 0 ? "完成" : "失败", output);
+                    logger.Information("[压制] {Result} {Output} 退出码 {ExitCode}", code == 0 ? "完成" : "失败", output, code);
                     this.Notify();
 
                     if (code == 0)

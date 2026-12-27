@@ -121,7 +121,7 @@
                     <TextBox x:Name="QuantizerBox" Width="90" VerticalAlignment="Center"/>
                 </StackPanel>
 
-                <TextBlock Text="默认按源视频码率向上取整至 5000 kbps 的倍数，竖屏电台 1000 kbps，弹幕版翻倍。" TextWrapping="Wrap" FontSize="12"/>
+                <TextBlock Text="默认按源视频码率向上取整到 1000 kbps 的倍数，最低 1000 kbps。竖屏电台固定 1000 kbps，弹幕版翻倍。" TextWrapping="Wrap" FontSize="12"/>
                 <WrapPanel Margin="0,12,0,0">
                     <TextBlock Text="竖屏电台 · 60 fps" VerticalAlignment="Center" Margin="0,0,6,0"/>
                     <ComboBox x:Name="RadioPreset" Width="96"><ComboBoxItem Content="1080p" Tag="1080"/><ComboBoxItem Content="720p" Tag="720"/><ComboBoxItem Content="480p" Tag="480"/></ComboBox>

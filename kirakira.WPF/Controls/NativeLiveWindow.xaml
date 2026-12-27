@@ -68,7 +68,13 @@
             <vlc:VideoView ui:ThemeManager.RequestedTheme="Dark" x:Name="Video" SnapsToDevicePixels="True" UseLayoutRounding="True" Grid.Row="1" Background="Black">
                 <Grid x:Name="VideoOverlay" Background="Transparent">
                     <TextBlock x:Name="Offline" Text="主播暂未开播" Foreground="#CCCCCC" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" FontSize="18"/>
-                    <StackPanel x:Name="ScStack" Opacity=".85" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,0,12,65" Width="235"/>
+                    <ScrollViewer x:Name="ScViewport" Panel.ZIndex="2" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                  HorizontalContentAlignment="Stretch" VerticalContentAlignment="Bottom"
+                                  Margin="12,26,12,65" Width="360" BorderThickness="0" Padding="0"
+                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  CanContentScroll="False" IsHitTestVisible="False" Focusable="False" ScrollChanged="ScScrolled">
+                        <StackPanel x:Name="ScStack" Opacity=".85" IsHitTestVisible="False"/>
+                    </ScrollViewer>
                     <Canvas x:Name="DanmakuCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
                     <TextBlock x:Name="OverlayTitle" Foreground="#91FFFFFF" VerticalAlignment="Top" Margin="12,10" FontSize="12" IsHitTestVisible="False"/>
                     <Border x:Name="CaptureNotice" Background="#C0202020" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,78" Visibility="Collapsed" CornerRadius="6" Padding="14,7" IsHitTestVisible="False" Panel.ZIndex="8">

@@ -65,6 +65,7 @@ namespace kirakira.WPF.Controls
             this.room = room;
             isPreview = preview;
             this.InitializeComponent();
+            VideoOverlay.SizeChanged += (_, args) => ResizeSc(args.NewSize.Width);
             StreamRate.DataContext = room;
             this.Unloaded += Window_Closing;
             SizeChanged += (_, args) =>
@@ -781,9 +782,26 @@ namespace kirakira.WPF.Controls
             finally { wheel = null; StartWheel.IsEnabled = true; }
         }
 
+        private void ResizeSc(double width)
+        {
+            double available=Math.Max(0,width-24);
+            ScViewport.Width=Math.Min(available,Math.Min(520,Math.Max(340,width*.35)));
+        }
+
+        private void ScScrolled(object sender, ScrollChangedEventArgs e)
+        {
+            if (e.OriginalSource != sender) return;
+            var view=(ScrollViewer)sender;
+            view.IsHitTestVisible=view.ScrollableHeight>0;
+            // Follow new arrivals unless the viewer has scrolled up to read.
+            if (e.ExtentHeightChange==0 && e.ViewportHeightChange==0) return;
+            double oldBottom=e.ExtentHeight-e.ExtentHeightChange-(e.ViewportHeight-e.ViewportHeightChange);
+            if (e.VerticalOffset-e.VerticalChange>=oldBottom-2) view.ScrollToBottom();
+        }
+
         private void ClearSc(object sender, RoutedEventArgs e) => ScStack.Children.Clear();
         private void MoveSc(object sender, RoutedEventArgs e) =>
-            ScStack.HorizontalAlignment = ((CheckBox)sender).IsChecked == true ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            ScViewport.HorizontalAlignment = ((CheckBox)sender).IsChecked == true ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         private void FadeSc(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (ScStack != null) ScStack.Opacity = e.NewValue / 100;
@@ -797,8 +815,8 @@ namespace kirakira.WPF.Controls
         {
             if (ScOn.IsChecked != true) return;
             var header=new TextBlock { Text=$"{message.UserName}    ¥{message.Price}",FontWeight=FontWeights.SemiBold,
-                Foreground=Brushes.White,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(9,5,9,5) };
-            var body=new TextBlock { Foreground=Brushes.White,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(9,6,9,8),MaxHeight=110 };
+                Foreground=Brushes.White,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(12,6,12,6) };
+            var body=new TextBlock { Foreground=Brushes.White,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(12,8,12,10),FontSize=15 };
             kirakira.WPF.Services.EmojiText.Append(body,message.Text);
             var panel=new StackPanel();
             panel.Children.Add(header);
@@ -809,7 +827,6 @@ namespace kirakira.WPF.Controls
                 Background = new SolidColorBrush(SuperColor((double)message.Price)),
                 CornerRadius = new CornerRadius(6), Margin = new Thickness(0,4,0,0),Child=panel
             };
-            while (ScStack.Children.Count >= 3) ScStack.Children.RemoveAt(0);
             ScStack.Children.Add(card);
             try { await Task.Delay(TimeSpan.FromSeconds(message.KeepTime > 0 ? Math.Min(86400,message.KeepTime) : 30), cts.Token); }
             catch (OperationCanceledException) { return; }

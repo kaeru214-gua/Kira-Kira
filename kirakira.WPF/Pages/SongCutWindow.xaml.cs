@@ -21,7 +21,10 @@ namespace kirakira.WPF.Pages
     {
         readonly DispatcherTimer pulse=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(650)};
         CancellationTokenSource work,watch,scanWork;
-        LibVLCSharp.Shared.MediaPlayer preview;
+        PreviewStream stream;
+        LibVLCSharp.Shared.MediaPlayer preview=>stream?.Player;
+        int rate=1;
+        readonly DispatcherTimer seekDelay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(220)};
         double previewStart;
         string scanSource="";
         string room="",stamp="",key="",confirmed="";
@@ -31,6 +34,7 @@ namespace kirakira.WPF.Pages
         internal event Action ReturnRequested;
         public SongCutPanel(){
             InitializeComponent();
+            seekDelay.Tick+=(s,e)=>{seekDelay.Stop();RestartPreview();};
             Loaded+=(s,e)=>SyncSongs();
             Kind.ItemsSource=new[]{"待确认","翻唱","翻跳","唱跳","演唱","舞蹈"};
             Online.IsChecked=VideoCompressSettings.Current.PerformancesOnline;
@@ -81,9 +85,12 @@ namespace kirakira.WPF.Pages
             Empty.Visibility=cards.Count==0?Visibility.Visible:Visibility.Collapsed;
             if(selected!=null && shown!=selected.Revision)Bind();
             if(preview!=null){
-                if(preview.State==LibVLCSharp.Shared.VLCState.Error){ClosePreview();Status.Text="视频解码失败，请确认录播文件可读取";return;}
+                if(stream.Failed){ClosePreview();Status.Text="视频解码失败，请确认录播文件可读取";return;}
                 if(preview.State==LibVLCSharp.Shared.VLCState.Ended){ClosePreview();return;}
-                setting=true;Position.Value=Math.Max(0,preview.Time/1000.0-previewStart);setting=false;
+                if(!playing && preview.IsPlaying)preview.SetPause(true);
+                if(playing && !seekDelay.IsEnabled && preview.Time>=0){
+                    setting=true;Position.Value=previewStart+rate*preview.Time/1000.0;setting=false;
+                }
             }
         }
         void SelectCut(object sender,SelectionChangedEventArgs e){
@@ -110,18 +117,23 @@ namespace kirakira.WPF.Pages
             if(e.WidthChanged && e.NewSize.Width>0)Player.Height=Math.Max(110,Math.Min(ActualHeight*.53,e.NewSize.Width*9/16));
         }
         void ClosePreview(){
-            var old=preview;preview=null;playing=false;Play.Content="播放";
-            Player.MediaPlayer=null;
-            if(old!=null)Task.Run(()=>{old.Stop();old.Dispose();});
+            seekDelay.Stop();stream?.Dispose();stream=null;playing=false;Play.Content="播放";
             setting=true;Position.Value=0;setting=false;
         }
         void ShowList(object s,RoutedEventArgs e){ClosePreview();playing=false;selected=null;Candidates.SelectedIndex=-1;ArrangeView();}
         void Back(object s,RoutedEventArgs e){watch?.Cancel();ClosePreview();ReturnRequested?.Invoke();}
-        void SwitchEffects(object sender,RoutedEventArgs e){
+        void PreviewChanged(object s,SelectionChangedEventArgs e){
+            if(IsLoaded)RestartPreview();
+        }
+        void SwitchEffects(object sender,RoutedEventArgs e)=>RestartPreview();
+        void RestartPreview(){
             if(preview==null)return;
-            var position=Position.Value;bool resume=playing;
-            ClosePreview();Position.Value=position;
-            if(resume)PlayClick(sender,e);
+            double at=Position.Value;
+            bool resume=playing;
+            ClosePreview();
+            setting=true;Position.Value=at;setting=false;
+            PlayClick(Play,new RoutedEventArgs());
+            if(!resume && preview!=null){playing=false;Play.Content="播放";}
         }
         void PlayClick(object s,RoutedEventArgs e){
             if(selected==null)return;
@@ -132,27 +144,17 @@ namespace kirakira.WPF.Pages
                     string path=(cut.Ready||withAss)&&File.Exists(cut.Saved)?cut.Saved:File.Exists(cut.Rendered)?cut.Rendered:
                         File.Exists(cut.Source)?cut.Source:cut.Saved;
                     if(!File.Exists(path)){Status.Text="等待片段写入";return;}
-                    previewStart=path==cut.Source && path!=cut.Saved?cut.Start:0;
-                    var core=VideoFeedPage.engine.Value;
-                    preview=new LibVLCSharp.Shared.MediaPlayer(core);
-                    Player.MediaPlayer=preview;
-                    using var media=new LibVLCSharp.Shared.Media(core,new Uri(Path.GetFullPath(path)));
-                    media.AddOption(":avcodec-hw=none");
-                    media.AddOption(":no-sub-autodetect-file");
-                    if(withAss){
-                        if(!media.AddSlave(LibVLCSharp.Shared.MediaSlaveType.Subtitle,4,new Uri(Path.GetFullPath(cut.PreparedAss))))
-                            throw new IOException("无法加载 ASS 特效字幕");
-                        media.AddOption(":sub-track=0");
-                    }else media.AddOption(":no-spu");
-                    media.AddOption(":start-time="+(previewStart+Position.Value).ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    media.AddOption(":stop-time="+(previewStart+Position.Maximum).ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    if(!preview.Play(media))throw new IOException("播放失败");
+                    previewStart=Math.Min(Position.Value,Math.Max(0,Position.Maximum-.1));
+                    double seek=previewStart+(path==cut.Source && path!=cut.Saved?cut.Start:0);
+                    rate=PreviewSpeed.SelectedIndex+1;
+                    stream=new PreviewStream(Player,Path.GetFullPath(path),seek,PreviewQuality.SelectedIndex==1,rate,
+                        length:Position.Maximum-previewStart,ass:withAss?cut.PreparedAss:null,offset:previewStart);
                 }else preview.SetPause(playing);
                 playing=!playing;Play.Content=playing?"暂停":"播放";
             }catch(Exception fail){ClosePreview();Status.Text=fail.Message;}
         }
         void Seek(object s,RoutedPropertyChangedEventArgs<double> e){
-            if(!setting && preview?.IsSeekable==true)preview.Time=(long)((previewStart+e.NewValue)*1000);
+            if(!setting && preview!=null){seekDelay.Stop();seekDelay.Start();}
         }
         void Cancel(object s,RoutedEventArgs e){(work??scanWork)?.Cancel();}
         async Task Busy(Func<CancellationToken,Task> fn){

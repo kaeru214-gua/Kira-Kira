@@ -61,7 +61,17 @@
    </Grid>
    <ScrollViewer Name="Details" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <StackPanel Margin="6,0">
-     <Button Name="ToList" HorizontalAlignment="Left" Click="ShowList">‹ 返回片段列表</Button>
+     <WrapPanel>
+      <Button Name="ToList" HorizontalAlignment="Left" Click="ShowList">‹ 返回片段列表</Button>
+      <TextBlock Text="预览画质" VerticalAlignment="Center" Margin="18,0,7,0"/>
+      <ComboBox Name="PreviewQuality" Width="98" SelectedIndex="0" SelectionChanged="PreviewChanged">
+       <ComboBoxItem Content="408p"/><ComboBoxItem Content="720p"/>
+      </ComboBox>
+      <TextBlock Text="倍速" VerticalAlignment="Center" Margin="14,0,7,0"/>
+      <ComboBox Name="PreviewSpeed" Width="82" SelectedIndex="0" SelectionChanged="PreviewChanged">
+       <ComboBoxItem Content="1×"/><ComboBoxItem Content="2×"/><ComboBoxItem Content="3×"/><ComboBoxItem Content="4×"/><ComboBoxItem Content="5×"/>
+      </ComboBox>
+     </WrapPanel>
      <Border Background="Black" CornerRadius="8" Margin="0,6">
       <vlc:VideoView x:Name="Player" SizeChanged="ResizePreview" Height="180"/>
      </Border>

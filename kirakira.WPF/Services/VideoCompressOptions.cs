@@ -42,7 +42,7 @@ namespace kirakira.WPF.Services
                     int.TryParse(info.AudioBitrate?.Replace("Kbps",""),out int audio);
                     kb=info.SizeBytes*.008/info.DurationSec-audio;
                 }
-                int clean=radio?1000:5000*(int)Math.Max(1,Math.Min(20000,Math.Ceiling(kb/5000)));
+                int clean=radio?1000:1000*(int)Math.Max(1,Math.Min(100000,Math.Ceiling(kb/1000d)));
                 copy.VideoBitrateKbps=clean*(bullets?2:1);
             }else if(bullets)copy.VideoBitrateKbps=BulletKbps;
             return copy;

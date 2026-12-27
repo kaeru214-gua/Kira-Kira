@@ -18,8 +18,12 @@ namespace kirakira.WPF.Services
             this.FilePath = filePath;
             this.Name = Path.GetFileName(filePath);
             this.Info = MediaProbe.Probe(filePath);
+            try { RecordingTime=UploadPendingService.RecordingStart(filePath,filePath); }
+            catch (IOException) { RecordingTime=DateTimeOffset.MaxValue; }
+            catch (UnauthorizedAccessException) { RecordingTime=DateTimeOffset.MaxValue; }
         }
 
+        internal DateTimeOffset RecordingTime { get; }
         internal bool Disambiguate { get; set; }
         internal string OutputStem => Disambiguate ? Path.GetFileName(FilePath) : Path.GetFileNameWithoutExtension(FilePath);
         public string FilePath { get; }
