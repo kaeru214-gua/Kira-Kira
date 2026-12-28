@@ -140,11 +140,11 @@
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
                             <TextBox Grid.Row="0" IsReadOnly="True" Text="{Binding InputPath}"/>
-                            <TextBlock Grid.Row="1" HorizontalAlignment="Center" FontSize="18" Text="{l:Loc Toolbox_AutoFix_AnalyzeResult_FixNotNeeded}" Foreground="Green"
+                            <TextBlock Grid.Row="1" HorizontalAlignment="Center" FontSize="18" Text="{l:Loc Toolbox_AutoFix_AnalyzeResult_FixNotNeeded}" Foreground="{DynamicResource MacSuccessBrush}"
                                    Visibility="{Binding NeedFix,Converter={StaticResource InvertBooleanToVisibilityCollapsedConverter}}"/>
-                            <TextBlock Grid.Row="1" HorizontalAlignment="Center" FontSize="18" Text="{l:Loc Toolbox_AutoFix_AnalyzeResult_FixNeeded}" Foreground="Red"
+                            <TextBlock Grid.Row="1" HorizontalAlignment="Center" FontSize="18" Text="{l:Loc Toolbox_AutoFix_AnalyzeResult_FixNeeded}" Foreground="{DynamicResource MacDangerBrush}"
                                    Visibility="{Binding NeedFix,Converter={StaticResource BooleanToVisibilityCollapsedConverter}}"/>
-                            <TextBlock Grid.Row="2" HorizontalAlignment="Center" FontSize="15" Foreground="Red"
+                            <TextBlock Grid.Row="2" HorizontalAlignment="Center" FontSize="15" Foreground="{DynamicResource MacDangerBrush}"
                                        Visibility="{Binding Unrepairable,Converter={StaticResource BooleanToVisibilityCollapsedConverter}}"
                                        Text="{l:Loc Toolbox_AutoFix_AnalyzeResult_ContainsUnrepairable}"/>
                             <TextBlock Grid.Row="2" HorizontalAlignment="Center" FontSize="15" Foreground="Yellow" TextAlignment="Center"

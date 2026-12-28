@@ -14,7 +14,7 @@ namespace kirakira.WPF.Controls
         readonly DispatcherTimer check = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(80) };
         readonly System.Diagnostics.Stopwatch elapsed = new System.Diagnostics.Stopwatch();
         internal Task Finished => complete.Task;
-        internal Func<bool> Ready;
+        internal Func<bool>? Ready;
 
         public StartupLogo()
         {
@@ -33,12 +33,9 @@ namespace kirakira.WPF.Controls
             elapsed.Start();
             check.Start();
             var theme = AnniversaryTheme.Index;
-            var logo = new Viewbox { Width = theme == 0 ? 174 : 288, HorizontalAlignment = HorizontalAlignment.Center,
+            var logo = new Viewbox { Width = 288, HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center };
-            if (theme == 0)
-                logo.Child = (Canvas)FindResource("OriginalKiraWordmark");
-            else
-                logo.Child = new Image { Source = AnniversaryArt.Get(theme, 60, MacTheme.IsDark, false) };
+            logo.Child = new Image { Source = AnniversaryArt.Get(theme, 60, MacTheme.IsDark, false) };
             Child = logo;
         }
 

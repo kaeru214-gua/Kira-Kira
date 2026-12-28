@@ -1,8 +1,8 @@
-﻿<ui:Page xmlns:ann="clr-namespace:kirakira.WPF.Controls" x:Class="kirakira.WPF.Pages.VideoFeedPage"
+<ui:Page xmlns:ann="clr-namespace:kirakira.WPF.Controls" x:Class="kirakira.WPF.Pages.VideoFeedPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="http://schemas.modernwpf.com/2019"
-    xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF" xmlns:local="clr-namespace:kirakira.WPF.Pages"
+    xmlns:local="clr-namespace:kirakira.WPF.Pages"
     DataContext="{Binding RelativeSource={RelativeSource AncestorType=local:RootPage}, Path=DataContext.Recorder}"
     Loaded="OnFeedLoaded" Unloaded="OnFeedUnloaded">
     <Grid Margin="40,30,40,0">
@@ -76,8 +76,8 @@
             </ScrollViewer>
         </ui:ItemsRepeaterScrollHost>
             <Grid Grid.Row="2" Width="18" HorizontalAlignment="Right" Background="Transparent" Margin="0,0,-38,0" Visibility="{Binding Visibility,ElementName=FeedHost}">
-                <ScrollBar x:Name="FeedBar" Width="14" MinWidth="0" Orientation="Vertical" Maximum="{Binding ScrollableHeight,ElementName=FeedScroll}" ViewportSize="{Binding ViewportHeight,ElementName=FeedScroll}" Value="{Binding VerticalOffset,ElementName=FeedScroll,Mode=OneWay}" Scroll="FeedBarScroll" Visibility="Visible">
-                    <ScrollBar.Style><Style TargetType="ScrollBar"><Setter Property="Opacity" Value="0"/><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="1"/></Trigger><Trigger Property="IsMouseCaptureWithin" Value="True"><Setter Property="Opacity" Value="1"/></Trigger></Style.Triggers></Style></ScrollBar.Style>
+                <ScrollBar x:Name="FeedBar" Width="12" MinWidth="0" Orientation="Vertical" Maximum="{Binding ScrollableHeight,ElementName=FeedScroll}" ViewportSize="{Binding ViewportHeight,ElementName=FeedScroll}" Value="{Binding VerticalOffset,ElementName=FeedScroll,Mode=OneWay}" Scroll="FeedBarScroll" Visibility="Visible">
+                    <ScrollBar.Style><Style TargetType="ScrollBar" BasedOn="{StaticResource SlimBar}"><Setter Property="Opacity" Value="0"/><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="1"/></Trigger><Trigger Property="IsMouseCaptureWithin" Value="True"><Setter Property="Opacity" Value="1"/></Trigger></Style.Triggers></Style></ScrollBar.Style>
                 </ScrollBar>
             </Grid>
         <StackPanel Grid.Row="2" x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center">
@@ -192,8 +192,10 @@
                 </ControlTemplate></Setter.Value></Setter>
             </Style>
         </DockPanel.Resources>
-        <DockPanel DockPanel.Dock="Right" x:Name="QueuePanel" Background="{DynamicResource MacContentBrush}" Width="380">
-            <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource MacControlBrush}" Height="50">
+        <Border x:Name="QueueCard" DockPanel.Dock="Right" Margin="16,16,18,16" CornerRadius="14"
+                Background="{DynamicResource MacCardBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1">
+        <DockPanel x:Name="QueuePanel" Width="326">
+            <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource MacSeparatorBrush}" Height="50">
                 <DockPanel Margin="14,0">
                     <Button DockPanel.Dock="Right" Content="⋮" FontSize="20" Style="{StaticResource Flat}" Click="MoreMenu"/>
                     <StackPanel Orientation="Horizontal">
@@ -205,34 +207,36 @@
             </Border>
             <Grid>
             <ScrollViewer x:Name="Intro" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Margin="20,16,20,12">
+                <StackPanel Margin="16,16,16,12">
                     <DockPanel>
                         <Button Style="{StaticResource Flat}" Padding="0" Margin="0,0,12,0" Click="OpenCreator" ToolTip="查看主播主页" AutomationProperties.Name="主播主页"><Ellipse Height="44" Width="44"><Ellipse.Fill><ImageBrush x:Name="Face" Stretch="UniformToFill"/></Ellipse.Fill></Ellipse></Button>
-                        <Button DockPanel.Dock="Right" Content="＋ 关注" x:Name="Follow" Click="Social" Tag="follow" Style="{StaticResource MacAccentButtonStyle}" Width="88" Height="31"/>
+                        <Button DockPanel.Dock="Right" Content="＋ 关注" x:Name="Follow" Click="Social" Tag="follow" Style="{StaticResource MacAccentButtonStyle}" Width="78" Height="32"/>
                         <StackPanel VerticalAlignment="Center">
                             <Button Style="{StaticResource Flat}" Padding="0" HorizontalAlignment="Left" Click="OpenCreator" ToolTip="查看主播主页"><TextBlock Text="{Binding Byline}" FontSize="14" TextTrimming="CharacterEllipsis"/></Button>
                             <TextBlock x:Name="Fans" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,4,0,0"/>
                         </StackPanel>
                     </DockPanel>
-                    <DockPanel Margin="0,20,0,6">
-                        <Button DockPanel.Dock="Right" x:Name="ExpandInfo" Content="展开 ﹀" Foreground="{DynamicResource MacTextSecondaryBrush}" VerticalAlignment="Top" Click="ExpandInfoClick" Style="{StaticResource Flat}"/>
-                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap" FontSize="16" LineHeight="23" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
-                    </DockPanel>
-                    <TextBlock Text="{Binding Stats}" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap"/>
-                    <TextBlock x:Name="CoCreators" Visibility="Collapsed" Margin="0,8,0,2" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
-                    <TextBlock x:Name="Description" Visibility="Collapsed" Margin="0,10" TextWrapping="Wrap" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
-                    <UniformGrid Rows="1" Margin="0,16,0,15">
-                        <Button Style="{StaticResource Flat}" Tag="like" Click="Social" ToolTip="点赞" Padding="1,4"><StackPanel><ann:ThemeGlyph x:Name="LikeGlyph" Icon="8" GlyphSize="23" HorizontalAlignment="Center"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource Playerlike}"/></ann:ThemeGlyph><TextBlock x:Name="Likes" Text="点赞" HorizontalAlignment="Center" Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/></StackPanel></Button>
+                    <UniformGrid Rows="1" Margin="-3,14,-3,14">
+                        <Button Style="{StaticResource MacQuietButtonStyle}" Margin="3,0" Background="{DynamicResource MacAccentSoftBrush}" Tag="like" Click="Social" ToolTip="点赞" Padding="1,8"><StackPanel><ann:ThemeGlyph x:Name="LikeGlyph" Icon="8" GlyphSize="23" HorizontalAlignment="Center"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource Playerlike}"/></ann:ThemeGlyph><StackPanel Orientation="Horizontal" Margin="0,5,0,0" HorizontalAlignment="Center" TextElement.FontSize="12"><TextBlock Text="点赞"/><TextBlock x:Name="Likes" Margin="3,0,0,0"/></StackPanel></StackPanel></Button>
 
-                        <Button Style="{StaticResource Flat}" Tag="fav" Click="Social" ToolTip="收藏" Padding="1,4"><StackPanel><ann:ThemeGlyph x:Name="StarGlyph" Icon="10" GlyphSize="23" HorizontalAlignment="Center"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource Playerfav}"/></ann:ThemeGlyph><TextBlock x:Name="Stars" Text="收藏" HorizontalAlignment="Center" Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/></StackPanel></Button>
-                        <Button Style="{StaticResource Flat}" Tag="share" Click="Social" ToolTip="转发 · 复制视频链接" Padding="1,4"><StackPanel><ann:ThemeGlyph Icon="11" GlyphSize="23" HorizontalAlignment="Center"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource Playershare}"/></ann:ThemeGlyph><TextBlock x:Name="Shares" Text="转发" HorizontalAlignment="Center" Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/></StackPanel></Button>
+                        <Button Style="{StaticResource MacQuietButtonStyle}" Margin="3,0" Background="{DynamicResource MacAccentSoftBrush}" Tag="fav" Click="Social" ToolTip="收藏" Padding="1,8"><StackPanel><ann:ThemeGlyph x:Name="StarGlyph" Icon="10" GlyphSize="23" HorizontalAlignment="Center"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource Playerfav}"/></ann:ThemeGlyph><StackPanel Orientation="Horizontal" Margin="0,5,0,0" HorizontalAlignment="Center" TextElement.FontSize="12"><TextBlock Text="收藏"/><TextBlock x:Name="Stars" Margin="3,0,0,0"/></StackPanel></StackPanel></Button>
+                        <Button Style="{StaticResource MacQuietButtonStyle}" Margin="3,0" Background="{DynamicResource MacAccentSoftBrush}" Tag="share" Click="Social" ToolTip="转发 · 复制视频链接" Padding="1,8"><StackPanel><ann:ThemeGlyph Icon="11" GlyphSize="23" HorizontalAlignment="Center"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource Playershare}"/></ann:ThemeGlyph><StackPanel Orientation="Horizontal" Margin="0,5,0,0" HorizontalAlignment="Center" TextElement.FontSize="12"><TextBlock Text="转发"/><TextBlock x:Name="Shares" Margin="3,0,0,0"/></StackPanel></StackPanel></Button>
                     </UniformGrid>
-                    <Border Background="{DynamicResource MacControlBrush}" Height="1"/>
+                    <Border Background="{DynamicResource MacSeparatorBrush}" Height="1"/>
+                    <StackPanel x:Name="VideoInfo" Visibility="Collapsed" Margin="0,12,0,4">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" x:Name="ExpandInfo" Content="展开" Foreground="{DynamicResource MacAccentTextBrush}" Click="ExpandInfoClick" Style="{StaticResource MacQuietButtonStyle}"/>
+                            <TextBlock Text="视频简介" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock x:Name="Description" Margin="0,5,0,4" TextWrapping="Wrap" LineHeight="21" MaxHeight="42" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                        <WrapPanel x:Name="VideoTags" MaxHeight="30" ClipToBounds="True"/>
+                    </StackPanel>
+                    <TextBlock x:Name="CoCreators" Visibility="Collapsed" Margin="0,8,0,2" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
                     <WrapPanel Margin="0,8,0,0" Visibility="Collapsed">
                         <Button Content="＋ 稍后再看" Click="AddLater" Style="{StaticResource Flat}"/>
                         <Button x:Name="SongAdd" Content="＋ 歌单" Click="AddSong" Style="{StaticResource Flat}"/>
                         <Button x:Name="RadioAdd" Content="＋ 轮播频道" Click="AddRadio" Style="{StaticResource Flat}"/>
-                    <CheckBox x:Name="AutoPart" Content="自动连播" VerticalAlignment="Center" Margin="8,0"/>
+
                     </WrapPanel>
                     <WrapPanel x:Name="SongPlayback" Visibility="Collapsed">
                         <Button Content="上一首" Tag="-1" Click="ChangeSong" Style="{StaticResource MacQuietButtonStyle}"/>
@@ -240,11 +244,13 @@
                         <Button Content="停止连播" Click="EndSongs" Style="{StaticResource MacQuietButtonStyle}"/>
                     </WrapPanel>
                     <WrapPanel x:Name="RadioPlayback" Visibility="Collapsed"><Button Content="下一节目" Click="SkipRadio"  Style="{StaticResource MacQuietButtonStyle}"/><Button Content="停止轮播" Click="StopRadio"  Style="{StaticResource MacQuietButtonStyle}"/></WrapPanel>
+                    <CheckBox x:Name="AutoPart" Content="自动连播" Visibility="Collapsed" HorizontalAlignment="Right" Margin="0,6,0,0"/>
                     <StackPanel x:Name="PartsPanel"/>
+                    <TextBlock x:Name="RelatedTitle" Text="更多视频" Visibility="Collapsed" Margin="0,16,0,0" FontWeight="SemiBold" FontSize="15"/>
                     <StackPanel x:Name="Related" Margin="0,10,0,0"/>
                 </StackPanel>
             </ScrollViewer>
-            <DockPanel x:Name="Comments" Margin="20,0,12,0">
+            <DockPanel x:Name="Comments" Margin="14,0,8,0">
                 <StackPanel x:Name="ThreadHeader" Visibility="Collapsed" DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,6,0,10">
                     <Button Style="{StaticResource Flat}" Click="LeaveThread" Padding="4,5" ToolTip="返回评论列表"><StackPanel Orientation="Horizontal"><Path Data="M7 1 L1 7 7 13" Stroke="{DynamicResource MacTextPrimaryBrush}" StrokeThickness="2" VerticalAlignment="Center"/><TextBlock Text="详情" FontSize="16" Margin="12,0,0,0"/></StackPanel></Button>
                 </StackPanel>
@@ -306,11 +312,25 @@
                 </DockPanel>
             </Grid>
         </DockPanel>
+        </Border>
+        <DockPanel x:Name="Cinema" Margin="18,16,0,16">
+            <DockPanel x:Name="CinemaHeading" DockPanel.Dock="Top" Margin="0,0,0,13">
+                <Button DockPanel.Dock="Right" Click="OpenOriginalVideo" ToolTip="在浏览器中打开哔哩哔哩原视频" Margin="8,0,0,0"
+                        Foreground="{DynamicResource MacAccentTextBrush}" Background="{DynamicResource MacAccentSoftBrush}" Height="32"
+                        Style="{StaticResource MacQuietButtonStyle}" Content="打开原视频 ↗"/>
+                <StackPanel>
+                    <TextBlock x:Name="VideoHeading" FontSize="21" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <DockPanel Margin="0,5,0,0" TextElement.Foreground="{DynamicResource MacTextSecondaryBrush}" TextElement.FontSize="13">
+                        <TextBlock x:Name="VideoMeta" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="WatchingLabel" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                </StackPanel>
+            </DockPanel>
         <Grid x:Name="VideoStage" Background="#101117" ClipToBounds="True" SizeChanged="StageResized">
             <Image x:Name="Backdrop" Stretch="UniformToFill" Opacity=".38" Margin="-36" IsHitTestVisible="False">
                 <Image.Effect><BlurEffect Radius="32" RenderingBias="Performance"/></Image.Effect>
             </Image>
-                        <vlc:VideoView x:Name="Surface" HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True" SnapsToDevicePixels="True"/>
+                        <Border x:Name="Surface" HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True" SnapsToDevicePixels="True"/>
             <TextBlock Text="{Binding Text, ElementName=ViewerHint}" Foreground="White" Margin="20,16" VerticalAlignment="Top" IsHitTestVisible="False" TextWrapping="Wrap">
                 <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
                     <DataTrigger Binding="{Binding IsOpen, ElementName=VideoOverlay}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
@@ -319,30 +339,32 @@
             <Popup x:Name="VideoOverlay" Placement="Relative" PlacementTarget="{Binding ElementName=VideoStage}" AllowsTransparency="True" StaysOpen="True" Focusable="False"><Grid x:Name="VideoHitLayer" Background="#04000000" MouseMove="ShowTransport" MouseLeave="LeaveTransport" PreviewKeyDown="PlayerKeyDown" PreviewKeyUp="PlayerKeyUp" Focusable="True">
                 <Border Background="Transparent" MouseLeftButtonDown="SurfaceClick"/>
                 <Canvas x:Name="DanLayer" ClipToBounds="True" IsHitTestVisible="False"/>
-                <Border x:Name="SubtitleBox" Background="#A6000000" CornerRadius="4" Padding="8,3" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16,0,16,24" IsHitTestVisible="False">
-                    <TextBlock x:Name="Caption" Foreground="White" FontSize="19" TextAlignment="Center" TextWrapping="Wrap"/>
-                </Border>
                 <TextBlock x:Name="ViewerHint" Foreground="White" IsHitTestVisible="False" Margin="20,16" VerticalAlignment="Top" TextTrimming="CharacterEllipsis"/>
             <StackPanel x:Name="Transport" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" ui:ThemeManager.RequestedTheme="Dark" TextElement.Foreground="White">
                 <StackPanel.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                    <GradientStop Color="#00090A10" Offset="0"/><GradientStop Color="#CC090A10" Offset="1"/>
+                    <GradientStop Color="#00090A10" Offset="0"/><GradientStop Color="#9D090A10" Offset="0.52"/><GradientStop Color="#EE090A10" Offset="1"/>
                 </LinearGradientBrush></StackPanel.Background>
-                <Border Height="20" IsHitTestVisible="False"/>
-                <StackPanel Margin="13,0,13,4">
+                <Border Height="26" IsHitTestVisible="False">
+                    <TextBlock x:Name="CompactClock" HorizontalAlignment="Left" Margin="13,0" VerticalAlignment="Bottom" Background="#90090A10" Padding="5,2"
+                               FontSize="13" FontWeight="SemiBold" Foreground="White" Visibility="Collapsed">
+                        <TextBlock.Effect><DropShadowEffect BlurRadius="4" ShadowDepth="1" Opacity=".9"/></TextBlock.Effect>
+                    </TextBlock>
+                </Border>
+                <StackPanel Margin="16,0,16,8">
                 <Slider Height="{DynamicResource AnniversaryTrackSize}" ToolTipService.InitialShowDelay="80" ToolTipService.Placement="Mouse" MouseMove="TimelineHint" x:Name="Progress" IsMoveToPointEnabled="True" PreviewKeyDown="SeekKey" PreviewMouseLeftButtonUp="SeekEnd">
                     <Slider.Template>
                         <ControlTemplate TargetType="Slider">
                             <Grid Background="Transparent">
-                                <Border Height="4" CornerRadius="2" Background="#555555"/>
+                                <Border Height="4" CornerRadius="2" Background="#70FFFFFF"/>
                                 <Track x:Name="PART_Track">
                                     <Track.DecreaseRepeatButton>
-                                        <RepeatButton Command="Slider.DecreaseLarge"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton">
-                                            <Border Height="4" CornerRadius="2" Background="{DynamicResource MacAccentBrush}"/>
+                                        <RepeatButton Style="{x:Null}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Command="Slider.DecreaseLarge"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton">
+                                            <Border Height="4" Margin="{DynamicResource VideoProgressOverlap}" CornerRadius="2" Background="{DynamicResource VideoElapsedBrush}"/>
                                         </ControlTemplate></RepeatButton.Template></RepeatButton>
                                     </Track.DecreaseRepeatButton>
                                     <Track.Thumb>
                                         <Thumb x:Name="Knob" Height="{DynamicResource AnniversaryThumbSize}" Width="{DynamicResource AnniversaryThumbSize}" Cursor="Hand" Opacity="{DynamicResource AnniversaryThumbOpacity}">
-                                            <Thumb.Template><ControlTemplate TargetType="Thumb"><ann:ThemeGlyph Icon="53" GlyphSize="32"><Ellipse Width="12" Height="12" Fill="{DynamicResource VideoKnobBrush}"/></ann:ThemeGlyph></ControlTemplate></Thumb.Template>
+                                            <Thumb.Template><ControlTemplate TargetType="Thumb"><ann:ThemeGlyph Icon="53" GlyphSize="49"><Ellipse Width="12" Height="12" Fill="{DynamicResource VideoKnobBrush}"/></ann:ThemeGlyph></ControlTemplate></Thumb.Template>
                                         </Thumb>
                                     </Track.Thumb>
                                     <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Opacity="0"/></Track.IncreaseRepeatButton>
@@ -356,31 +378,80 @@
                     </Slider.Template>
                 </Slider>
                 <DockPanel Height="38">
-                    <Border CornerRadius="14" Background="Transparent" Width="28" Height="28" VerticalAlignment="Center">
-                        <Button x:Name="PauseButton" MinWidth="0" Width="34" Click="PauseClick" Padding="0" FontFamily="Segoe MDL2 Assets" FontSize="15" Style="{StaticResource Flat}" Foreground="White" ToolTip="播放 / 暂停"><Path x:Name="PauseMark" Fill="White" Width="16" Height="18" Stretch="Fill" Data="M0,0 L16,9 0,18 Z"/></Button>
+                    <Border CornerRadius="16" Background="Transparent" Width="36" Height="36" VerticalAlignment="Center">
+                        <Button x:Name="PauseButton" MinWidth="0" Width="36" Height="36" Click="PauseClick" Padding="0" FontFamily="Segoe MDL2 Assets" FontSize="15" Style="{StaticResource Flat}" Foreground="White" ToolTip="播放 / 暂停"><ann:ThemeGlyph Icon="56" x:Name="PlaybackGlyph" GlyphSize="36"><Path x:Name="PauseMark" Fill="White" Width="16" Height="18" Stretch="Fill" Data="M0,0 L16,9 0,18 Z"/></ann:ThemeGlyph></Button>
                     </Border>
-                    <TextBlock x:Name="ClockLabel" VerticalAlignment="Center" Margin="8,0" FontSize="12" Foreground="#CCC"/>
-                    <Button DockPanel.Dock="Right" FontSize="21" Click="Wide" Style="{StaticResource Flat}" Foreground="White" ToolTip="宽屏"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource PlayerFull}"/></Button>
-                    <Button DockPanel.Dock="Right" x:Name="SoundToggle" Style="{StaticResource Flat}" Foreground="White" FontFamily="Segoe MDL2 Assets" FontSize="17" Content="&#xE767;" ToolTip="静音 · 滚轮调节音量" Click="VolumePopup" PreviewMouseWheel="VolumeWheel"/>
-                    <Button DockPanel.Dock="Right" x:Name="SubtitleMenu" Content="字幕" Click="ShowSubtitles" Style="{StaticResource Flat}" Foreground="White" Visibility="Collapsed"/>
+                    <TextBlock x:Name="ClockLabel" VerticalAlignment="Center" Margin="10,0,14,0" FontSize="14" FontWeight="SemiBold" Foreground="White"/>
+                    <Button DockPanel.Dock="Right" FontSize="21" Padding="6,1" x:Name="VideoScreenButton" Click="VideoScreenClick" Style="{StaticResource Flat}" Foreground="White" ToolTip="窗口全屏"><ann:ThemeGlyph Icon="58" GlyphSize="32"><Path Margin="4,6" Style="{StaticResource PlayerIcon}" Stroke="White" StrokeThickness="2.4" Data="{StaticResource PlayerFull}"/></ann:ThemeGlyph></Button>
+                    <Button DockPanel.Dock="Right" x:Name="SoundToggle" Margin="4,0,8,0" Style="{StaticResource Flat}" Foreground="White" FontFamily="Segoe MDL2 Assets" Width="42" Height="36" Padding="2" ToolTip="音量 · 滚轮调节" Click="VolumePopup" PreviewMouseWheel="VolumeWheel">
+                        <ann:ThemeGlyph Icon="57" x:Name="VolumeGlyph" GlyphSize="36"><Grid Width="23" Height="23">
+                            <Path Fill="White" Data="M1,8 H6 L12,3 V20 L6,15 H1 Z"/>
+                            <Path x:Name="SoundMark" Stroke="White" StrokeThickness="2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M15,8 Q18,11.5 15,15 M18,4 Q25,11.5 18,19"/>
+                        </Grid></ann:ThemeGlyph>
+                    </Button>
                     <Slider DockPanel.Dock="Right" x:Name="Volume" Visibility="Collapsed" Width="65" Maximum="100" Value="65" VerticalAlignment="Center" ToolTip="音量"/>
                     <Button DockPanel.Dock="Right" Content="倍速" x:Name="Speed" Click="SpeedClick" Style="{StaticResource Flat}" Foreground="White"/>
-                    <ComboBox DockPanel.Dock="Right" x:Name="Quality" Visibility="Collapsed" Width="94" SelectionChanged="ChangeQuality" ToolTip="选择清晰度" Background="Black" Foreground="White" BorderThickness="0"/>
-                    <ToggleButton x:Name="DanEnabled" MinWidth="0" Checked="DanSwitch" Unchecked="DanSwitch" IsChecked="True" Width="32" Cursor="Hand">
+                    <ComboBox DockPanel.Dock="Right" x:Name="Quality" Visibility="Collapsed" VerticalAlignment="Center" Height="34" MinHeight="0" Padding="0" Width="94" SelectionChanged="ChangeQuality" ToolTip="选择清晰度" Background="Transparent" Foreground="White" BorderThickness="0" Cursor="Hand">
+                        <ComboBox.Template>
+                            <ControlTemplate TargetType="ComboBox">
+                                <Grid>
+                                    <ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                        <ToggleButton.Template>
+                                            <ControlTemplate TargetType="ToggleButton">
+                                                <Border x:Name="Hover" Background="Transparent" Margin="1,4" CornerRadius="7"/>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Background" Value="#26FFFFFF"/></Trigger>
+                                                    <Trigger Property="IsChecked" Value="True"><Setter TargetName="Hover" Property="Background" Value="#32FFFFFF"/></Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </ToggleButton.Template>
+                                    </ToggleButton>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                                        <TextBlock Text="{TemplateBinding SelectionBoxItem}" FontSize="14" FontWeight="SemiBold" Foreground="White"/>
+                                        <Path Data="M0 0 L4 4 L8 0" Margin="6,0,0,0" StrokeThickness="1.8" VerticalAlignment="Center" Stroke="{DynamicResource VideoControlAccent}" StrokeLineJoin="Round"/>
+                                    </StackPanel>
+                                    <Popup x:Name="PART_Popup" Placement="Top" VerticalOffset="-5" AllowsTransparency="True" IsOpen="{TemplateBinding IsDropDownOpen}" Focusable="False">
+                                        <Border CornerRadius="10" Padding="4" MinWidth="106" Background="#F2262732" BorderBrush="#35FFFFFF" BorderThickness="1">
+                                            <ScrollViewer MaxHeight="264" CanContentScroll="True" VerticalScrollBarVisibility="Auto">
+                                                <ItemsPresenter/>
+                                            </ScrollViewer>
+                                        </Border>
+                                    </Popup>
+                                </Grid>
+                            </ControlTemplate>
+                        </ComboBox.Template>
+                        <ComboBox.ItemContainerStyle>
+                            <Style TargetType="ComboBoxItem">
+                                <Setter Property="Foreground" Value="White"/>
+                                <Setter Property="Template">
+                                    <Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+                                        <Border x:Name="Option" Background="Transparent" Padding="10,7" CornerRadius="6"><ContentPresenter HorizontalAlignment="Center"/></Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Option" Property="Background" Value="#22FFFFFF"/></Trigger>
+                                            <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{DynamicResource VideoControlAccent}"/><Setter TargetName="Option" Property="Background" Value="#28FFFFFF"/></Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate></Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ComboBox.ItemContainerStyle>
+                    </ComboBox>
+                    <ToggleButton x:Name="DanEnabled" ToolTip="弹幕开关" MinWidth="0" Checked="DanSwitch" Unchecked="DanSwitch" IsChecked="True" Width="44" Cursor="Hand">
                         <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
-                            <ann:ThemeGlyph Icon="54" Active="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}}" GlyphSize="29"><Grid Background="Transparent">
-                                <Border BorderBrush="White" BorderThickness="1.5" CornerRadius="5" Height="18" Width="21"><TextBlock Text="弹" FontSize="12" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-                                <Path x:Name="Mark" Data="M16,23 L20,27 L28,18" Stroke="{DynamicResource MacAccentBrush}" StrokeThickness="2"/>
+                            <ann:ThemeGlyph Icon="54" Active="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}}" GlyphSize="33"><Grid Background="Transparent" Width="32" Height="32">
+                                <Border BorderBrush="White" BorderThickness="2" CornerRadius="5" Height="21" Width="24"><TextBlock Text="弹" FontSize="13" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                                <Path x:Name="Mark" Data="M18,24 L22,28 L30,19" Stroke="{DynamicResource VideoControlAccent}" StrokeThickness="3"/>
                             </Grid></ann:ThemeGlyph>
-                            <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="False"><Setter TargetName="Mark" Property="Data" Value="M17,19 L26,28 M26,19 L17,28"/></Trigger></ControlTemplate.Triggers>
+                            <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="False"><Setter TargetName="Mark" Property="Data" Value="M20,19 L29,28 M29,19 L20,28"/></Trigger></ControlTemplate.Triggers>
                         </ControlTemplate></ToggleButton.Template>
                     </ToggleButton>
-                    <Button ToolTip="弹幕设置" MouseEnter="VideoDanOptions" Click="VideoDanOptions" Style="{StaticResource Flat}" Foreground="White" Padding="3,0">
-                        <ann:ThemeGlyph Icon="55" GlyphSize="23"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource PlayerDm}"/></ann:ThemeGlyph>
+                    <Button x:Name="DanOptionsButton" ToolTip="弹幕设置" MouseEnter="VideoDanOptions" Click="VideoDanOptions" Style="{StaticResource Flat}" Foreground="White" Padding="4,0" Width="40">
+                        <ann:ThemeGlyph Icon="55" GlyphSize="32"><Path Width="22" Height="22" Stroke="White" StrokeThickness="2.2" Style="{StaticResource PlayerIcon}" Data="{StaticResource PlayerDm}"/></ann:ThemeGlyph>
                     </Button>
-                    <Border x:Name="DanComposer" CornerRadius="6" MaxWidth="310" Margin="6,3" Background="#4C4C4C" Padding="5,0"><DockPanel>
-                        <Button Content="A" FontSize="16" FontWeight="SemiBold" ToolTip="发送样式" MouseEnter="SendStyle" Click="SendStyle" Style="{StaticResource Flat}" Foreground="White"/>
-                        <Button DockPanel.Dock="Right" x:Name="SendDan" Margin="0,5" Padding="6,0" MinHeight="0" Height="22" Content="发送" Click="SendBullet" Style="{StaticResource MacAccentButtonStyle}"/>
+                    <Border x:Name="DanComposer" CornerRadius="7" MaxWidth="420" Margin="10,3" Background="#36FFFFFF" Padding="5,0"><DockPanel>
+                        <Button FontSize="17" FontWeight="SemiBold" ToolTip="发送样式" MouseEnter="SendStyle" Click="SendStyle" Style="{StaticResource Flat}" Foreground="White" Padding="6,0">
+                            <Border BorderBrush="{DynamicResource VideoControlAccent}" BorderThickness="0,0,0,2"><TextBlock Text="A" TextAlignment="Center" Width="16"/></Border>
+                        </Button>
+                        <Button DockPanel.Dock="Right" x:Name="SendDan" Margin="0,3" Padding="6,0" MinHeight="0" Height="26" Content="发送" Click="SendBullet" Style="{StaticResource MacAccentButtonStyle}"/>
                         <TextBox x:Name="DanDraft" KeyDown="DanKey" MaxLength="100" ui:ControlHelper.PlaceholderText="发个友善的弹幕见证当下" Background="Transparent" Foreground="White" BorderThickness="0"/>
                     </DockPanel></Border>
                 </DockPanel>
@@ -388,6 +459,7 @@
             </StackPanel>
             </Grid></Popup>
         </Grid>
+        </DockPanel>
     </DockPanel>
     <Border x:Name="CreatorPanel" Grid.RowSpan="4" Margin="-40,-30,-40,0" Padding="32,18,28,16"
             Visibility="Collapsed" Background="{DynamicResource MacContentBrush}" TextElement.Foreground="{DynamicResource MacTextPrimaryBrush}">
@@ -421,5 +493,6 @@
             <Button Grid.Row="3" x:Name="MoreArchives" Content="更多投稿" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,10,0,0" Click="NextArchive"/>
         </Grid>
     </Border>
+        <Border x:Name="WeekDetail" Grid.RowSpan="4" Margin="-40,-30,-40,0" Visibility="Collapsed" Background="{DynamicResource MacDockBrush}"/>
     </Grid>
 </ui:Page>

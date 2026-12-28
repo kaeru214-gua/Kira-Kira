@@ -1,6 +1,7 @@
 <UserControl
     x:Class="kirakira.WPF.Controls.LogPanel"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:ui="http://schemas.modernwpf.com/2019"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -12,7 +13,16 @@
     xmlns:models="clr-namespace:kirakira.WPF.Models"
     mc:Ignorable="d"
     d:DesignHeight="450" d:DesignWidth="800">
-    <ListView x:Name="logView" ItemsSource="{Binding}" SizeChanged="ListView_SizeChanged"
+    <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="4,0,4,10">
+            <Button DockPanel.Dock="Right" Style="{StaticResource MacQuietButtonStyle}" Content="复制错误" ToolTip="复制当前筛选结果中的错误，最多 20 条" Click="CopyErrors"/>
+            <ComboBox x:Name="LogLevel" Width="106" SelectedIndex="0" Margin="0,0,8,0" SelectionChanged="FilterLog" AutomationProperties.Name="日志级别">
+                <ComboBoxItem Content="全部日志"/><ComboBoxItem Content="警告及以上"/><ComboBoxItem Content="仅错误"/>
+            </ComboBox>
+            <TextBox x:Name="LogSearch" TextChanged="FilterLog" AutomationProperties.Name="搜索日志" ui:ControlHelper.PlaceholderText="搜索内容或房间号"/>
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Bottom" x:Name="LogTip" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="6,4" TextWrapping="Wrap"/>
+    <ListView x:Name="logView" Background="{DynamicResource MacCardBrush}" Foreground="{DynamicResource MacTextPrimaryBrush}" BorderBrush="{DynamicResource MacBorderBrush}" SizeChanged="ListView_SizeChanged"
               VirtualizingPanel.VirtualizationMode="Recycling"
               ScrollViewer.HorizontalScrollBarVisibility="Disabled">
         <ListView.DataContext>
@@ -49,4 +59,5 @@
             </GridView>
         </ListView.View>
     </ListView>
+    </DockPanel>
 </UserControl>

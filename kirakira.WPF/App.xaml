@@ -23,10 +23,6 @@
                 <ResourceDictionary Source="Resources/PlayerIcons.xaml" />
                 <ResourceDictionary Source="Resources/MacTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <Canvas x:Key="OriginalKiraWordmark" x:Shared="False" Width="256" Height="256">
-                <Image Width="256" Height="256" RenderOptions.BitmapScalingMode="HighQuality"
-                       Source="/kirakira.WPF;component/Resources/AppIcons/original.round.png"/>
-            </Canvas>
             <!-- 全局字体由 MacTheme.Apply 跟随系统消息字体设置。 -->
             <ContextMenu x:Key="CopyTextContextMenu" DataContext="{Binding RelativeSource={RelativeSource Mode=Self},Path=PlacementTarget}"
                      l:ResxLocalizationProvider.DefaultDictionary="Strings">

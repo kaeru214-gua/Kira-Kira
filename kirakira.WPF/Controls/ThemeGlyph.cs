@@ -92,7 +92,35 @@ namespace kirakira.WPF.Controls
         }
     }
 
-    // Keep the original child and its bindings available when the original theme is selected.
+    // The fixed host is also the fabric mask. Only fit the client symbol,
+    // never its theme accessories, to the shared player size.
+    public sealed class NavigationBody : Decorator
+    {
+        public NavigationBody()
+        {
+            Width=Height=34;
+            Loaded+=(_,__)=>Fit();
+        }
+        protected override Size ArrangeOverride(Size size)
+        {
+            var final=base.ArrangeOverride(size);
+            Fit();
+            return final;
+        }
+        private void Fit()
+        {
+            if(Child==null)return;
+            var bounds=VisualTreeHelper.GetDescendantBounds(Child);
+            if(bounds.IsEmpty || bounds.Width<=0 || bounds.Height<=0)return;
+            var offset=VisualTreeHelper.GetOffset(Child);
+            double scale=AnniversaryArt.BodySize/Math.Max(bounds.Width,bounds.Height);
+            var matrix=new Matrix(scale,0,0,scale,
+                Width/2-offset.X-(bounds.Left+bounds.Width/2)*scale,
+                Height/2-offset.Y-(bounds.Top+bounds.Height/2)*scale);
+            if(Child.RenderTransform?.Value!=matrix)Child.RenderTransform=new MatrixTransform(matrix);
+        }
+    }
+
     public sealed class ThemeGlyph : Decorator
     {
         private int icon;
@@ -141,22 +169,50 @@ namespace kirakira.WPF.Controls
         {
             if(Icon<7 && FindDock() is DockIcon dock)
                 Icon=dock.Name switch{"DockPlayback"=>1,"DockDynamics"=>2,"DockUser"=>3,"DockSchedule"=>4,"DockToolbox"=>5,"DockSettings"=>6,_=>0};
+            if(Child!=null && AnniversaryArt.IsTransport(Icon))Child.Opacity=0;
+            if(Child!=null && Icon==53)Child.Opacity=AnniversaryTheme.Index==0?1:0;
             if(Icon==60 && AnniversaryTheme.Index==0)Clip=null;
-            if(Icon==60 && Child!=null)Child.Opacity=AnniversaryTheme.Index==0?1:0;
             InvalidateMeasure();InvalidateVisual();if(Icon==60)Animate();
         }
         protected override Size MeasureOverride(Size available)
         {
             var original=base.MeasureOverride(available);
-            return Icon==60 && AnniversaryTheme.Index!=0 ? new Size(120,49) : original;
+            return Icon==60 ? new Size(120,49) : original;
         }
+        static readonly ImageSource[] hats = new ImageSource[4];
         protected override void OnRender(DrawingContext dc)
         {
             base.OnRender(dc);
             using var top=ornament.RenderOpen();
             int theme=AnniversaryTheme.Index;
-            if(theme==0)return;
+            if(theme==0 && Icon!=60 && !AnniversaryArt.IsTransport(Icon))return;
             bool active=Active || (Icon!=54 && IsMouseOver);
+            if(Icon==53)
+            {
+                if(hats[theme]==null)
+                {
+                    var name=new[]{"","bella","diana","eileen"}[theme];
+                    var image=new System.Windows.Media.Imaging.BitmapImage();
+                    image.BeginInit();
+                    image.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                    image.DecodePixelWidth=192;
+                    image.UriSource=new Uri("pack://application:,,,/kirakira.WPF;component/Resources/Playback/"+name+".png");
+                    image.EndInit();
+                    image.Freeze();
+                    hats[theme]=image;
+                }
+                double x=theme==1 ? .565 : theme==2 ? .495 : .541;
+                double y=theme==1 ? .733 : theme==2 ? .761 : .681;
+                top.DrawImage(hats[theme],new Rect(ActualWidth/2-GlyphSize*x,ActualHeight/2-GlyphSize*y,GlyphSize,GlyphSize));
+                return;
+            }
+            if(AnniversaryArt.IsTransport(Icon))
+            {
+                double size=AnniversaryArt.CanvasSize;
+                top.DrawImage(AnniversaryArt.Get(theme,Icon,true,Active),
+                    new Rect((ActualWidth-size)/2,(ActualHeight-size)/2,size,size));
+                return;
+            }
             var art=AnniversaryArt.Get(theme,Icon,MacTheme.IsDark,active);
             var width=Math.Min(ActualWidth,Icon==60?120:GlyphSize);
             var height=Math.Min(ActualHeight,Icon==60?49:GlyphSize);
@@ -171,8 +227,12 @@ namespace kirakira.WPF.Controls
                     Viewbox=bounds, Stretch=Stretch.Fill, AutoLayoutContent=false };
                 top.PushOpacityMask(mask);
                 top.DrawImage(AnniversaryArt.Get(theme,Icon+100,MacTheme.IsDark,active),bounds);
+                if(AnniversaryArt.IsNavigation(Icon) && MacTheme.IsDark)
+                    top.DrawRectangle(new SolidColorBrush(Color.FromArgb(96,255,255,255)),null,bounds);
                 top.Pop();
             }
+            if(AnniversaryArt.IsNavigation(Icon))
+                width=height=(Icon==61?36:34)*AnniversaryArt.CanvasSize/48;
             top.DrawImage(art,new Rect((ActualWidth-width)/2,(ActualHeight-height)/2,width,height));
             if(!IsEnabled)top.Pop();
         }

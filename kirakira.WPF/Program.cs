@@ -77,6 +77,7 @@ namespace kirakira.WPF
                 SleepBlocker.Start();
 
                 var app = new App();
+                Services.UpdateBackup.CheckFailure();
                 app.InitializeComponent();
                 app.DispatcherUnhandledException += App_DispatcherUnhandledException;
                 return app.Run();

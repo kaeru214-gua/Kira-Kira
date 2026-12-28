@@ -100,12 +100,15 @@ namespace kirakira.WPF.Services
                     session.ReleaseUpdate();
                     File.Delete(setupPath);Failure="有任务正在进行，安装已推迟";return false;
                 }
+                var appDir = AppContext.BaseDirectory.TrimEnd('\\');
+                var recorder = Pages.RootPage.Current?.Model.Recorder;
+                UpdateBackup.Prepare(tempRoot,appDir,recorder);
+                if(busy()){session.ReleaseUpdate();Failure="备份期间有新任务，已推迟更新";return false;}
                 UpdateResume.Save(tempRoot,version);
                 // ② 写批处理：等程序退出 → 静默安装 → 重启
                 var bat = Path.Combine(tempRoot, "update.bat");
                 File.WriteAllText(bat, BuildBatch(), Encoding.ASCII);
 
-                var appDir = AppContext.BaseDirectory.TrimEnd('\\');
                 var psi = new ProcessStartInfo
                 {
                     FileName = bat,
@@ -121,7 +124,8 @@ namespace kirakira.WPF.Services
             catch (Exception ex)
             {
                 CompressSession.Instance.ReleaseUpdate();
-                Failure=ex is InvalidDataException?ex.Message:
+                Failure=ex is System.Security.Cryptography.CryptographicException?"Windows 未能保护更新前的备份，请重新登录系统再试":
+                    ex is InvalidDataException?ex.Message:
                     ex is OperationCanceledException || ex is ObjectDisposedException?"下载超时，请检查网络后重试":
                     ex is HttpRequestException?"无法下载安装包，请检查网络或打开发布页手动下载":
                     ex is IOException?"安装包写入失败或下载中断，请检查磁盘空间和网络":"无法启动安装，请查看更新日志";
@@ -141,11 +145,20 @@ exit /b 1
 ""%~1"" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /NOCANCEL /DIR=""%~2"" /LOG=""%~dp0install.log""
 if errorlevel 1 goto failed
 del /q ""%~1""
+if not exist ""%~2\kirakira.WPF.exe"" goto failed
+del /q ""%~dp0previous\kirakira.WPF.exe"" ""%~dp0previous\kirakira.WPF.exe.config"" ""%~dp0previous\*.dll"" 2>nul
 set ""KIRAKIRA_RETURN=%~dp0resume.json""
 start """" ""%~2\kirakira.WPF.exe""
 exit /b 0
 :failed
 del /q ""%~dp0resume.json""
+if not exist ""%~dp0previous\kirakira.WPF.exe"" goto log
+""%SystemRoot%\System32\robocopy.exe"" ""%~dp0previous"" ""%~2"" kirakira.WPF.exe kirakira.WPF.exe.config *.dll /IS /IT /R:2 /W:1 /NP >> ""%~dp0rollback.log""
+if errorlevel 8 goto log
+set ""KIRAKIRA_ROLLBACK=1""
+start """" ""%~2\kirakira.WPF.exe""
+exit /b 1
+:log
 start """" notepad.exe ""%~dp0install.log""
 exit /b 1
 ";

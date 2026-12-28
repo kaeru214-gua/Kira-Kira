@@ -144,8 +144,7 @@ namespace kirakira.WPF.Pages
                 if (!exporting && action=="prev") HideClips(this,new RoutedEventArgs());
                 return;
             }
-            if (action == "wide") Live?.ToggleChat();
-            else if (action == "menu") ShowOptions(anchor);
+            if (action == "menu") ShowOptions(anchor);
             else if (action == "prev") ShowMonitor();
             else if (action == "next" && Recorder != null)
             {

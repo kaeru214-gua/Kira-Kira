@@ -101,7 +101,7 @@
                             <Separator/>
                             <ui:RadioMenuItem Header="{l:Loc RoomCard_Menu_EnableAutoRecord}" GroupName="AutoRecord" IsChecked="{Binding RoomConfig.AutoRecord,Mode=OneWay}" Click="MenuItem_StartMonitor_Click">
                                 <ui:RadioMenuItem.Icon>
-                                    <ui:PathIcon Foreground="Orange" Style="{StaticResource PathIconDataCctv}"/>
+                                    <ui:PathIcon Foreground="{DynamicResource MacWarningBrush}" Style="{StaticResource PathIconDataCctv}"/>
                                 </ui:RadioMenuItem.Icon>
                             </ui:RadioMenuItem>
                             <ui:RadioMenuItem Header="{l:Loc RoomCard_Menu_DisableAutoRecord}" GroupName="AutoRecord" IsChecked="{Binding RoomConfig.AutoRecord,Mode=OneWay,Converter={StaticResource BooleanInverterConverter}}" Click="MenuItem_StopMonitor_Click"/>

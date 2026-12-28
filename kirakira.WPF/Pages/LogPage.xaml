@@ -15,7 +15,7 @@
     mc:Ignorable="d" 
     d:DesignHeight="450" d:DesignWidth="800"
     >
-    <Grid Margin="12" TextElement.Foreground="{DynamicResource MacTextPrimaryBrush}">
+    <Grid Margin="18,14" TextElement.Foreground="{DynamicResource MacTextPrimaryBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition/>
@@ -60,7 +60,7 @@
             <Border Background="{DynamicResource MacCardBrush}"
                     BorderBrush="{DynamicResource MacBorderBrush}"
                     BorderThickness="1" CornerRadius="12">
-                <control:LogPanel/>
+                <control:LogPanel Margin="14,12"/>
             </Border>
         </ui:ThemeShadowChrome>
     </Grid>

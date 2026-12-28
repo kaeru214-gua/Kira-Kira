@@ -41,12 +41,13 @@ namespace kirakira.WPF.Pages
 
         private void SaveProgress()
         {
-            if (player == null || contentId == 0 || QueuePanel.DataContext is not Video video || player.Time < 1000) return;
+            if (player == null || contentId == 0 || QueuePanel.DataContext is not Video video || resume>0 ||
+                (player.Time < 1000 && player.State!=LibVLCSharp.Shared.VLCState.Ended)) return;
             try
             {
                 var rows = ReadProgress();
                 rows.RemoveAll(x => x.Id == video.Id && x.PartId == contentId);
-                long position = player.Length > 0 && player.Time >= player.Length - 4000 ? 0 : player.Time;
+                long position = player.State==LibVLCSharp.Shared.VLCState.Ended || (player.Length > 0 && player.Time >= player.Length - 4000) ? 0 : player.Time;
                 rows.Insert(0,new Video { Id = video.Id, PartId = contentId, Title = video.Title, Cover = coverUrl,
                     Byline = video.Byline + " · " + DateTime.Now.ToString("MM-dd HH:mm"),
                     Stats = position == 0 ? "已看完" : "继续观看  " + FormatTime(position), StartMs = position });
@@ -233,7 +234,6 @@ namespace kirakira.WPF.Pages
         }
 
         private Video? nextPart;
-        private readonly List<(double From,double To,string Text)> captionRows = new();
         private void PlaySelection(Video item)
         {
             if (QueuePanel.DataContext is Video previous) past.Push(previous);
@@ -246,12 +246,7 @@ namespace kirakira.WPF.Pages
             var box = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch,
                 Margin = new Thickness(0,5,0,0), ItemsSource = labels, ToolTip = label, SelectedIndex = selected };
             box.SelectionChanged += (_,__) => { if (box.SelectedIndex >= 0) pick(box.SelectedIndex); };
-            if (label == "字幕")
-            {
-                SubtitleMenu.Tag = box;
-                SubtitleMenu.Visibility = Visibility.Collapsed;
-            }
-            else PartsPanel.Children.Add(box);
+            PartsPanel.Children.Add(box);
             return box;
         }
 
@@ -259,6 +254,7 @@ namespace kirakira.WPF.Pages
         {
             var pages = info["pages"] as JArray ?? new JArray();
             int index = Math.Max(0, pages.ToList().FindIndex(p => (long?)p["cid"] == video.PartId));
+            currentPageNumber = index + 1;
             video.RuntimeMs = 1000L * (pages.Count > 0 ? (long?)pages[index]["duration"] ?? 0 : (long?)info["duration"] ?? 0);
             var cid = pages.Count > 0 ? (long)pages[index]["cid"]! : (long)info["cid"]!;
             if (pages.Count > 1)
@@ -295,48 +291,9 @@ namespace kirakira.WPF.Pages
                         if (i > 0 && player?.IsSeekable == true) player.Time = ((long?)chapters[i-1]["from"] ?? 0)*1000;
                     });
                 }
-                if (data.SelectToken("subtitle.subtitles") is JArray subtitles && subtitles.Count > 0)
-                {
-                    int generation = 0;
-                    Picker("字幕",new[]{"关闭字幕"}.Concat(subtitles.Select(t => "字幕 · " + t["lan_doc"])).ToArray(),0,async i =>
-                    {
-                        var current = ++generation;
-                        captionRows.Clear();
-                        SubtitleBox.Visibility = Visibility.Collapsed;
-                        if (i == 0) return;
-                        try
-                        {
-                            var url = (string?)subtitles[i-1]["subtitle_url"] ?? "";
-                            if (url.StartsWith("//")) url = "https:" + url;
-                            var uri = new Uri(url);
-                            if (uri.Scheme != "https" || !(uri.Host.EndsWith(".hdslb.com") || uri.Host.EndsWith(".bilibili.com") || uri.Host.EndsWith(".biliapi.net")))
-                                throw new InvalidOperationException();
-                            var text = await ReadVod(uri.AbsoluteUri,"",ct);
-                            if (ct.IsCancellationRequested || current != generation) return;
-                            var rows = (JArray)JObject.Parse(text)["body"]!;
-                            captionRows.AddRange(rows.Select(t => ((double)t["from"]!, (double)t["to"]!, (string?)t["content"] ?? "")));
-                        }
-                        catch (Exception) { if (!ct.IsCancellationRequested && current == generation) ViewerHint.Text = "字幕暂不可用"; }
-                    });
-                }
             }
             catch (Exception ex) { if (!ct.IsCancellationRequested) Serilog.Log.Debug(ex,"视频扩展信息不可用"); }
         }
 
-        private void UpdateCaptions(long now)
-        {
-            if (captionRows.Count == 0) return;
-            double time = now / 1000d;
-            int lo = 0, hi = captionRows.Count;
-            while (lo < hi)
-            {
-                int mid = (lo+hi)/2;
-                if (captionRows[mid].From <= time) lo = mid+1;
-                else hi = mid;
-            }
-            var text = lo > 0 && captionRows[lo-1].To > time ? captionRows[lo-1].Text : "";
-            Caption.Text = text;
-            SubtitleBox.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
     }
 }

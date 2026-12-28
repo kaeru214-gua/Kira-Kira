@@ -25,10 +25,10 @@
             </StackPanel>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Heading" Property="Foreground" Value="{DynamicResource MacAccentBrush}"/>
+                    <Setter TargetName="Heading" Property="Foreground" Value="{DynamicResource MacAccentTextBrush}"/>
                 </Trigger>
                 <Trigger Property="IsKeyboardFocused" Value="True">
-                    <Setter TargetName="Heading" Property="Foreground" Value="{DynamicResource MacAccentBrush}"/>
+                    <Setter TargetName="Heading" Property="Foreground" Value="{DynamicResource MacAccentTextBrush}"/>
                 </Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -52,15 +52,15 @@
                                     Background="White" Width="240" Height="240">
                             <TextBlock Text="二维码已失效" FontSize="16" HorizontalAlignment="Center"
                                        VerticalAlignment="Center" Margin="0,80,0,10"/>
-                            <Button Content="点击刷新" HorizontalAlignment="Center" Click="RefreshQr_Click"/>
+                            <Button Style="{StaticResource MacQuietButtonStyle}" Content="点击刷新" HorizontalAlignment="Center" Click="RefreshQr_Click"/>
                         </StackPanel>
                     </Grid>
                 </Border>
 
                 <TextBlock x:Name="QrStatusText" Text="正在加载二维码..." HorizontalAlignment="Center"
                            FontSize="14" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,15,0,0"/>
-                <Button x:Name="CancelSwitch" Content="取消切换" Visibility="Collapsed" HorizontalAlignment="Center" Click="CancelSwitch_Click" Margin="0,10,0,0"/>
-                <Button Content="刷新二维码" HorizontalAlignment="Center" Margin="0,15,0,0" Click="RefreshQr_Click"/>
+                <Button Style="{StaticResource MacQuietButtonStyle}" x:Name="CancelSwitch" Content="取消切换" Visibility="Collapsed" HorizontalAlignment="Center" Click="CancelSwitch_Click" Margin="0,10,0,0"/>
+                <Button Style="{StaticResource MacQuietButtonStyle}" Content="刷新二维码" HorizontalAlignment="Center" Margin="0,15,0,0" Click="RefreshQr_Click"/>
             </StackPanel>
         </Grid>
 
@@ -140,7 +140,7 @@
             <Grid Grid.Row="1" Margin="0,10,0,0" x:Name="SpacePanel">
                 <StackPanel x:Name="AccountLoading" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <TextBlock x:Name="SpaceStatus" Text="正在加载个人空间…" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
-                    <Button Content="重新加载" Click="RetrySpace_Click" HorizontalAlignment="Center" Margin="0,12,0,0"/>
+                    <Button Style="{StaticResource MacQuietButtonStyle}" Content="重新加载" Click="RetrySpace_Click" HorizontalAlignment="Center" Margin="0,12,0,0"/>
                 </StackPanel>
                 <ContentControl x:Name="SpaceHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
                 <Button Style="{StaticResource ClientFloat}" HorizontalAlignment="Right" VerticalAlignment="Bottom"
@@ -168,12 +168,12 @@
                                 <ProgressBar x:Name="AutoUploadProgress" Height="6" Margin="0,6,0,0"
                                              Minimum="0" Maximum="100" Value="0"/>
                                 <TextBlock x:Name="AutoUploadResultText" Margin="0,6,0,0" TextWrapping="Wrap"/>
-                                <Button Content="清除" HorizontalAlignment="Left" Margin="0,8,0,0" Click="ClearUploadStatus_Click"/>
+                                <Button Style="{StaticResource MacQuietButtonStyle}" Content="清除" HorizontalAlignment="Left" Margin="0,8,0,0" Click="ClearUploadStatus_Click"/>
                             </StackPanel>
                         </Border>
                         <StackPanel x:Name="ManualPanel" Margin="0,8,0,0">
     <TextBlock Text="手动投稿" FontSize="16" FontWeight="SemiBold" Margin="0,10,0,10"/>
-    <Button Content="选择录播文件（.flv / .mp4）" HorizontalAlignment="Left" Click="PickRecording_Click"/>
+    <Button Style="{StaticResource MacQuietButtonStyle}" Content="选择录播文件（.flv / .mp4）" HorizontalAlignment="Left" Click="PickRecording_Click"/>
     <TextBlock x:Name="PickedFileText" Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
     <TextBlock FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0"
                Text="选择文件用于定位录制目录；实际上传同目录【纯净版】/【弹幕版】及主播目录【防撞】。"/>
@@ -187,7 +187,7 @@
             <Border Width="120" Height="75" Background="{DynamicResource MacTrackBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1">
                 <Image x:Name="CoverPreview" Stretch="UniformToFill"/>
             </Border>
-            <Button Content="选择封面" HorizontalAlignment="Left" Margin="0,6,0,0" Click="PickCover_Click"/>
+            <Button Style="{StaticResource MacQuietButtonStyle}" Content="选择封面" HorizontalAlignment="Left" Margin="0,6,0,0" Click="PickCover_Click"/>
         </StackPanel>
         <StackPanel Grid.Column="1" Margin="12,0,0,0">
             <Grid>
@@ -243,7 +243,7 @@
 
     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
         <Button Content="保存标签预设" Click="SaveTags_Click" Margin="0,0,8,0"/>
-        <Button Content="立即投稿" Click="ManualUpload_Click"/>
+        <Button Style="{StaticResource MacAccentButtonStyle}" Content="立即投稿" Click="ManualUpload_Click"/>
     </StackPanel>
 </StackPanel>
 

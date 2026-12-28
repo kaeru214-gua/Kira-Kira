@@ -114,7 +114,7 @@ namespace kirakira.WPF.Pages
             var themeClock=new System.Windows.Threading.DispatcherTimer { Interval=TimeSpan.FromSeconds(30) };
             themeClock.Tick+=(_,__)=>CheckThemePeriod();
             Loaded+=(_,__)=>{CheckThemePeriod();themeClock.Start();};
-            Unloaded+=(_,__)=>themeClock.Stop();
+            Unloaded+=(_,__)=>{themeClock.Stop();ExitPlayerScreen();};
             Loaded += (s, e) =>
             {
                 this.StartStatusTimer();
@@ -224,7 +224,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                                 path = Path.GetFullPath(CommandArgumentRecorderPath);
                                 from_argument = true;
                             }
-                            else if (!CommandArgumentAskPath && (firstUse || !Directory.Exists(pathInfo.Path)))
+                            else if (!CommandArgumentAskPath && firstUse)
                             {
                                 path = RecordingModeSettings.ViewingDirectory;
                                 Directory.CreateDirectory(path);
@@ -234,6 +234,21 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                             {
                                 logger.Debug("Using path from path.json file");
                                 path = pathInfo.Path;
+                                if (!Directory.Exists(path))
+                                {
+                                    error=WorkDirectorySelectorDialog.WorkDirectorySelectorDialogError.PathDoesNotExist;
+                                    continue;
+                                }
+                                var previous = WorkDirectoryLoader.RoomCount(path)<=0 ? this.workDirectoryLoader.PreviousProfile(path) : null;
+                                if (previous!=null && previous!=pathInfo.DeclinedProfile)
+                                {
+                                    (Window.GetWindow(this) as NewMainWindow)?.Opening.End();
+                                    var result=MessageBox.Show(Window.GetWindow(this),
+                                        $"当前配置没有可用的直播间列表。在以下目录找到了 {WorkDirectoryLoader.RoomCount(previous)} 个直播间。\n\n{previous}\n\n要切回这份配置吗？不会合并或删除任何房间。",
+                                        "找回直播间",MessageBoxButton.YesNo,MessageBoxImage.Question);
+                                    if(result==MessageBoxResult.Yes){path=previous;pathInfo.DeclinedProfile=null;}
+                                    else pathInfo.DeclinedProfile=previous;
+                                }
                             }
                             else
                             {
@@ -296,23 +311,19 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                     else if (!Directory.EnumerateFiles(path).Any(x => Path.GetFileName(x) != "desktop.ini") || path == RecordingModeSettings.ViewingDirectory)
                     {
                     }
-                    else if (!File.Exists(configFilePath))
+                    else if (!File.Exists(configFilePath) && !File.Exists(Path.Combine(path,"config.backup.json")))
                     {
                         error = WorkDirectorySelectorDialog.WorkDirectorySelectorDialogError.PathContainsFiles;
                         continue;
                     }
 
-                    try
+                    var config = WorkDirectoryLoader.LoadProfile(path, count =>
                     {
-                        if (!from_argument)
-                        {
-                            pathInfo.Path = path;
-                            this.workDirectoryLoader.Write(pathInfo);
-                        }
-                    }
-                    catch (Exception) { }
-
-                    var config = ConfigParser.LoadFromDirectory(path);
+                        (Window.GetWindow(this) as NewMainWindow)?.Opening.End();
+                        return MessageBox.Show(Window.GetWindow(this),
+                            $"当前配置缺失或无法读取。发现一份备份，包含 {count} 个直播间。\n\n{path}\n\n是否从这份备份恢复？",
+                            "恢复直播间配置",MessageBoxButton.YesNo,MessageBoxImage.Question)==MessageBoxResult.Yes;
+                    });
                     if (config is null)
                     {
                         error = WorkDirectorySelectorDialog.WorkDirectorySelectorDialogError.FailedToLoadConfig;
@@ -326,6 +337,11 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                         return;
                     }
 
+                    if (!from_argument)
+                    {
+                        pathInfo.Path=path;
+                        this.workDirectoryLoader.Write(pathInfo);
+                    }
                     this.serviceProvider = this.BuildServiceProvider(config, logger);
                     ServiceProvider = this.serviceProvider;
                     var recorder = this.serviceProvider.GetRequiredService<IRecorder>();
@@ -355,18 +371,23 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                                 }
 
                         var guide=new kirakira.WPF.Controls.TutorialDialog(true){Owner=host};
-                        if(guide.ShowDialog()!=true){CloseMainWindowWithoutConfirm();return;}
-                        if(guide.Record)
+                        guide.ShowDialog();
+                        if(host.Dispatcher.HasShutdownStarted || !host.IsVisible)return;
+                        // Updating an existing profile must never reset its recording preference.
+                        if(firstUse || !RecordingModeSettings.HasSavedMode)
                         {
-                            using var picker=new System.Windows.Forms.FolderBrowserDialog { Description="请选择录制文件保存目录，取消后进入观看模式" };
-                            if(picker.ShowDialog()==System.Windows.Forms.DialogResult.OK)
+                            while(true)
                             {
-                                try { RecordingModeSettings.SetMode(recorder,true,picker.SelectedPath); }
-                                catch(Exception ex){MessageBox.Show("目录不可用，进入观看模式。"+ex.Message);RecordingModeSettings.SetMode(recorder,false,null);}
+                                var mode=new kirakira.WPF.Controls.FirstModeDialog {Owner=host};
+                                if(mode.ShowDialog()!=true){CloseMainWindowWithoutConfirm();return;}
+                                try
+                                {
+                                    RecordingModeSettings.SetMode(recorder,mode.Folder!=null,mode.Folder);
+                                    break;
+                                }
+                                catch(Exception ex){MessageBox.Show(host,"无法保存选择，请重试。\n"+ex.Message,"选择使用模式");}
                             }
-                            else RecordingModeSettings.SetMode(recorder,false,null);
                         }
-                        else RecordingModeSettings.SetMode(recorder,false,null);
                         AnnouncementState.MarkTutorialShown();
                     }
                     RecordingModeSettings.ApplyTo(recorder);
@@ -559,6 +580,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
 
             try
             {
+                ExitPlayerScreen();
                 if (this.MainFrame.Content is PlaybackPage oldPlayback)
                     oldPlayback.SetPlayerVisible(false);
 
@@ -1012,8 +1034,8 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
         {
             if (CinemaTop?.Visibility == Visibility.Visible) { WindowControls.Margin = new Thickness(0,0,10,0); return; }
             var width = this.ActualWidth;
-            this.Brand.Visibility = width < 650 ? Visibility.Collapsed : Visibility.Visible;
-            this.DynamicTabs.Margin = this.ChannelTabs.Margin = new Thickness(width < 650 ? 66 : 200, 0, 0, 0);
+            this.Brand.Visibility = width < 650 && expandedPlayer == null ? Visibility.Collapsed : Visibility.Visible;
+            this.DynamicTabs.Margin = this.ChannelTabs.Margin = new Thickness(width < 650 && expandedPlayer == null ? 66 : 200, 0, 0, 0);
             this.WindowControls.Margin = new Thickness(0, 0, width < 650 ? 0 : 28, 0);
             this.RoomSearchBox.Width = Math.Max(90, Math.Min(300, width - 690));
             UpdateSearchPrompt(searchScope);
@@ -1051,9 +1073,53 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             else if (MainFrame.Content is PlaybackPage live) live.LiveCommand(action,(Button)sender);
             else (MainFrame.Content as VideoFeedPage)?.Command(action,(Button)sender);
         }
+        // Expand only the current frame. Keep the logo, dock and window state.
+        private Action<bool>? expandedPlayer;
+        internal void TogglePlayerScreen(Action<bool> layout)
+        {
+            if (expandedPlayer != null) { ExitPlayerScreen(); return; }
+            expandedPlayer = layout;
+            try
+            {
+                layout(true);
+                CinemaTop.Visibility = Visibility.Collapsed;
+                ShellTop.Height = new GridLength(75);
+                BackButton.IsEnabled = true;
+                AdaptHeader();
+                // VLC and the popup have separate keyboard input roots.
+                InputManager.Current.PreProcessInput += PlayerEscape;
+            }
+            catch { ExitPlayerScreen(); throw; }
+        }
+
+        private void PlayerEscape(object sender, PreProcessInputEventArgs e)
+        {
+            if (e.StagingItem.Input is KeyEventArgs key && key.RoutedEvent == Keyboard.PreviewKeyDownEvent &&
+                key.Key == Key.Escape && !key.IsRepeat)
+            {
+                key.Handled = true;
+                ExitPlayerScreen();
+            }
+        }
+
+        internal void ExitPlayerScreen()
+        {
+            var layout = expandedPlayer;
+            if (layout == null) return;
+            expandedPlayer = null;
+            InputManager.Current.PreProcessInput -= PlayerEscape;
+            layout(false);
+            CinemaTop.Visibility = Visibility.Visible;
+            ShellTop.Height = new GridLength(49);
+            AdaptHeader();
+        }
+
         internal void VideoOpened(bool opened)
         {
+            if (opened && expandedPlayer != null) return;
+            if (!opened) ExitPlayerScreen();
             BackButton.IsEnabled = opened || history.Count > 0;
+            CinemaWide.Visibility = MainFrame.Content is PlaybackPage ? Visibility.Collapsed : Visibility.Visible;
             CinemaTop.Visibility = opened ? Visibility.Visible : Visibility.Collapsed;
             ShellTop.Height = new GridLength(opened ? 49 : 75);
             AdaptHeader();
@@ -1071,6 +1137,8 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
 
         private void GoBack(object sender, RoutedEventArgs e)
         {
+            if (expandedPlayer != null) { ExitPlayerScreen(); return; }
+            if (MainFrame.Content is DynamicsPage dynamics && dynamics.ReturnFromDetail()) return;
             if (MainFrame.Content is VideoFeedPage author && author.ReturnFromCreator()) return;
             if (MainFrame.Content is VideoFeedPage feed && feed.ExitVideo())
             {
@@ -1525,7 +1593,15 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 var stage = new Progress<string>(s => ui.ReportStage(s));
                 var filePct = new Progress<double>(p => ui.ReportFilePercent(p));
 
-                var bvid = await new BiliUploadOrchestrator()
+                var sender=new BiliUploadOrchestrator();
+                sender.RetryUpload=()=>{
+                    if(!BiliUploadSettings.AutoUploadEnabled){MessageBox.Show("自动上传已关闭，请在设置中开启后重试");return;}
+                    BiliUploadQueue.Instance.Enqueue(Path.GetFullPath(flvPath),openTime,async ()=>{
+                        if(!UploadHistoryStore.Contains(roomId,titleFolder,Path.GetFileNameWithoutExtension(flvPath)))
+                            await AutoUploadAfterRecordingAsync(flvPath,room,openTime,eventTitle,deleteFolder,fallbackRoomId,fallbackStreamerName);
+                    });
+                };
+                var bvid = await sender
                     .UploadAsync(info, session.Cookie, stage, System.Threading.CancellationToken.None, overrides, filePct)
                     .ConfigureAwait(false);
 

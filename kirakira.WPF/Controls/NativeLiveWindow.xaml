@@ -33,6 +33,23 @@
             <Setter Property="Cursor" Value="Hand"/>
         </Style>
         
+        <Style TargetType="Button" x:Key="LiveTransportButton" BasedOn="{StaticResource LiveButton}">
+            <Setter Property="Width" Value="50"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Template"><Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Hit" CornerRadius="7" Background="{TemplateBinding Background}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hit" Property="Background" Value="#25FFFFFF"/></Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Hit" Property="Background" Value="#44FFFFFF"/></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value></Setter>
+        </Style>
     </UserControl.Resources>
     <Grid>
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="ChatWidth" Width="284"/></Grid.ColumnDefinitions>
@@ -70,7 +87,7 @@
                     <TextBlock x:Name="Offline" Text="主播暂未开播" Foreground="#CCCCCC" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" FontSize="18"/>
                     <ScrollViewer x:Name="ScViewport" Panel.ZIndex="2" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                                   HorizontalContentAlignment="Stretch" VerticalContentAlignment="Bottom"
-                                  Margin="12,26,12,65" Width="360" BorderThickness="0" Padding="0"
+                                  Margin="12,26,12,65" MaxWidth="0" BorderThickness="0" Padding="0"
                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                   CanContentScroll="False" IsHitTestVisible="False" Focusable="False" ScrollChanged="ScScrolled">
                         <StackPanel x:Name="ScStack" Opacity=".85" IsHitTestVisible="False"/>
@@ -81,7 +98,6 @@
                         <TextBlock Name="CaptureText" Foreground="White"/>
                     </Border>
                     <Grid x:Name="HoverTools" Panel.ZIndex="4">
-                        <Button x:Name="FullscreenButton"  Width="28" Height="54" HorizontalAlignment="Right" Background="#88000000" Padding="0" Foreground="White" BorderThickness="0" FontSize="17" Click="FullscreenButton_Click" ToolTip="收起聊天"><Path x:Name="FullscreenButtonIcon" Style="{StaticResource PlayerIcon}" Data="M8,5 L15,12 8,19" /></Button>
                         <Border x:Name="LiveOptions" HorizontalAlignment="Left" VerticalAlignment="Bottom" Visibility="Collapsed"
                                 Panel.ZIndex="6" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource MacBorderBrush}"
                                 Background="{DynamicResource MacContentBrush}" TextElement.Foreground="{DynamicResource MacTextPrimaryBrush}" ClipToBounds="True">
@@ -104,31 +120,58 @@
                         </Border>
                         <Border x:Name="ToolStrip" VerticalAlignment="Bottom" Padding="12,22,12,10">
                             <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000" Offset="0"/><GradientStop Color="#D9000000" Offset="1"/></LinearGradientBrush></Border.Background>
-                            <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left"><StackPanel Orientation="Horizontal">
-                                <Border VerticalAlignment="Center" Background="Transparent" CornerRadius="15"><Button x:Name="PauseLive" Style="{StaticResource LiveButton}" Padding="0" MinWidth="0" Width="34" Height="34"  ToolTip="播放 / 暂停" Click="PlayButton_Click"><ann:ThemeGlyph Icon="56" GlyphSize="28"><Grid Width="28" Height="28"><Path x:Name="PauseLiveIcon" Style="{StaticResource PlayerIcon}" Data="M6,4 H10 V20 H6Z M14,4 H18 V20 H14Z" Fill="White" /></Grid></ann:ThemeGlyph></Button></Border>
-                                <Button  ToolTip="重新连接" Style="{StaticResource LiveButton}" Padding="0" MinWidth="0" Width="34" Height="34" Click="Reconnect"><ann:ThemeGlyph Icon="58" GlyphSize="28"><Grid Width="28" Height="28"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource PlayerRefresh}"/></Grid></ann:ThemeGlyph></Button>
-                                <Button x:Name="MuteButton"   Click="ShowVolumeLevels" PreviewMouseWheel="LiveWheel" Style="{StaticResource LiveButton}" Padding="0" MinWidth="0" Width="34" Height="34" ToolTip="音量"><ann:ThemeGlyph Icon="59" GlyphSize="28"><Grid Width="28" Height="28"><Path x:Name="MuteButtonIcon" Style="{StaticResource LiveIcon24}" Data="M2,9 H6 L12,4 V20 L6,15 H2 Z M16,8 Q20,12 16,16 M19,5 Q26,12 19,19" /></Grid></ann:ThemeGlyph></Button>
-                                <Slider DockPanel.Dock="Right" x:Name="Sound" Foreground="{DynamicResource MacAccentBrush}" Visibility="Collapsed" Maximum="100" Value="60" ValueChanged="SetVolume" VerticalAlignment="Center" Margin="8,0"/>
-                                <ToggleButton x:Name="DmTab" Click="PanelClick" ToolTip="弹幕设置" Foreground="White" Style="{StaticResource LiveTool}"><ann:ThemeGlyph Icon="55" GlyphSize="26"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource PlayerDm}"/></ann:ThemeGlyph></ToggleButton>
-                                <CheckBox x:Name="PlayerDm" MinWidth="0" Width="30" Height="34" Padding="0" IsChecked="True" Click="ToggleDan" Foreground="White" ToolTip="显示弹幕" Cursor="Hand" Margin="2,0">
-    <CheckBox.Template><ControlTemplate TargetType="CheckBox">
-        <ann:ThemeGlyph Icon="54" Active="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}}" GlyphSize="29"><Grid Width="30" Height="30" Background="Transparent">
-            <Path Style="{StaticResource LiveIcon24}" Data="M2,6 Q2,3 5,3 H19 Q22,3 22,6 V17 Q22,20 19,20 H5 Q2,20 2,17Z M6,8 H17 M6,12 H14"/>
-            <Path x:Name="Mark" Stroke="#FFFF6699" StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M17,21 L21,25 28,17"/>
-        </Grid></ann:ThemeGlyph>
-        <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="False"><Setter TargetName="Mark" Property="Data" Value="M6,25 L25,5"/></Trigger></ControlTemplate.Triggers>
-    </ControlTemplate></CheckBox.Template>
-</CheckBox>
-                                <ToggleButton x:Name="ScTab" Click="PanelClick" ToolTip="醒目留言设置" Style="{StaticResource LiveTool}">
-                            <Border CornerRadius="4" Background="#9954EA" Padding="2"><TextBlock Text="SC" Foreground="White" FontWeight="Bold" FontSize="12"/></Border>
-                        </ToggleButton>
-                                <Button x:Name="CaptureButton" ToolTip="截图" AutomationProperties.Name="截图" ClickMode="Press" Click="CapturePressed" Style="{StaticResource LiveButton}" Padding="0" MinWidth="0" Width="34" Height="34">
-                                    <ann:ThemeGlyph Icon="57" GlyphSize="28"><Grid Width="28" Height="28"><Path Style="{StaticResource LiveIcon24}" Data="M3,7 H7 L9,4 H15 L17,7 H21 Q23,7 23,9 V19 Q23,21 21,21 H3 Q1,21 1,19 V9 Q1,7 3,7 Z M16.5,13.5 A4.5,4.5 0 1 1 7.5,13.5 A4.5,4.5 0 1 1 16.5,13.5 Z"/>
-                                </Grid></ann:ThemeGlyph></Button>
-                                <ToggleButton x:Name="QualityTab" Width="56" Click="PanelClick" ToolTip="直播画质" AutomationProperties.Name="直播画质" Style="{StaticResource LiveTool}" Foreground="White">
-                                    <TextBlock x:Name="QualityLabel" Text="画质" FontSize="14" FontWeight="SemiBold" Foreground="White"/>
-                                </ToggleButton>
-                            </StackPanel></Viewbox>
+                            <UniformGrid Columns="2" Rows="1">
+                                <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button x:Name="PauseLive" ToolTip="播放 / 暂停" Click="PlayButton_Click" Style="{StaticResource LiveTransportButton}">
+                                            <ann:ThemeGlyph x:Name="LivePlayGlyph" Icon="56" Active="True">
+                                                <Path x:Name="PauseLiveIcon" Width="16" Height="20" Stretch="Fill" Fill="White" Data="M0 0H5V18H0Z M11 0H16V18H11Z"/>
+                                            </ann:ThemeGlyph>
+                                        </Button>
+                                        <Button x:Name="ReconnectButton" ToolTip="重新连接" Click="Reconnect" Style="{StaticResource LiveTransportButton}">
+                                            <ann:ThemeGlyph Icon="59"><Path Style="{StaticResource PlayerIcon}" Stroke="White" StrokeThickness="2.2" Data="M18 10A8 8 0 1 0 17 14 M14 8L18 11 21 6" /></ann:ThemeGlyph>
+                                        </Button>
+                                        <Button x:Name="MuteButton" ToolTip="音量 · 滚轮调节" Click="ShowVolumeLevels" PreviewMouseWheel="LiveWheel" Style="{StaticResource LiveTransportButton}">
+                                            <ann:ThemeGlyph x:Name="LiveVolumeGlyph" Icon="57"><Path x:Name="MuteButtonIcon" Style="{StaticResource LiveIcon24}" Stroke="White" StrokeThickness="2.1" Data="M2,9 H6 L12,4 V20 L6,15 H2 Z M16,8 Q20,12 16,16 M19,5 Q26,12 19,19"/></ann:ThemeGlyph>
+                                        </Button>
+                                        <Slider x:Name="Sound" Visibility="Collapsed" Maximum="100" Value="60" ValueChanged="SetVolume"/>
+                                        <Border Width="1" Height="21" Background="#64FFFFFF" Margin="8,0"/>
+                                        <CheckBox x:Name="PlayerDm" Width="50" Height="40" MinWidth="0" IsChecked="True" Click="ToggleDan" ToolTip="弹幕开关" Cursor="Hand">
+                                            <CheckBox.Template><ControlTemplate TargetType="CheckBox">
+                                                <Grid Background="Transparent"><ann:ThemeGlyph Icon="54" Active="{Binding IsChecked,RelativeSource={RelativeSource TemplatedParent}}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Grid Width="32" Height="32">
+                                                        <Border BorderBrush="White" BorderThickness="2" CornerRadius="5" Height="21" Width="24"><TextBlock Text="弹" FontSize="13" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                                                        <Path x:Name="Mark" Stroke="White" StrokeThickness="2.5" StrokeLineJoin="Round" Data="M18 24L22 28 30 19"/>
+                                                    </Grid>
+                                                </ann:ThemeGlyph></Grid>
+                                                <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="False"><Setter TargetName="Mark" Property="Data" Value="M4 28L28 4"/></Trigger></ControlTemplate.Triggers>
+                                            </ControlTemplate></CheckBox.Template>
+                                        </CheckBox>
+                                        <ToggleButton x:Name="DmTab" Width="50" Height="40" Click="PanelClick" ToolTip="弹幕设置" Foreground="White" Style="{StaticResource LiveTool}">
+                                            <ann:ThemeGlyph Icon="55"><Path Style="{StaticResource PlayerIcon}" Stroke="White" StrokeThickness="2.1" Data="{StaticResource PlayerDm}"/></ann:ThemeGlyph>
+                                        </ToggleButton>
+                                    </StackPanel>
+                                </Viewbox>
+                                <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Right">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button x:Name="CaptureButton" ToolTip="截图" AutomationProperties.Name="截图" ClickMode="Press" Click="CapturePressed" Style="{StaticResource LiveTransportButton}">
+                                            <ann:ThemeGlyph Icon="63"><Path Style="{StaticResource LiveIcon24}" Stroke="White" StrokeThickness="2" Data="M3,7 H7 L9,4 H15 L17,7 H21 Q23,7 23,9 V19 Q23,21 21,21 H3 Q1,21 1,19 V9 Q1,7 3,7 Z M16.5,13.5 A4.5,4.5 0 1 1 7.5,13.5 A4.5,4.5 0 1 1 16.5,13.5 Z"/></ann:ThemeGlyph>
+                                        </Button>
+                                        <ToggleButton x:Name="ScTab" Width="50" Height="40" Click="PanelClick" ToolTip="醒目留言设置" Style="{StaticResource LiveTool}">
+                                            <ann:ThemeGlyph Icon="62"><Border CornerRadius="5" BorderBrush="White" BorderThickness="2" Padding="3,0">
+                                                <TextBlock Text="SC" Foreground="White" FontWeight="Bold" FontSize="13"/>
+                                            </Border></ann:ThemeGlyph>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="QualityTab" Width="74" Height="40" Click="PanelClick" ToolTip="直播画质" AutomationProperties.Name="直播画质" Style="{StaticResource LiveTool}" Foreground="White">
+                                            <TextBlock x:Name="QualityLabel" Text="画质" FontSize="16" FontWeight="SemiBold" Foreground="White"/>
+                                        </ToggleButton>
+                                        <Border Width="1" Height="21" Background="#64FFFFFF" Margin="8,0"/>
+                                        <Button x:Name="LiveScreenButton" ToolTip="窗口全屏" Click="LiveScreenClick" Style="{StaticResource LiveTransportButton}">
+                                            <ann:ThemeGlyph Icon="58"><Path Style="{StaticResource PlayerIcon}" Stroke="White" StrokeThickness="2.4" Data="{StaticResource PlayerFull}"/></ann:ThemeGlyph>
+                                        </Button>
+                                    </StackPanel>
+                                </Viewbox>
+                            </UniformGrid>
                         </Border>
                     </Grid>
                 </Grid>
@@ -161,7 +204,7 @@
                 <Button x:Name="CatchUp" Grid.Row="1" Content="回到最新消息 ↓" HorizontalAlignment="Center" VerticalAlignment="Bottom" Visibility="Collapsed" Click="CatchUpClick"/>
                 <DockPanel Grid.Row="2" MaxWidth="284" Margin="8,5,8,0">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                        <ToggleButton x:Name="WheelTab" Click="PanelClick" ToolTip="独轮车" Style="{StaticResource LiveTool}"><ann:ThemeGlyph Icon="61" GlyphSize="30" Active="{Binding IsChecked,ElementName=WheelTab}"><Grid Width="30" Height="32"><Path Style="{StaticResource PlayerIcon}" Width="24" Height="24" StrokeThickness="1.9" Data="{StaticResource PlayerWheel}"/></Grid></ann:ThemeGlyph></ToggleButton>
+                        <ToggleButton x:Name="WheelTab" Width="44" Height="40" Click="PanelClick" ToolTip="独轮车" Style="{StaticResource LiveTool}"><ann:ThemeGlyph Icon="61" Active="{Binding IsChecked,ElementName=WheelTab}"><ann:NavigationBody><Path Style="{StaticResource PlayerIcon}" Width="24" Height="24" StrokeThickness="1.9" Data="{StaticResource PlayerWheel}"/></ann:NavigationBody></ann:ThemeGlyph></ToggleButton>
                     </StackPanel>
                     <Border CornerRadius="6" Padding="2,0" Background="{DynamicResource MacFieldBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1">
                         <DockPanel>

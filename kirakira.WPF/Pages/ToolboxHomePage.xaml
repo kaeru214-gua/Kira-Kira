@@ -41,6 +41,31 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="24,18,24,24" MaxWidth="1320">
+            <Border Margin="0,0,0,14" Padding="18,12" CornerRadius="12" Background="{DynamicResource MacCardBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1">
+                <StackPanel>
+                    <DockPanel>
+                        <TextBlock FontSize="17" FontWeight="SemiBold" Text="任务中心"/>
+                        <TextBlock x:Name="TaskSummary" VerticalAlignment="Center" Margin="14,0" Foreground="{DynamicResource MacTextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <ScrollViewer MaxHeight="212" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl x:Name="AllTasks">
+                            <ItemsControl.ItemTemplate><DataTemplate>
+                                <DockPanel Margin="0,9,8,3">
+                                    <Border CornerRadius="6" Background="{DynamicResource MacAccentSoftBrush}" Padding="9,4" VerticalAlignment="Top" Margin="0,0,12,0">
+                                        <TextBlock Text="{Binding Category}" Foreground="{DynamicResource MacAccentTextBrush}" FontSize="12"/>
+                                    </Border>
+                                    <Button DockPanel.Dock="Right" Content="重试" Style="{StaticResource MacQuietButtonStyle}" Visibility="{Binding CanRetry}" Click="RetryJob" Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Status}" ToolTip="{Binding Status}" TextTrimming="CharacterEllipsis" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                                        <ProgressBar Visibility="{Binding Meter}" IsIndeterminate="{Binding Pending}" Value="{Binding Percent, Mode=OneWay}" Maximum="100" Height="4" Margin="0,6,0,0" Foreground="{DynamicResource MacAccentBrush}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
             <Border Padding="20,16" CornerRadius="12" Background="{DynamicResource MacCardBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1">
                 <StackPanel>
                     <DockPanel>
@@ -50,7 +75,7 @@
                     </DockPanel>
                     <StackPanel x:Name="CompressionProgressPanel" Visibility="Collapsed" Margin="0,14,0,0">
                         <DockPanel>
-                            <TextBlock x:Name="CompressionProgressText" DockPanel.Dock="Right" Margin="14,0,0,0" FontWeight="SemiBold" FontSize="17" Foreground="{DynamicResource MacAccentBrush}"/>
+                            <TextBlock x:Name="CompressionProgressText" DockPanel.Dock="Right" Margin="14,0,0,0" FontWeight="SemiBold" FontSize="17" Foreground="{DynamicResource MacAccentTextBrush}"/>
                             <TextBlock x:Name="CompressionCurrentText" FontSize="15" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                         </DockPanel>
                         <ProgressBar x:Name="CompressionProgressBar" Height="7" Margin="0,10" Foreground="{DynamicResource MacAccentBrush}" Maximum="100"/>
@@ -205,14 +230,14 @@
                     </Grid>
                 </Border>
 </UniformGrid>
-            <Border x:Name="CompressionPanel" Padding="16,12" CornerRadius="10" Background="{DynamicResource MacCardBrush}">
+            <Border x:Name="CompressionPanel" Visibility="Collapsed" Padding="16,12" CornerRadius="10" Background="{DynamicResource MacCardBrush}">
                 <StackPanel>
-                    <TextBlock Text="任务队列" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                    <TextBlock Text="压制队列" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6"/>
                     <ScrollViewer x:Name="CompressionScroll" MaxHeight="180" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <ItemsControl x:Name="CompressionItems">
                             <ItemsControl.ItemTemplate><DataTemplate>
                                 <DockPanel Margin="0,6">
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding StatusText}" Foreground="{Binding StatusBrush}" Width="68" TextAlignment="Right"/>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding StatusText}" Style="{StaticResource QueueStatusLabel}" Width="68" TextAlignment="Right"/>
                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Edition}" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="10,0"/>
                                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FilePath}"/>
                                 </DockPanel>

@@ -97,7 +97,7 @@
                                                         </Style.Triggers>
                                                     </Style>
                                                 </Border.Style>
-                                                <Image Source="{Binding ImageSource}"
+                                                <Image Source="{Binding ImageSource}" MouseLeftButtonUp="PictureClick"
                                                        Stretch="Uniform"
                                                        MaxHeight="460"
                                                        RenderOptions.BitmapScalingMode="HighQuality" />
@@ -105,7 +105,7 @@
                                             <ItemsControl ItemsSource="{Binding ExtraImages}" Margin="-52,0,0,0">
                                                 <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                                 <ItemsControl.ItemTemplate><DataTemplate>
-                                                    <Image Source="{Binding}" Width="200" Height="160" Margin="0,8,8,0" Stretch="Uniform"/>
+                                                    <Image Source="{Binding Image}" MouseLeftButtonUp="PictureClick" Width="200" Height="160" Margin="0,8,8,0" Stretch="Uniform"/>
                                                 </DataTemplate></ItemsControl.ItemTemplate>
                                             </ItemsControl>
                                             <UniformGrid Rows="1" Margin="-52,16,0,0">
@@ -138,5 +138,6 @@
         </Grid>
         <Button x:Name="DynamicTop" Visibility="Collapsed" Style="{StaticResource ClientFloat}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="36,82" Width="44" Height="44" Content="&#xE74A;" FontFamily="Segoe MDL2 Assets" Click="GoTop" ToolTip="回到顶部"/>
         <Button Style="{StaticResource ClientFloat}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="36,30" Width="44" Height="44" Content="&#xE72C;" FontFamily="Segoe MDL2 Assets" Click="RefreshButton_Click" ToolTip="刷新动态"/>
+        <Border x:Name="PostDetail" Grid.ColumnSpan="2" Background="{DynamicResource MacDockBrush}" Visibility="Collapsed"/>
     </Grid>
 </ui:Page>

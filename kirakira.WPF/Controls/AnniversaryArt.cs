@@ -8,6 +8,12 @@ namespace kirakira.WPF.Controls
     internal sealed class AnniversaryArt
     {
         private static readonly Dictionary<(int,int,bool,bool),DrawingImage> Cache=new();
+        // 60 is the wordmark and 61 is the chat tool.
+        internal static bool IsTransport(int id) => id is >=54 and <=59 or 62 or 63;
+        internal static bool IsNavigation(int id) => id is >=0 and <=7 or 12 or 13 or 14 or 61;
+        internal const double BodySize = 28;
+        // Additional drawing space for accessories does not participate in sizing the body.
+        internal const double CanvasSize = 72;
         internal static DrawingImage Get(int theme,int icon,bool dark,bool active)
         {
             var key=(theme,icon,dark,active);
@@ -16,10 +22,13 @@ namespace kirakira.WPF.Controls
             using(var dc=group.Open()){
                 var art=new AnniversaryArt(dc,theme,dark);
                 bool logo=icon==60;
-                var box=new Rect(0,0,logo?216:48,logo?88:48);
+                var box=IsTransport(icon)||IsNavigation(icon)
+                    ? new Rect(-12,-12,CanvasSize,CanvasSize)
+                    : new Rect(0,0,logo?216:48,logo?88:48);
                 dc.DrawRectangle(Brushes.Transparent,null,box);
                 group.ClipGeometry=new RectangleGeometry(box);
                 if(logo)art.Word();
+                else if(IsTransport(icon))art.PlayerLayers(icon,active);
                 else if(icon>=100)art.Fabric(icon-100,active);
                 else art.Ornament(icon,active);
             }
@@ -37,6 +46,7 @@ namespace kirakira.WPF.Controls
             accent=Paint(style==1?"#DA596C":style==2?"#E5789B":"#596BA1");
             ribbon=Paint(dark && style==3?"#55C3CA":style==1?"#39BEB4":style==2?"#51B6AE":"#35A7B5");
             ink=Paint(style==1?"#502E4D":style==2?"#85445A":"#302E51");
+            if(style==0){ink=Paint("#A0161923");paper=Brushes.White;coal=Paint("#292C38");}
         }
         static Pen Edge(Brush color,double w)=>new Pen(color,w){LineJoin=PenLineJoin.Round,StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round};
         void Path(string data,Brush fill,Brush edge=null,double width=1.6)=>
@@ -137,6 +147,13 @@ namespace kirakira.WPF.Controls
             At(second?115:15,23,1);
             dc.PushTransform(new SkewTransform(-7,0));
             var body=Geometry.Parse(Kira);
+            if(style==0)
+            {
+                var fill=Paint(second?"#FC966E":"#DB7D74");
+                dc.DrawGeometry(fill,Edge(fill,2.5),body);
+                dc.Pop();Back();
+                return;
+            }
             dc.DrawGeometry(ink,Edge(paper,5.4),body);
             dc.DrawGeometry(ink,Edge(ink,2.8),body);
             dc.PushClip(body);
@@ -165,6 +182,14 @@ namespace kirakira.WPF.Controls
         }
         void Word()
         {
+            if(style==0)
+            {
+                Letters(false); Letters(true);
+                var star=Geometry.Parse("M0 -10 L3 -3 L10 -2 L5 3 L6 10 L0 6 L-7 10 L-5 3 L-10 -2 L-3 -3Z");
+                At(49,23,.86,10);dc.DrawGeometry(null,Edge(Paint("#F47EAA"),3.5),star);Back();
+                At(149,23,.97,10);dc.DrawGeometry(Paint("#FFBC35"),null,star);Back();
+                return;
+            }
             if(style==1){
                 // Layered scalloped hem, pocket chain and two hanging pom-poms.
                 Path("M9 62 Q46 77 99 64L114 70Q90 76 84 74Q71 85 60 77Q51 86 39 77Q22 81 9 62Z",paper,ink,2);
@@ -247,6 +272,22 @@ namespace kirakira.WPF.Controls
                     return;
                 }
 
+
+            if(IsNavigation(icon) && icon!=3){
+                var deep=style==1?Paint("#583465"):style==2?Paint("#AD455F"):Paint("#354675");
+                var sea=style==1?Paint("#159F9B"):style==2?Paint("#2A9384"):Paint("#438FAE");
+                var light=style==1?Paint("#FF88A3"):style==2?Paint("#FFB786"):Paint("#8DA3D5");
+                dc.DrawRectangle(deep,null,new Rect(0,0,48,48));
+                if(icon==4){Path("M0 0H48V17H0Z",Coat);Stroke("M0 17H48",gold,2.4);Stroke("M6 43H42",sea,4);}
+                if(icon==5){Path("M0 0H48V24H0Z",sea);Path("M0 0H48V11H0Z",Coat);Stroke("M0 24H48",gold,2.5);}
+                if(icon==6){
+                    for(int j=0;j<3;j++){At(24,24,1,120*j);Path("M0 0L-28 -29H9Z",j==1?sea:Coat);Stroke("M0 0L-28 -29",gold,2.3);Back();}}
+                if(icon==7){Path("M0 0H48V30H0Z",Coat);Stroke("M0 30H48",gold,3);Stroke("M10 45H38",sea,5);}
+                if(icon==12){Path("M0 0H48L24 30Z",Coat);Path("M0 48L24 21 48 48Z",sea);Stroke("M0 2L24 24 48 2",gold,2);}
+                if(icon==13||icon==14){Path("M-1 13Q13 49 48 33V48H0Z",light);Stroke("M-1 11Q11 44 48 32",gold,2.5);}
+                if(icon==61){Path("M0 0H48V25H0Z",Coat);Path("M0 24H48V39H0Z",sea);Stroke("M0 23H48",gold,2.4);}
+                return;
+            }
             if(icon!=3){
                 // Thin symbols use broad bands so every turn stays legible at 21 DIP.
                 if(style==1){
@@ -280,7 +321,7 @@ namespace kirakira.WPF.Controls
                 Stroke("M9 14L12 36M39 14L36 36M3 41Q24 45 45 39",gold,2);
 
             }else{
-                Path("M0 0H48V18L36 12L32 17L20 11L12 17L0 15Z",lace);
+                Path("M0 0H48V18L36 12L32 17L20 11L12 17L0 15Z",Paint("#9CABD8"));
                 Path("M0 12L13 16L10 33L0 42ZM48 10L35 16L38 36H48Z",coat);
                 Path("M0 31L24 37L48 29V48H0Z",coal);
                 Stroke("M14 46L48 21",gold,8);
@@ -310,6 +351,228 @@ namespace kirakira.WPF.Controls
             }
             Back();
         }
+        // Measure only the shared player symbol. Paint both layers with the
+        // same transform so hats, ears and plumes can extend beyond it.
+        void PlayerLayers(int icon,bool active)
+        {
+            var body=new DrawingGroup();
+            using(var ctx=body.Open())new AnniversaryArt(ctx,style,true).Transport(icon,active);
+            var bounds=body.Bounds;
+            if(style!=0)
+            {
+                var reference=new DrawingGroup();
+                using(var ctx=reference.Open())new AnniversaryArt(ctx,0,true).Transport(icon,active);
+                bounds=reference.Bounds;
+            }
+            double scale=BodySize/Math.Max(bounds.Width,bounds.Height);
+            double x=icon==59?24:bounds.X+bounds.Width/2;
+            double y=icon==59?24:bounds.Y+bounds.Height/2;
+            dc.PushTransform(new MatrixTransform(scale,0,0,scale,24-x*scale,24-y*scale));
+            dc.DrawDrawing(body);
+            if(style!=0 && !(icon==57 && active))TransportAccessory(icon);
+            dc.Pop();
+        }
+        Brush Silk => style==0?paper:style==1?Paint("#EF5687"):style==2?Paint("#FF98AE"):Paint("#7C9ADA");
+        Brush Band => style==0?paper:style==1?Paint("#45D4C6"):style==2?Paint("#38C5B9"):Paint("#5BD4DD");
+        void Transport(int icon,bool active)
+        {
+            var silk=Silk;
+            var band=Band;
+            var trim=style==0?paper:Paint("#FFDC8A");
+            void Inlay(string path)
+            {
+                var shape=Geometry.Parse(path);
+                dc.DrawGeometry(ink,Edge(ink,5.8),shape);
+                dc.DrawGeometry(silk,Edge(paper,3),shape);
+                if(style==0)return;
+                dc.PushClip(shape);
+                dc.DrawRectangle(new ImageBrush(Get(style,101,false,false)),null,new Rect(6,7,36,35));
+                Path("M2 29L44 12V27L2 44Z",silk);
+                Stroke("M2 41L45 24",trim,3);
+                Stroke("M2 46L45 29",band,5);
+                dc.Pop();
+            }
+            void Piping(string path,Brush color,double width=3.3)
+            {
+                Stroke(path,ink,width+3);Stroke(path,color,width);
+            }
+            if(icon>=59){
+                if(icon==59){
+                    Piping("M39 24A15 15 0 0 0 24 9A15 15 0 0 0 9 24A15 15 0 0 0 24 39A15 15 0 0 0 36 33",paper,4.3);
+                    Stroke("M12 33A15 15 0 0 0 24 39",band,3.1);
+                    Path("M32 18H46L39 28Z",silk,ink,2);
+
+                }
+                if(icon==63){
+                    Path("M9 14H15L18 9H30L34 14H39Q44 14 44 19V34Q44 39 39 39H9Q4 39 4 34V19Q4 14 9 14Z",coal,ink,6);
+                    Path("M9 14H15L18 9H30L34 14H39Q44 14 44 19V34Q44 39 39 39H9Q4 39 4 34V19Q4 14 9 14Z",coal,paper,3.1);
+                    Stroke("M6 24V18Q6 15 11 15H15L19 10H25",silk,2.9);
+                    Stroke("M28 38H39Q43 38 43 33V28",band,2.8);
+                    Dot(24,26,8,band,paper,2.6);Dot(24,26,4.8,coal,ink,1);Dot(26,24,1.9,paper);
+                    Dot(37,20,2.3,trim);
+                }
+                if(icon==62){
+                    var rect=new Rect(4,9,40,30);
+                    dc.DrawRoundedRectangle(coal,Edge(ink,6),rect,7,7);
+                    dc.DrawRoundedRectangle(null,Edge(paper,2.8),rect,7,7);
+                    Stroke("M5 21V16Q5 10 11 10H23",silk,2.7);
+                    Stroke("M25 38H37Q43 38 43 32V25",band,2.7);
+                    var letters=new FormattedText("SC",System.Globalization.CultureInfo.InvariantCulture,FlowDirection.LeftToRight,new Typeface(new FontFamily("Segoe UI"),FontStyles.Normal,FontWeights.Bold,FontStretches.Normal),20,paper,1);
+                    dc.DrawText(letters,new Point(24-letters.Width/2,23-letters.Height/2));
+                }
+                return;
+            }
+            if(icon==56)
+            {
+                Inlay(active?"M12 11H19V38H12Z M28 11H35V38H28Z":"M13 9L39 24L13 39Z");
+            }
+            if(icon==57)
+            {
+                Inlay("M6 19H14L24 10V38L14 29H6Z");
+                if(active)Piping("M32 19L42 29M42 19L32 29",paper,3.8);
+                else{
+                    Piping("M31 18Q37 24 31 30",paper);
+                    Piping("M37 12Q48 24 37 36",trim);
+                }
+            }
+            if(icon==58)
+            {
+                Piping("M8 21V12H18M30 12H40V21M8 28V37H18M30 37H40V28",paper,4);
+                Stroke("M8 20V13H15M33 37H40V29",band,2.7);
+                Stroke("M32 12H40V19M8 31V37H15",silk,2.7);
+            }
+            if(icon==54 || icon==55)
+            {
+                var box=new Rect(6.5,10.5,35,27);
+                dc.DrawRoundedRectangle(style==0?coal:Paint("#413648"),Edge(ink,5.6),box,6,6);
+                dc.DrawRoundedRectangle(null,Edge(paper,3.3),box,6,6);
+                Stroke("M8 28V17Q8 12 13 12H24",silk,3);
+                Stroke("M14 36H36Q40 36 40 30V19",band,3);
+                if(icon==54){
+                    var word=new FormattedText("弹",System.Globalization.CultureInfo.CurrentUICulture,FlowDirection.LeftToRight,
+                        new Typeface(new FontFamily("Microsoft YaHei UI"),FontStyles.Normal,FontWeights.Bold,FontStretches.Normal),21,paper,1);
+                    dc.DrawText(word,new Point(24-word.Width/2,23.5-word.Height/2));
+                    Piping(active?"M30 34L35 39L45 27":"M32 29L43 40M43 29L32 40",active?trim:paper,4);
+                }else{
+                    Stroke("M13 19H22M28 19H35M13 27H24",paper,3.7);
+                    Dot(35,34,8,band,ink,2);
+                    At(35,34,1);for(int k=0;k<6;k++){Stroke("M0 -7V-9",trim,4);dc.PushTransform(new RotateTransform(60));}
+                    for(int k=0;k<6;k++)dc.Pop();Back();Dot(35,34,4,ink,paper,2);
+                }
+            }
+        }
+
+
+        void TransportAccessory(int icon){
+
+            var glaze=Paint("#FFDB87");
+            if(icon==56){
+                if(style==1){
+                    At(13,12,.94,-13);
+                    Path("M-2 1C-17 -4 -12 -14 -7 -10L0 -3Q4 -17 8 -10Q12 -7 2 2Z",paper,ink,1.6);
+                    Stroke("M-8 -7L-3 -2M5 -8L2 -2",Band,2);Dot(0,0,3,Silk,ink);Back();
+                }
+                if(style==2){At(13,11,.99,-15);Bow(0,0,1.18,Silk,Band);Dot(0,0,2.5,glaze,ink);Back();}
+                if(style==3){At(12,14,.84,-12);SearchPlumes();Back();}
+            }
+            if(icon==59){
+                if(style==1)Spark(24,24,1.25,glaze);
+                if(style==2){
+                    for(int j=0;j<5;j++){At(24,24,1,72*j);Dot(0,-4.1,3.35,Silk);Back();}
+                    Dot(24,24,2.7,glaze,ink,1.05);
+                }
+                if(style==3){Path("M24 15L30 24 24 33 18 24Z",Band,paper,1.4);Path("M24 18V30L20 24Z",Silk);}
+            }
+            if(icon==57){
+                if(style==1){At(6,30,.99,-12);Path("M-5 -10L-1 0 2 -1 -1 9 8 -3 3 -2 6 -10Z",glaze,ink,1.5);Back();}
+                if(style==2){
+                    At(6,30,.78,14);Path("M-5 -4L-12 -6V6L-5 4M5 -4L12 -6V6L5 4",Band,ink,1.5);
+                    Dot(0,0,7,Silk,ink);Stroke("M-3 4L1 -5M1 5L4 -2",paper,2.5);Back();
+                }
+                if(style==3){Stroke("M7 34V21L15 23",ink,5);Stroke("M7 34V21L15 23",glaze,2.8);Dot(3,34,4.7,glaze,ink);}
+            }
+            if(icon==54){
+                if(style==1){Stroke("M-1 9H8M-5 15H5",ink,5);Stroke("M-1 9H8M-5 15H5",Band,2.7);}
+                if(style==2){Dot(5,10,5,Silk,ink);Dot(13,5,3.4,paper,ink);Dot(4,9,1.7,paper);}
+                if(style==3){Path("M11 37L5 45 22 37Z",Band,ink,1.6);}
+            }
+            if(icon==63){
+                At(24,26,1);
+                for(int j=0;j<6;j++){
+                    Path("M-5 -4L0 -7 5 -5 0 -2Z",j%2==0?Silk:Band);
+                    dc.PushTransform(new RotateTransform(60));
+                }
+                for(int j=0;j<6;j++)dc.Pop();Back();
+                if(style==1)Stroke("M35 10L40 4 M41 13L48 11",glaze,2.4);
+                if(style==2){Path("M5 14L8 6H15L13 14Z",Silk,ink);Stroke("M9 10H13",paper,1.5);}
+                if(style==3){Stroke("M17 8L21 4H28L32 8",Band,2.2);}
+            }
+            if(icon==62){
+                At(38,10,.92,16);
+                if(style==1){Path("M-7 -9H7V9H-7Z",paper,ink,1.8);Path("M0 -6L4.5 0 0 6 -4.5 0Z",accent);}
+                if(style==2){Path("M-10 -6H10L8 0 10 6H-10L-8 0Z",glaze,ink);Stroke("M-3 -5V5",accent,2);Dot(3,0,2,accent);}
+                if(style==3){Path("M-10 -6L-4 -1 0 -9 4 -1 10 -6 7 6H-7Z",glaze,ink);Dot(0,1,2.2,Coat);}
+                Back();
+            }
+            if(icon==58){
+                if(style==1)Stroke("M11 8L16 8M32 41H37",glaze,2);
+                if(style==2){Dot(8,12,2.6,glaze);Dot(40,37,2.6,glaze);}
+                if(style==3){Path("M8 12L15 12 8 19ZM40 37H33L40 30Z",Band);}
+            }
+        }
+        void NavigationAccessory(int id,bool active){
+            var dark=style==1?Hair:style==2?Paint("#B74966"):Paint("#3B4874");
+            var secondary=style==1?ribbon:style==2?Paint("#26897F"):Paint("#4297A8");
+            switch(id){
+                case 0: At(style==3?20:16,16,.57,-14);Hat();Back();break;
+                case 1:
+                    At(37,8,1);
+                    if(style==1){Dot(0,0,5.7,accent,paper,2);Dot(-1,-1,1.6,paper);}
+                    if(style==2){Stroke("M-7 2V-1M-1 2V-6M5 2V-3",paper,5.6);Stroke("M-7 2V-1M-1 2V-6M5 2V-3",secondary,3.6);}
+                    if(style==3){Path("M-9 -4H-4L2 0 -4 5H-9L-3 0ZM0 -4H5L11 0 5 5H0L6 0Z",ribbon,paper,1);}
+                    Back();break;
+                case 2: Dot(24,24,4.3,gold,ink);Dot(24,24,2.1,paper);break;
+                case 3:
+                    if(style==1){At(25,39,.67,0);Bow(0,0,1.32,Coat,Coat);Watch(0,0,.82);Back();}
+                    if(style==2){At(26,38,.87,0);Path("M-12 -3L-1 0 12 -3 10 6L0 1 -10 6Z",paper,ink,1.5);Stroke("M-9 -2L-8 5M9 -2L8 5",ink,2.8);Dot(0,1,4,accent,gold);Back();}
+                    if(style==3){At(25,38,.84);Path("M-15 -5L0 0 15 -5 13 7 0 2 -13 7Z",ribbon,ink);Bow(0,0,1.25,Coat,Coat);Spark(0,0,.96,gold);Back();}
+                    break;
+                case 4:
+                    Path("M29 42L42 29V42Z",gold,dark,1.3);Path("M28 40L39 29H28Z",Lace,dark,1.3);
+                    if(style==1)Stroke("M13 27L17 31 24 23",accent,3);
+                    if(style==2)Dot(19,27,4.6,accent,gold,1.6);
+                    if(style==3)Stroke("M13 25H22M13 31H18",secondary,2.5);break;
+                case 5:
+                    if(style==1){Path("M18 20H30V34L24 38 18 34Z",gold,ink);Dot(24,26,2.7,ink);Stroke("M24 27V32",ink,2.2);}
+                    if(style==2){Stroke("M33 23L43 13",dark,4.5);Dot(42,14,4.6,accent,ink);}
+                    if(style==3){At(36,28,1,-27);Stroke("M0 -1V12H4M0 7H4",ink,5);Stroke("M0 -1V12H4M0 7H4",gold,3);Dot(0,-4,6,gold,ink);Dot(0,-4,2.7,dark);Back();}
+                    break;
+                case 6:
+                    for(int i=0;i<3;i++){At(24,24,1,i*120+(style-1)*30);Dot(0,-16,2.4,style==3?gold:Lace,dark,1);Back();}
+                    break;
+                case 7:
+                    if(style==1)Stroke("M15 17V25M33 12V20",gold,2.5);
+                    if(style==2){Path("M13 26Q4 17 12 15Q17 16 13 26M35 26Q44 17 36 15Q31 16 35 26",accent,dark,1.1);}
+                    if(style==3){Path("M7 22L17 14 16 21 9 26ZM41 22L31 14 32 21 39 26Z",secondary);}
+                    break;
+                case 12:
+                    if(style==1){Dot(24,25,6.7,accent,ink);Dot(24,25,4.3,accent,gold,1.4);}
+                    if(style==2){Path("M24 31Q10 21 20 19L24 22L28 19Q38 21 24 31",accent,dark,1.3);}
+                    if(style==3){At(24,25,1);Path("M-7 -2L-3 -6H3L7 -2 0 6Z",gold,ink);Path("M-4 -2H4L0 4Z",Coat);Back();}
+                    break;
+                case 14:
+                    if(style==1){Spark(32,14,1,ribbon);Spark(41,8,.68,gold);}
+                    if(style==2){Dot(32,13,4,gold,ink);Stroke("M31 8L34 3",secondary,2.3);}
+                    if(style==3)Stroke("M1 34Q27 43 47 20",gold,2.2);break;
+                case 13:Dot(24,24,5.8,gold,ink);break;
+                case 61:
+                    At(23,12,.9);
+                    if(style==1){Path("M-8 0L-6 -7H6L8 0Z",gold,ink);Stroke("M-4 -4H4",ink,1.9);}
+                    if(style==2){Path("M0 -1V-14H15L10 -10 15 -6H0",Coat,ink);Stroke("M3 -10H8",paper,1.7);}
+                    if(style==3){Path("M0 0Q-8 -4 -10 -10Q-4 -10 0 -6Q4 -10 10 -10Q8 -4 0 0Z",secondary,ink);Dot(0,-2,2,gold);}
+                    Back();break;
+            }
+        }
         void Ornament(int icon,bool active)
         {
             if (icon == 53)
@@ -319,40 +582,8 @@ namespace kirakira.WPF.Controls
                 Back();
                 return;
             }
-            if(icon==0 || icon==3 || icon==1 || icon==2){
-                if(icon==2){
-                    Dot(24,24,3.6,gold,ink,1);
-                    Dot(24,24,1.8,style==2?ribbon:Coat);
-                    if(style==1) Watch(18,10,.53);
-                    else if(style==2) Bow(18,10,.52,ribbon,paper);
-                    else Spark(18,10,.9,gold);
-                    return;
-                }
-                if(icon!=1){
-                    At(style==3?19:15,icon==3?16:17,style==3?.57:.56,-13);Hat();Back();
-                    if(style==2){
-                        Bow(9,30,.51,ribbon,paper);Bow(39,30,.51,accent,paper);
-                    }else if(style==1){
-                        Path("M35 16L38 10L41 17L38 20Z",gold,ink,1);
-                    }else{
-                        Spark(38,17,.86,gold);Dot(41,21,1.45,paper,ink,1);
-                    }
-                }
-                if(icon==1 && style!=2){ At(12,11,.4,-15);Hat();Back(); }
-                if(icon==1 && style==2){ At(35,11,.4,12);Hat();Back(); }
-                if(icon==0){Rosette(36,33,.48);return;}                Rosette(icon==1?24:style==3?29:24,icon==1?34:39,icon==1?.43:.67);
-                return;
-            }
-            if(icon==61){
-                At(12,12,.46,-15);Hat();Back();
-                if(style==1)Watch(35,33,.74);
-                else if(style==2)Bow(35,33,.72,ribbon,paper);
-                else {At(36,36,.65,24);Feather();Back();Spark(34,35,.7,gold);}
-                Dot(24,29,2.5,gold,ink,1);
-                if(active)Spark(39,9,.75,gold);
-                return;
-            }
-            if(icon==6 || icon==7 || icon==12 || icon==13 || icon==14 || icon==48 || (icon>=54 && icon<=59)){
+            if(IsNavigation(icon)){NavigationAccessory(icon,active);return;}
+            if(icon==48 || (icon>=54 && icon<=59)){
                 bool search=icon==48 || icon==54;
                 At(icon==7?10:14,12,search?.42:.48,-14);Hat();Back();
                 if(icon==48){

@@ -81,7 +81,7 @@ namespace kirakira.WPF.Pages
             FeedList.SizeChanged+=(s,e)=>AlignCard();
             FeedScroll.SizeChanged+=(s,e)=>AlignCard();
             this.refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(10) };
-            this.refreshTimer.Tick += async (s, e) => { if(IsVisible && !refreshing && (FeedScroll.VerticalOffset<1 || displayedWeek!=Monday(DateTime.Now))) await LoadAsync(); };
+            this.refreshTimer.Tick += async (s, e) => { if(PostDetail.Visibility!=Visibility.Visible && IsVisible && !refreshing && (FeedScroll.VerticalOffset<1 || displayedWeek!=Monday(DateTime.Now))) await LoadAsync(); };
             this.Loaded += this.DynamicsPage_Loaded;
             this.DataContextChanged += (s, e) => this.SubscribeRooms();
             this.Unloaded += (s, e) => this.refreshTimer.Stop();
@@ -337,15 +337,8 @@ namespace kirakira.WPF.Pages
             if (sender is not FrameworkElement { DataContext: DynamicItem item }) return;
             var match = System.Text.RegularExpressions.Regex.Match(item.Link ?? "", "BV[a-zA-Z0-9]{10}");
             if (match.Success) { RootPage.Current?.OpenVideo(match.Value); return; }
-            var panel = new StackPanel { Margin = new Thickness(20) };
-            panel.Children.Add(new TextBlock { Text = item.Author + "  ·  " + item.Time, FontWeight = FontWeights.Bold });
-            panel.Children.Add(new TextBlock { Text = item.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0,12,0,12) });
-            if (item.HasImage) panel.Children.Add(new Image { Source = item.ImageSource, Stretch = Stretch.Uniform });
-            foreach (var extra in item.ExtraImages)
-                panel.Children.Add(new Image { Source = extra, Stretch = Stretch.Uniform, Margin = new Thickness(0,8,0,0) });
-            new Window { Owner = Window.GetWindow(this), Title = "动态详情", Width = 580, Height = 620,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto } }.ShowDialog();
+            e.Handled=true;
+            ShowPost(PostDetail,item);
         }
 
         private int wheelAccumulator;
@@ -388,7 +381,9 @@ namespace kirakira.WPF.Pages
             }
         }
 
-        private void RichText_Loaded(object sender, RoutedEventArgs e)
+        internal bool ReturnFromDetail() => BackFromPost(PostDetail);
+        private void RichText_Loaded(object sender, RoutedEventArgs e) => PopulateText(sender,e);
+        private static void PopulateText(object sender, RoutedEventArgs e)
         {
             if (sender is not TextBlock block || block.DataContext is not DynamicItem item) return;
             block.Inlines.Clear();
@@ -445,10 +440,10 @@ namespace kirakira.WPF.Pages
                         if (source == null && item.ImageUrl.Contains(".hdslb.com/") && !item.ImageUrl.Contains("@"))
                             source=await LoadImageAsync(item.ImageUrl+"@900w.jpg");
                         if (source != null) item.SetImage(source);
-                        foreach (var url in item.ExtraUrls)
+                        foreach (var url in item.ExtraUrls.Where(u=>!item.ExtraImages.Any(p=>p.Url==u)))
                         {
                             var extra = await LoadImageAsync(url);
-                            if (extra != null) item.ExtraImages.Add(extra);
+                            if (extra != null) item.ExtraImages.Add(new FeedPicture(url,extra));
                         }
                     }
                     finally
@@ -848,7 +843,7 @@ namespace kirakira.WPF.Pages
 
             public string Kind { get; set; } = "text";
             public List<string> ExtraUrls { get; set; } = new();
-            public System.Collections.ObjectModel.ObservableCollection<ImageSource> ExtraImages { get; } = new();
+            public System.Collections.ObjectModel.ObservableCollection<FeedPicture> ExtraImages { get; } = new();
             public string DynamicId = "", Oid = "";
             public int ReplyType, Likes, Forwards, Comments;
             public bool Liked;

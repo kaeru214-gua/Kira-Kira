@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using kirakira.WPF.Services;
+using System;
+using System.Windows.Threading;
 
 #nullable enable
 namespace kirakira.WPF.Pages
@@ -15,8 +17,27 @@ namespace kirakira.WPF.Pages
         public ToolboxHomePage()
         {
             this.InitializeComponent();
-            this.Loaded += (s, e) => this.AttachCompressionPanel();
-            this.Unloaded += (s, e) => this.DetachCompressionPanel();
+            boardTimer.Tick+=(_,__)=>RefreshBoard();
+            this.Loaded += (s, e) => {AttachCompressionPanel();RefreshBoard();boardTimer.Start();};
+            this.Unloaded += (s, e) => {boardTimer.Stop();DetachCompressionPanel();};
+        }
+
+        readonly DispatcherTimer boardTimer=new DispatcherTimer {Interval=TimeSpan.FromSeconds(1)};
+        private void RefreshBoard()
+        {
+            if(Mouse.Captured!=null)return;
+            var rows=TaskBoard.Snapshot(RootPage.Current?.Model.Recorder);
+            TaskSummary.Text=rows.Length==0?"暂无任务 · 录制、压制、上传和合并":$"本次运行 · {rows.Length} 条";
+            AllTasks.ItemsSource=rows;
+        }
+        private void RetryJob(object sender,RoutedEventArgs e)
+        {
+            if(sender is not FrameworkElement { DataContext: TaskBoard.Row row } || row.Retry==null)return;
+            if(CompressSession.Instance.WaitingForUpdate){MessageBox.Show("正在准备更新，请稍后重试");return;}
+            if(row.Category=="上传" && MessageBox.Show("请先确认投稿管理中没有对应稿件。继续会重新上传并提交。","重试上传",
+                MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            try{row.Retry();RefreshBoard();}
+            catch(Exception ex){MessageBox.Show("无法重试 · "+ex.Message);}
         }
 
         private void ToolCard_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)

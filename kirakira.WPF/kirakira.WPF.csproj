@@ -138,6 +138,8 @@
     <Compile Include="Services\GitHubReleaseService.cs" />
     <Compile Include="Services\UpdateResume.cs" />
     <Compile Include="Services\SelfUpdater.cs" />
+    <Compile Include="Services\UpdateBackup.cs" />
+    <Compile Include="Services\TaskBoard.cs" />
     <Compile Include="Services\OverlapJoin.cs" />
     <Compile Include="Services\SongCut.Cast.cs" />
     <Compile Include="Services\SongCut.Batch.cs" />
@@ -460,6 +462,7 @@
     <Compile Include="Pages\SchedulePage.xaml.cs">
       <DependentUpon>SchedulePage.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Pages\SettingsPage.Tools.cs" />
     <Compile Include="Pages\SettingsPage.xaml.cs">
       <DependentUpon>SettingsPage.xaml</DependentUpon>
     </Compile>
@@ -500,6 +503,8 @@
     </None>
     <None Include="Properties\app.manifest" />
     <Resource Include="ico.ico" />
+    <Resource Include="Resources\Playback\*.png" />
+    <Compile Include="Pages\DynamicsPage.Detail.cs" />
     <Resource Include="Resources\AppIcons\*.round.png" />
     <Resource Include="Resources\AppIcons\*.ico" />
   </ItemGroup>

@@ -39,6 +39,7 @@ namespace kirakira.WPF.Pages
 
         private void HideCreator()
         {
+            WeekDetail.Child=null;WeekDetail.Visibility=Visibility.Collapsed;
             spaceRequest?.Cancel();
             spaceRequest?.Dispose();
             spaceRequest = null;
@@ -53,6 +54,7 @@ namespace kirakira.WPF.Pages
 
         internal bool ReturnFromCreator()
         {
+            if (DynamicsPage.BackFromPost(WeekDetail)) return true;
             if (returnVideo == null) return false;
             _ = StartVideo(returnVideo, returnRadio, returnSong);
             return true;
@@ -194,9 +196,9 @@ namespace kirakira.WPF.Pages
                         body.Children.Add(new Image { Source = image, MaxHeight = 200, MaxWidth = 380, HorizontalAlignment = HorizontalAlignment.Left });
                     var button = new Button { Content = body, HorizontalAlignment = HorizontalAlignment.Stretch,
                         HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(18, 12, 18, 12),
-                        Margin = new Thickness(0, 0, 12, 12), ToolTip = "在浏览器中查看动态" };
+                        Margin = new Thickness(0, 0, 12, 12), ToolTip = "查看动态详情" };
                     button.SetResourceReference(BackgroundProperty, "MacCardBrush");
-                    button.Click += (_, __) => OpenSpaceUrl(string.IsNullOrWhiteSpace(entry.Link) ? $"https://space.bilibili.com/{uid}/dynamic" : entry.Link);
+                    button.Click += (_, __) => DynamicsPage.ShowPost(WeekDetail,entry);
                     WeekRows.Children.Add(button);
                 }
                 CreatorStatus.Text = entries.Count == 0 ? "暂未获取到本周动态" : $"本周动态 · {entries.Count} 条";

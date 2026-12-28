@@ -61,7 +61,7 @@
 
                     <!-- ===== 画面设置 ===== -->
                     <TextBlock Text="画面设置" FontSize="15" Margin="0,8,0,6"/>
-                    <Border BorderBrush="Gray" BorderThickness="1" CornerRadius="8" Padding="8">
+                    <Border BorderBrush="{DynamicResource MacBorderBrush}" Background="{DynamicResource MacCardBrush}" BorderThickness="1" CornerRadius="10" Padding="12">
                         <WrapPanel>
                             <controls:TitleStepper Title="滚动弹幕显示区域"
                                                    Minimum="0.1" Maximum="1.0" Step="0.1" Decimals="1"
@@ -77,7 +77,7 @@
 
                     <!-- ===== 弹幕设置 ===== -->
                     <TextBlock Text="弹幕设置" FontSize="15" Margin="0,14,0,6"/>
-                    <Border BorderBrush="Gray" BorderThickness="1" CornerRadius="8" Padding="8">
+                    <Border BorderBrush="{DynamicResource MacBorderBrush}" Background="{DynamicResource MacCardBrush}" BorderThickness="1" CornerRadius="10" Padding="12">
                         <WrapPanel>
                             <controls:TitleStepper Title="滚动弹幕通过时间"
                                                    Minimum="0.1" Step="0.1" Decimals="1"
@@ -88,7 +88,7 @@
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,5">
                                 <controls:TitleStepper Title="弹幕密度" Minimum="-1" Step="1" Decimals="0"
                                                        Value="{Binding Density, Mode=TwoWay}"/>
-                                <TextBlock Text="说明" Foreground="Red" FontWeight="Bold"
+                                <TextBlock Text="说明" Foreground="{DynamicResource MacWarningBrush}" FontWeight="Bold"
                                            VerticalAlignment="Center" Margin="8,0,0,0" Cursor="Hand"
                                            ToolTip="-1:不重叠   0:无限制&#x0A;其他:表示限定条数"
                                            MouseLeftButtonUp="DensityTip_Click"/>
@@ -111,7 +111,7 @@
 
                     <!-- ===== 文字设置 ===== -->
                     <TextBlock Text="文字设置" FontSize="15" Margin="0,14,0,6"/>
-                    <Border BorderBrush="Gray" BorderThickness="1" CornerRadius="8" Padding="8">
+                    <Border BorderBrush="{DynamicResource MacBorderBrush}" Background="{DynamicResource MacCardBrush}" BorderThickness="1" CornerRadius="10" Padding="12">
                         <WrapPanel>
                             <controls:TitleStepper Title="字体大小" Minimum="1" Step="1" Decimals="0"
                                                    Value="{Binding FontSize, Mode=TwoWay}"/>
@@ -128,7 +128,7 @@
 
                     <!-- ===== 特殊弹幕 ===== -->
                     <TextBlock Text="特殊弹幕（SC / 礼物 / 上舰）" FontSize="15" Margin="0,14,0,6"/>
-                    <Border BorderBrush="Gray" BorderThickness="1" CornerRadius="8" Padding="8">
+                    <Border BorderBrush="{DynamicResource MacBorderBrush}" Background="{DynamicResource MacCardBrush}" BorderThickness="1" CornerRadius="10" Padding="12">
                         <WrapPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,14,5">
                                 <TextBlock Text="框大小" VerticalAlignment="Center" Margin="0,0,8,0"/>
@@ -150,14 +150,14 @@
                                     Value="{Binding MsgBoxTransparency, Mode=TwoWay}"/>
                             <TextBlock VerticalAlignment="Center" Margin="0,0,10,5" MinWidth="34"
                                        Text="{Binding MsgBoxTransparency, StringFormat={}{0}%}"/>
-                            <TextBlock VerticalAlignment="Center" Margin="0,0,10,5" Foreground="Gray"
+                            <TextBlock VerticalAlignment="Center" Margin="0,0,10,5" Foreground="{DynamicResource MacTextSecondaryBrush}"
                                        Text="（消息框贴画面左下/右下角，越大越透明）"/>
                         </WrapPanel>
                     </Border>
 
                     <!-- ===== 其他（DF 有、flutter GUI 未暴露）===== -->
                     <TextBlock Text="其他设置" FontSize="15" Margin="0,14,0,6"/>
-                    <Border BorderBrush="Gray" BorderThickness="1" CornerRadius="8" Padding="8">
+                    <Border BorderBrush="{DynamicResource MacBorderBrush}" Background="{DynamicResource MacCardBrush}" BorderThickness="1" CornerRadius="10" Padding="12">
                         <WrapPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,0,10,5">
                                 <TextBlock Text="字体" VerticalAlignment="Center" Margin="0,0,8,0"/>

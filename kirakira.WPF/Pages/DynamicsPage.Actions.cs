@@ -107,6 +107,7 @@ namespace kirakira.WPF.Pages
             e.Handled=true;
             if(sender is not Button button || button.DataContext is not DynamicItem item)return;
             var action=(string)button.Tag;
+            if(action=="Comment"){ShowPost(PostDetail,item,null,true);return;}
             if(action!="Like"){OpenDiscussion(item,action);return;}
             button.IsEnabled=false;
             try
@@ -119,16 +120,15 @@ namespace kirakira.WPF.Pages
         }
         private void OpenDiscussion(DynamicItem item,string action)
         {
-            bool comment=action=="Comment";
             var shell=new DockPanel {Margin=new Thickness(20)};
             shell.SetResourceReference(TextBlock.ForegroundProperty,"MacTextPrimaryBrush");
-            var dialog=new Window {Title=(comment?"\u8bc4\u8bba":"\u8f6c\u53d1\u52a8\u6001")+" \u00b7 "+item.Author,Owner=Window.GetWindow(this),
-                WindowStartupLocation=WindowStartupLocation.CenterOwner,Width=540,Height=comment?610:380,MinWidth=360,MinHeight=300,Content=shell};
+            var dialog=new Window {Title="转发动态 · "+item.Author,Owner=Window.GetWindow(this),
+                WindowStartupLocation=WindowStartupLocation.CenterOwner,Width=540,Height=380,MinWidth=360,MinHeight=300,Content=shell};
             dialog.SetResourceReference(Window.BackgroundProperty,"MacDockBrush");
             var bottom=new StackPanel();
             DockPanel.SetDock(bottom,Dock.Bottom);shell.Children.Add(bottom);
             var hint=new TextBlock {TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,6,0,6)};
-            var draft=new TextBox {TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,MinHeight=60,MaxHeight=120,MaxLength=comment?1000:233,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+            var draft=new TextBox {TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,MinHeight=60,MaxHeight=120,MaxLength=233,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
             var bar=new DockPanel {Margin=new Thickness(0,8,0,0)};
             bottom.Children.Add(hint);bottom.Children.Add(draft);bottom.Children.Add(bar);
             Button Tool(string name,bool primary=false)
@@ -137,63 +137,16 @@ namespace kirakira.WPF.Pages
                 b.SetResourceReference(StyleProperty,primary?"MacAccentButtonStyle":"MacQuietButtonStyle");
                 return b;
             }
-            var send=Tool(comment?"\u53d1\u5e03\u8bc4\u8bba":"\u8f6c\u53d1",true);
+            var send=Tool("转发",true);
             DockPanel.SetDock(send,Dock.Right);bar.Children.Add(send);
-            var emotes=Tool("\u8868\u60c5");emotes.HorizontalAlignment=HorizontalAlignment.Left;
-            if(comment){bar.Children.Add(emotes);emotes.Click+=(_,__)=>OpenEmotes(emotes,draft);}
-            var list=new StackPanel();
-            shell.Children.Add(new ScrollViewer {Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
-            TextBlock Line(string text)=>new TextBlock {Text=text,TextWrapping=TextWrapping.Wrap,LineHeight=22,Margin=new Thickness(0,5,0,8)};
-            list.Children.Add(Line(item.Text));
-            var more=Tool("\u52a0\u8f7d\u8bc4\u8bba");
-            int page=1;
-            async Task LoadPage()
-            {
-                if(item.ReplyType<=0 || !long.TryParse(item.Oid,out long oid) || oid<=0)
-                {hint.Text="\u8be5\u52a8\u6001\u6ca1\u6709\u5f00\u653e\u8bc4\u8bba";send.IsEnabled=more.IsEnabled=false;return;}
-                more.IsEnabled=false;
-                try
-                {
-                    var data=await SocialRequest($"v2/reply?type={item.ReplyType}&oid={oid}&pn={page}&ps=20&sort=2");
-                    var rows=data["replies"] as JArray??new JArray();
-                    list.Children.Remove(more);
-                    foreach(var row in rows)
-                    {
-                        var name=Line((string?)row.SelectToken("member.uname")??"\u7528\u6237");
-                        name.SetResourceReference(TextBlock.ForegroundProperty,"MacTextSecondaryBrush");
-                        list.Children.Add(name);
-                        var message=Line("");
-                        var icons=row.SelectToken("content.emote") as JObject;
-                        foreach(var part in System.Text.RegularExpressions.Regex.Split((string?)row.SelectToken("content.message")??"", @"(\[[^\]\r\n]{1,64}\])"))
-                        {
-                            var icon=icons?[part] as JObject;
-                            var uri=LiveEmoticon.LiveImage((string?)icon?["url"]);
-                            if(uri==null) kirakira.WPF.Services.EmojiText.Append(message,part);
-                            else
-                            {
-                                int size=(int?)icon?.SelectToken("meta.size")==2?40:22;
-                                message.Inlines.Add(new System.Windows.Documents.InlineUIContainer(new Image {Width=size,Height=size,ToolTip=part,Source=new System.Windows.Media.Imaging.BitmapImage(uri)}));
-                            }
-                        }
-                        list.Children.Add(message);
-                    }
-                    if(page==1 && rows.Count==0)list.Children.Add(Line("\u6682\u65e0\u8bc4\u8bba"));
-                    if(rows.Count>0 && page*20<((int?)data.SelectToken("page.count")??0)){more.Content="\u52a0\u8f7d\u66f4\u591a\u8bc4\u8bba";list.Children.Add(more);}
-                    page++;
-                }
-                catch(Exception ex){more.Content="\u91cd\u8bd5 \u00b7 "+ex.Message;}
-                finally{more.IsEnabled=true;}
-            }
-            if(comment){list.Children.Add(more);more.Click+=async (_,__)=>await LoadPage();dialog.Loaded+=async (_,__)=>await LoadPage();}
-            else hint.Text="\u53ef\u4ee5\u9644\u4e0a\u8f6c\u53d1\u8bed\uff0c\u7559\u7a7a\u5c06\u76f4\u63a5\u8f6c\u53d1";
+            shell.Children.Add(new ScrollViewer {Content=new TextBlock{Text=item.Text,TextWrapping=TextWrapping.Wrap},VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+            hint.Text="可以附上转发语，留空将直接转发";
             send.Click+=async (_,__)=>{
                 string text=draft.Text.Trim();
-                if(comment && text.Length==0){hint.Text="\u8bf7\u5148\u8f93\u5165\u8bc4\u8bba";return;}
                 send.IsEnabled=false;
                 try
                 {
-                    if(comment) await SocialRequest("v2/reply/add",new(){["oid"]=item.Oid,["type"]=item.ReplyType.ToString(),["message"]=text,["plat"]="1"});
-                    else await SocialRequest("dynamic/feed/create/dyn",body:new JObject {
+                    await SocialRequest("dynamic/feed/create/dyn",body:new JObject {
                         ["dyn_req"]=new JObject {["scene"]=4,["content"]=new JObject {["contents"]=new JArray(new JObject {["type"]=1,["raw_text"]=text.Length>0?text:"\u8f6c\u53d1\u52a8\u6001",["biz_id"]=""})},
                             ["meta"]=new JObject {["app_meta"]=new JObject {["from"]="create.dynamic.web",["mobi_app"]="web"}}},
                         ["web_repost_src"]=new JObject {["dyn_id_str"]=item.DynamicId}});

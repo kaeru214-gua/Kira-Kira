@@ -70,7 +70,7 @@ namespace kirakira.WPF.Pages
             }
             catch(Exception ex){Serilog.Log.Debug(ex,"跳过本次启动检查");}
         }
-        private static bool Locked()=> VideoCompressService.Repairing || BiliUploadSession.Instance.IsRunning ||
+        private static bool Locked()=> TaskBoard.Busy || BiliUploadQueue.Instance.IsRunning || VideoCompressService.Repairing || BiliUploadSession.Instance.IsRunning ||
             CompressSession.Instance.IsPaused || (RootPage.Current?.Model.Recorder?.Rooms.Any(r=>r.Recording)??false);
         private bool Busy()=> Locked() || (DataContext as kirakira.Core.IRecorder)?.Rooms.Any(x=>x.Recording)==true;
         private async void CheckUpdate_Click(object sender,RoutedEventArgs e)

@@ -170,7 +170,7 @@
                     <Border Height="1" VerticalAlignment="Bottom" Background="{DynamicResource MacSeparatorBrush}"/>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Border Width="64" Height="75" Background="{DynamicResource MacDockBrush}"/>
-                        <ann:ThemeGlyph x:Name="Brand" Icon="60" Margin="10,0,4,0" VerticalAlignment="Center" ToolTip="kirakira"><Viewbox Width="50" Height="50" AutomationProperties.Name="KiraKira"><StaticResource ResourceKey="OriginalKiraWordmark"/></Viewbox></ann:ThemeGlyph>
+                        <ann:ThemeGlyph x:Name="Brand" Icon="60" Margin="10,0,4,0" VerticalAlignment="Center" ToolTip="KiraKira" AutomationProperties.Name="KiraKira"/>
                         <TextBlock x:Name="SectionTitle" Visibility="Collapsed" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
                     </StackPanel>
                 </Grid>
@@ -205,7 +205,7 @@
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,145,0">
                         <Button Tag="pin" Click="CinemaCommand" Style="{StaticResource ChromeButton}" Foreground="{DynamicResource MacTextPrimaryBrush}" ToolTip="置顶"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource PlayerPin}"/></Button>
-                        <Button Tag="wide" Click="CinemaCommand" Style="{StaticResource ChromeButton}" Foreground="{DynamicResource MacTextPrimaryBrush}" ToolTip="切换宽屏"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource PlayerWide}"/></Button>
+                        <Button x:Name="CinemaWide" Tag="wide" Click="CinemaCommand" Style="{StaticResource ChromeButton}" Foreground="{DynamicResource MacTextPrimaryBrush}" ToolTip="切换宽屏"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource PlayerWide}"/></Button>
                         <Button Tag="menu" Click="CinemaCommand" Style="{StaticResource ChromeButton}" Foreground="{DynamicResource MacTextPrimaryBrush}" ToolTip="播放菜单"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource PlayerMenu}"/></Button>
                     </StackPanel>
                 </Grid>
@@ -280,11 +280,11 @@
                             </StackPanel>
                             <StackPanel x:Name="SecondaryNav" VerticalAlignment="Bottom" Margin="0,0,0,10">
                             <Button x:Name="UploadEntry" Style="{StaticResource ChromeButton}" Height="46" Width="54" FontSize="21"
-                                    ToolTip="上传 · 手动投稿与自动上传" AutomationProperties.Name="上传" Click="UploadEntry_Click"><ann:ThemeGlyph Icon="7"><ContentPresenter Content="Upload" ContentTemplate="{StaticResource ClientUpload}"/></ann:ThemeGlyph></Button>
+                                    ToolTip="上传 · 手动投稿与自动上传" AutomationProperties.Name="上传" Click="UploadEntry_Click"><ann:ThemeGlyph Icon="7"><ann:NavigationBody><ContentPresenter Content="Upload" ContentTemplate="{StaticResource ClientUpload}"/></ann:NavigationBody></ann:ThemeGlyph></Button>
                             <Button x:Name="MessageEntry" Style="{StaticResource ChromeButton}" Height="44" Width="54"
-                                    ToolTip="消息" Click="Messages_Click"><ann:ThemeGlyph Icon="12"><ContentPresenter Content="消息" ContentTemplate="{StaticResource ClientMessage}"/></ann:ThemeGlyph></Button>
+                                    ToolTip="消息" Click="Messages_Click"><ann:ThemeGlyph Icon="12"><ann:NavigationBody><ContentPresenter Content="消息" ContentTemplate="{StaticResource ClientMessage}"/></ann:NavigationBody></ann:ThemeGlyph></Button>
                             <Button x:Name="ThemeSwitch" Style="{StaticResource ChromeButton}" Height="46" Width="54" FontSize="20"
-                                    ToolTip="切换明暗模式" Click="DockMenuTheme_Click"><ann:ThemeGlyph x:Name="ModeGlyph" Icon="14"><ContentPresenter x:Name="ModeArt" Content="Moon" ContentTemplate="{StaticResource ClientMoon}"/></ann:ThemeGlyph></Button>
+                                    ToolTip="切换明暗模式" Click="DockMenuTheme_Click"><ann:ThemeGlyph x:Name="ModeGlyph" Icon="14"><ann:NavigationBody><ContentPresenter x:Name="ModeArt" Content="Moon" ContentTemplate="{StaticResource ClientMoon}"/></ann:NavigationBody></ann:ThemeGlyph></Button>
                             <controls:DockIcon x:Name="DockSettings" ClientIcon="{StaticResource ClientSettings}"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                Label="设置"

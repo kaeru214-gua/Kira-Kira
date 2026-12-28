@@ -285,12 +285,7 @@ namespace kirakira.WPF.Pages
 
         private void ApplyModeVisibility()
         {
-            var recording = RecordingModeSettings.AutoRecordEnabled;
-            foreach (var group in this.FindVisualChildren<GroupBox>(this.GeneralScroll))
-            {
-                if (string.Equals(group.Tag as string, "recording", StringComparison.Ordinal))
-                    group.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
-            }
+            FilterSettings(null,null);
         }
 
         private IEnumerable<T> FindVisualChildren<T>(DependencyObject root) where T : DependencyObject
@@ -678,18 +673,18 @@ namespace kirakira.WPF.Pages
                 if (string.IsNullOrWhiteSpace(cookie))
                 {
                     this.CookieStatusText.Text = "当前：Cookie 为空";
-                    this.CookieStatusText.Foreground = System.Windows.Media.Brushes.Red;
+                    this.CookieStatusText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "MacDangerBrush");
                 }
                 else if (session is not null && !string.IsNullOrWhiteSpace(session.Cookie)
                          && string.Equals(cookie, session.Cookie, StringComparison.Ordinal))
                 {
                     this.CookieStatusText.Text = "当前：使用登录用户的 Cookie";
-                    this.CookieStatusText.Foreground = System.Windows.Media.Brushes.Green;
+                    this.CookieStatusText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "MacSuccessBrush");
                 }
                 else
                 {
                     this.CookieStatusText.Text = "当前：手动填写的 Cookie";
-                    this.CookieStatusText.Foreground = System.Windows.Media.Brushes.Orange;
+                    this.CookieStatusText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "MacWarningBrush");
                 }
             }
             catch { }

@@ -111,7 +111,8 @@ namespace kirakira.WPF.Pages
             var surface = player.MonitorSurface;
             var mute = new Button
             {
-                Width = 34, Height = 32, HorizontalAlignment = HorizontalAlignment.Right,
+                Width = 46, Height = 42, MinWidth = 0, MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Right,
+                Style = (Style)player.FindResource("LiveTransportButton"),
                 VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(8), Padding = new Thickness(0),
                 Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(165,0,0,0)),
                 Foreground = System.Windows.Media.Brushes.White, BorderThickness = new Thickness(0),
@@ -119,20 +120,14 @@ namespace kirakira.WPF.Pages
             };
             surface.Children.Add(mute);
             Panel.SetZIndex(mute, 10);
-            var icon = new System.Windows.Shapes.Path
-            {
-                Style = (Style)FindResource("PlayerIcon"),
-                Width = 18, Height = 18
-            };
+            var icon = new ThemeGlyph { Icon = 57, Width = 38, Height = 38 };
             mute.Content = icon;
             bool muted = true;
             void SyncMute()
             {
                 mute.ToolTip = muted ? "取消静音" : "静音";
                 System.Windows.Automation.AutomationProperties.SetName(mute, (string)mute.ToolTip);
-                icon.Data = System.Windows.Media.Geometry.Parse(muted
-                    ? "M2,9 H6 L12,4 V20 L6,15 H2 Z M16,9 L22,15 M16,15 L22,9"
-                    : "M2,9 H6 L12,4 V20 L6,15 H2 Z M16,8 Q20,12 16,16 M19,5 Q26,12 19,19");
+                icon.Active = muted;
             }
             SyncMute();
             mute.Click += (_,args) =>

@@ -130,6 +130,15 @@
         </Setter>
     </Style>
 
+    <Style x:Key="QueueStatusLabel" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource MacTextSecondaryBrush}"/>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding StatusText}" Value="完成"><Setter Property="Foreground" Value="{DynamicResource MacSuccessBrush}"/></DataTrigger>
+            <DataTrigger Binding="{Binding StatusText}" Value="失败"><Setter Property="Foreground" Value="{DynamicResource MacDangerBrush}"/></DataTrigger>
+            <DataTrigger Binding="{Binding StatusText}" Value="压制中"><Setter Property="Foreground" Value="{DynamicResource MacAccentTextBrush}"/></DataTrigger>
+        </Style.Triggers>
+    </Style>
+
     <Style x:Key="MacQuietButtonStyle" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
@@ -689,4 +698,73 @@
             </ControlTemplate>
         </Setter.Value></Setter>
     </Style>
+    <!-- The visual thumb is narrow. Keep the full 12 DIP lane for dragging and page clicks. -->
+    <ControlTemplate x:Key="ScrollPageArea" TargetType="RepeatButton">
+        <Border Background="Transparent"/>
+    </ControlTemplate>
+    <Style x:Key="SlimBar" TargetType="ScrollBar">
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="Width" Value="12"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ScrollBar">
+                    <Grid Background="Transparent">
+                        <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}" IsDirectionReversed="True">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton x:Name="Before" Style="{x:Null}" Command="ScrollBar.PageUpCommand" Template="{StaticResource ScrollPageArea}" Focusable="False"/>
+                            </Track.DecreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb x:Name="Handle" Style="{x:Null}" Focusable="False">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Grid Background="Transparent">
+                                                <Border x:Name="Pill" Margin="4,1" CornerRadius="4" Opacity=".55" Background="{DynamicResource MacTextTertiaryBrush}"/>
+                                            </Grid>
+                                            <ControlTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Orientation,RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="Horizontal">
+                                                    <Setter TargetName="Pill" Property="Margin" Value="1,4"/>
+                                                </DataTrigger>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Pill" Property="Margin" Value="2.5"/>
+                                                    <Setter TargetName="Pill" Property="Opacity" Value=".9"/>
+                                                </Trigger>
+                                                <Trigger Property="IsDragging" Value="True">
+                                                    <Setter TargetName="Pill" Property="Margin" Value="2.5"/>
+                                                    <Setter TargetName="Pill" Property="Opacity" Value="1"/>
+                                                    <Setter TargetName="Pill" Property="Background" Value="{DynamicResource MacAccentBrush}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton x:Name="After" Style="{x:Null}" Command="ScrollBar.PageDownCommand" Template="{StaticResource ScrollPageArea}" Focusable="False"/>
+                            </Track.IncreaseRepeatButton>
+                        </Track>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Orientation" Value="Horizontal">
+                            <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+                            <Setter TargetName="Before" Property="Command" Value="ScrollBar.PageLeftCommand"/>
+                            <Setter TargetName="After" Property="Command" Value="ScrollBar.PageRightCommand"/>
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Handle" Property="Opacity" Value="0"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Width" Value="Auto"/>
+                <Setter Property="Height" Value="12"/>
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+    <Style TargetType="ScrollBar" BasedOn="{StaticResource SlimBar}"/>
 </ResourceDictionary>

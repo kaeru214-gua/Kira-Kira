@@ -4,36 +4,7 @@
  Foreground="{DynamicResource MacTextPrimaryBrush}" FontFamily="{DynamicResource MacFontFamily}"
  AllowDrop="True" Background="Transparent" PreviewDrop="Dropped" PreviewDragOver="Dragging" FontSize="13">
  <UserControl.Resources>
-  <!-- Avoid the ModernWpf scroll animation targeting a discarded theme brush. -->
-  <ControlTemplate x:Key="TrackPage" TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
-  <Style TargetType="ScrollBar">
-   <Setter Property="Width" Value="12"/>
-   <Setter Property="Template">
-    <Setter.Value>
-     <ControlTemplate TargetType="ScrollBar">
-      <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}" IsDirectionReversed="True">
-       <Track.DecreaseRepeatButton><RepeatButton x:Name="Less" Command="ScrollBar.PageUpCommand" Template="{StaticResource TrackPage}" Focusable="False"/></Track.DecreaseRepeatButton>
-       <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
-        <Border x:Name="Grip" Margin="2" CornerRadius="4" Background="{DynamicResource MacStrongBorderBrush}"/>
-        <ControlTemplate.Triggers>
-         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource MacAccentBrush}"/></Trigger>
-         <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource MacAccentBrush}"/></Trigger>
-        </ControlTemplate.Triggers>
-       </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
-       <Track.IncreaseRepeatButton><RepeatButton x:Name="More" Command="ScrollBar.PageDownCommand" Template="{StaticResource TrackPage}" Focusable="False"/></Track.IncreaseRepeatButton>
-      </Track>
-      <ControlTemplate.Triggers>
-       <Trigger Property="Orientation" Value="Horizontal">
-        <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
-        <Setter TargetName="Less" Property="Command" Value="ScrollBar.PageLeftCommand"/>
-        <Setter TargetName="More" Property="Command" Value="ScrollBar.PageRightCommand"/>
-       </Trigger>
-      </ControlTemplate.Triggers>
-     </ControlTemplate>
-    </Setter.Value>
-   </Setter>
-   <Style.Triggers><Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="12"/></Trigger></Style.Triggers>
-  </Style>
+  <Style TargetType="ScrollBar" BasedOn="{StaticResource SlimBar}"/>
   <Style TargetType="Button" BasedOn="{StaticResource MacQuietButtonStyle}">
    <Setter Property="Padding" Value="9,5"/><Setter Property="MinWidth" Value="0"/>
   </Style>

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -106,7 +106,14 @@ namespace kirakira.WPF.Pages
             var ct = viewing.Token;
             RootPage.Current?.VideoOpened(true);
             Surface.Visibility = Visibility.Visible;
-            Viewer.Visibility = QueuePanel.Visibility = Visibility.Visible;
+            Viewer.Visibility = Visibility.Visible;
+            if (CinemaHeading.Visibility != Visibility.Collapsed)
+            {
+                QueueCard.Visibility = Visibility.Visible;
+                Cinema.Margin = new Thickness(18,16,0,16);
+            }
+            SetHeading(video.Title == video.Id ? "" : video.Title);
+            Intro.ScrollToTop();
             QueuePanel.DataContext = video;
             UpdateDraft(this,null!);
             RevealControls();
@@ -132,11 +139,17 @@ namespace kirakira.WPF.Pages
                 QueuePanel.DataContext = null;
                 video.Title = (string?)info["title"] ?? video.Title;
                 video.Byline = (string?)info.SelectToken("owner.name") ?? video.Byline;
-                video.Stats = $"{Compact(info.SelectToken("stat.view"))} 播放   ·   {info.SelectToken("stat.danmaku")} 弹幕   ·   {info.SelectToken("stat.reply")} 评论";
-                QueuePanel.DataContext = video;
+                if (!radio && !song && video.StartMs == 0)
+                {
+                    var saved = ReadProgress().FirstOrDefault(v=>v!=null && v.Id==video.Id && (video.PartId==0 || video.PartId==v.PartId));
+                    if (saved!=null && saved.StartMs>0 && (info["pages"] as JArray)?.Any(p=>(long?)p["cid"]==saved.PartId)==true)
+                    {
+                        video.PartId=saved.PartId;
+                        video.StartMs=saved.StartMs;
+                    }
+                }
                 var cid = SelectPart(video, info);
-                QueuePanel.DataContext = null;
-                QueuePanel.DataContext = video;
+                nextBookmark = DateTime.UtcNow.AddSeconds(25);
                 lastGoodTime=0;recoveries=0;resume = video.StartMs;
                 video.StartMs = 0;
                 video.PartId = cid;
@@ -150,15 +163,21 @@ namespace kirakira.WPF.Pages
                 FitSurface();
                 RadioAdd.IsEnabled = !radio;
                 SongAdd.IsEnabled = !song;
-                video.Stats = $"▷ {Compact(info.SelectToken("stat.view"))}    ☷ {info.SelectToken("stat.danmaku")}    ◷ {DateTimeOffset.FromUnixTimeSeconds((long?)info["pubdate"] ?? 0).LocalDateTime:yyyy-MM-dd HH:mm}";
-                QueuePanel.DataContext = null;
+                SetHeading((string?)info["title"] ?? video.Title, info);
+                video.Stats = VideoMeta.Text;
                 QueuePanel.DataContext = video;
                 Face.ImageSource = Picture((string?)info.SelectToken("owner.face"));
-                Description.Text = (string?)info["desc"] ?? "";
+                var description = ((string?)info["desc"] ?? "").Trim();
+                Description.Inlines.Clear();
+                EmojiText.Append(Description, description);
+                Description.Visibility = description.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                VideoInfo.Visibility = Description.Visibility;
+                _ = LoadVideoTags(video.Id, ct);
                 CountLabel.Text = (string?)info.SelectToken("stat.reply");
-                Likes.Text = (string?)info.SelectToken("stat.like");
-                Stars.Text = (string?)info.SelectToken("stat.favorite");
-                Shares.Text = (string?)info.SelectToken("stat.share");
+                likeCount = (long?)info.SelectToken("stat.like") ?? 0;
+                Likes.Text = Compact(likeCount);
+                Stars.Text = Compact(info.SelectToken("stat.favorite"));
+                Shares.Text = Compact(info.SelectToken("stat.share"));
                 LikeGlyph.Active=StarGlyph.Active=false;
                 _ = LoadVotes(ct);
                 _ = LoadExtras(ct);
@@ -178,7 +197,8 @@ namespace kirakira.WPF.Pages
         {
             "250"=>64, "400"=>80, "10000"=>116, "15000"=>120, "20000"=>120, "30000"=>126, _=>126
         };
-        private int PreferredVideoQuality()=>VideoQuality((DataContext as kirakira.Core.IRecorder)?.Config.Global.RecordingQuality);
+        private DateTime nextBookmark;
+        private int PreferredVideoQuality()=>preferences.Quality>0 && preferences.Quality<=127 ? preferences.Quality : VideoQuality((DataContext as kirakira.Core.IRecorder)?.Config.Global.RecordingQuality);
 
         private async Task RecoverStream(long cid,CancellationToken token)
         {
@@ -202,10 +222,17 @@ namespace kirakira.WPF.Pages
                         Quality.Items.Add(new ComboBoxItem { Content = $"{track["height"]}P", Tag = track });
                     var selected = tracks.FindIndex(t => (int?)t["id"] <= PreferredVideoQuality());
                     Quality.SelectedIndex = selected<0 ? tracks.Count-1 : selected;
+                    Quality.Visibility = Visibility.Visible;
                     switching = false;
                     for (int i=Quality.SelectedIndex;i<tracks.Count;i++)
                     {
-                        try { PlayTrack(tracks[i]); return; }
+                        try {
+                            PlayTrack(tracks[i]);
+                            switching = true;
+                            Quality.SelectedIndex = i;
+                            switching = false;
+                            return;
+                        }
                         catch(Exception) when(i+1<tracks.Count) { ct.ThrowIfCancellationRequested(); }
                     }
                 }
@@ -241,7 +268,7 @@ namespace kirakira.WPF.Pages
         private void ChangeQuality(object sender, SelectionChangedEventArgs e)
         {
             if (switching || Quality.SelectedItem is not ComboBoxItem item || item.Tag is not JToken track) return;
-            try { resume = Math.Max(0, player?.Time ?? 0); PlayTrack(track); preferences.Quality = (int?)track["id"] ?? 0; }
+            try { resume = Math.Max(0, player?.Time ?? 0); PlayTrack(track); preferences.Quality = (int?)track["id"] ?? 0; preferences.Save(false); }
             catch { ViewerHint.Text = "画质切换失败，请重试"; }
         }
 
@@ -258,6 +285,7 @@ namespace kirakira.WPF.Pages
                 using var media = new Media(engine.Value, url);
                 Quality.Items.Clear();
                 Quality.Items.Add("自动"); Quality.SelectedIndex = 0;
+                Quality.Visibility=Visibility.Visible;
                 BeginMedia(media);
             }
             catch (Exception ex) { if (!ct.IsCancellationRequested) ViewerHint.Text = "无法播放 · " + ex.Message; }
@@ -265,6 +293,7 @@ namespace kirakira.WPF.Pages
 
         private void BeginMedia(Media media)
         {
+                if (!IsLoaded || viewing == null || viewing.IsCancellationRequested) return;
                 ReleasePlayer();
                 media.AddOption(":network-caching=2400");
                 media.AddOption(":http-reconnect");
@@ -273,13 +302,25 @@ namespace kirakira.WPF.Pages
                 player = new LibVLCSharp.Shared.MediaPlayer(engine.Value);
                 player.EnableMouseInput=false;
                 player.EnableKeyInput=false;
-                Surface.MediaPlayer = player;
-                if (!player.Play(media)) throw new InvalidOperationException("播放器启动失败");
+                // Only cache the host. A LibVLC overlay window is closed on unload
+                // and cannot be shown again when the same feed page is revisited.
+                try
+                {
+                    var view = new LibVLCSharp.WPF.VideoView();
+                    Surface.Child = view;
+                    view.MediaPlayer = player;
+                    if (!player.Play(media)) throw new InvalidOperationException("播放器启动失败");
+                }
+                catch
+                {
+                    ReleasePlayer();
+                    throw;
+                }
                 player.Volume = (int)Volume.Value;
                 ratePending = preferences.Rate != 1;
                 ticker.Tick += VideoTick;
                 ticker.Start();
-                ViewerHint.Text = watching;
+                ViewerHint.Text = "";
                 CompositionTarget.Rendering += RenderFrame;
             keyHost=Window.GetWindow(this);
             if(keyHost!=null){
@@ -377,7 +418,12 @@ namespace kirakira.WPF.Pages
         {
             if (sender is not TextBlock label || label.DataContext is not Comment c) return;
             label.Inlines.Clear();
-            if (!c.Detail && c.Root != c.Id) label.Inlines.Add(new System.Windows.Documents.Run(c.Author + "：") { Foreground = Brushes.Gray });
+            if (!c.Detail && c.Root != c.Id)
+            {
+                var author = new System.Windows.Documents.Run(c.Author + "：");
+                author.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "MacTextSecondaryBrush");
+                label.Inlines.Add(author);
+            }
             foreach (var part in System.Text.RegularExpressions.Regex.Split(c.Body, @"(\[[^\]\r\n]{1,64}\])"))
             {
                 var emote = c.Emotes?[part] as JObject;
@@ -540,8 +586,12 @@ namespace kirakira.WPF.Pages
             }
             if (ratePending && mp.IsPlaying) { mp.SetRate(preferences.Rate); ratePending = false; }
             var now = Math.Max(0, mp.Time);
-            UpdateCaptions(now);
-            SoundToggle.Content = Volume.Value == 0 ? "\uE74F" : "\uE767";
+            if (VolumeGlyph.Active != (Volume.Value == 0))
+            {
+                VolumeGlyph.Active = Volume.Value == 0;
+                SoundMark.Data = System.Windows.Media.Geometry.Parse(VolumeGlyph.Active
+                    ? "M15,8 L22,15 M22,8 L15,15" : "M15,8 Q18,11.5 15,15 M18,4 Q25,11.5 18,19");
+            }
             SoundToggle.ToolTip = $"音量 {Volume.Value:0}% · 点击选择，滚轮调节";
             if ((DateTime.UtcNow - lastPointer).TotalSeconds >= 2) HideTransport();
             if (mp.State == VLCState.Ended && songActive) { AdvanceSong(1,true); return; }
@@ -555,12 +605,22 @@ namespace kirakira.WPF.Pages
             if (mp.Volume != (int)Volume.Value) mp.Volume = (int)Volume.Value;
             Progress.Maximum = Math.Max(1, mp.Length);
             if (!Progress.IsMouseCaptureWithin) Progress.Value = now;
-            ClockLabel.Text = FormatTime(now) + " / " + FormatTime(mp.Length);
+            ClockLabel.Text = CompactClock.Text = FormatTime(now) + " / " + FormatTime(mp.Length);
             if(lastPauseState!=mp.IsPlaying){
                 lastPauseState=mp.IsPlaying;
+                PlaybackGlyph.Active=mp.IsPlaying;
                 PauseMark.Data=System.Windows.Media.Geometry.Parse(mp.IsPlaying?"M0,0 H5 V18 H0 Z M11,0 H16 V18 H11 Z":"M0,0 L16,9 0,18 Z");
             }
-            if (resume > 0 && mp.IsSeekable && mp.IsPlaying) { mp.Time = resume; resume = 0; }
+            if (resume > 0 && mp.IsSeekable && mp.IsPlaying)
+            {
+                if(mp.Length<=0 || resume<mp.Length)mp.Time=resume;
+                resume=0;
+            }
+            if(mp.IsPlaying && resume==0 && !radioActive && !songActive && DateTime.UtcNow>=nextBookmark)
+            {
+                nextBookmark=DateTime.UtcNow.AddSeconds(25);
+                SaveProgress();
+            }
         }
 
         private readonly Stopwatch clock = new();
@@ -685,7 +745,7 @@ namespace kirakira.WPF.Pages
 
         private void TimelineHint(object sender, System.Windows.Input.MouseEventArgs e)
         {
-            var thumb=kirakira.WPF.Controls.AnniversaryTheme.Index==0?12:24;
+            var thumb=(double)Progress.FindResource("AnniversaryThumbSize");
             var fraction=(e.GetPosition(Progress).X-thumb/2)/Math.Max(1,Progress.ActualWidth-thumb);
             Progress.ToolTip=FormatTime((long)(Math.Max(0,Math.Min(1,fraction))*Progress.Maximum));
         }
@@ -781,7 +841,9 @@ namespace kirakira.WPF.Pages
         }
 
         private long contentId, authorId;
-        private string watching = "", coverUrl = "";
+        private int currentPageNumber;
+        private long likeCount;
+        private string coverUrl = "";
         private readonly Stack<Video> past = new(), future = new();
         private static ImageSource? Picture(string? url)
         {
@@ -798,7 +860,6 @@ namespace kirakira.WPF.Pages
         {
             lastPointer = DateTime.UtcNow;
             Transport.Visibility = Visibility.Visible;
-            SubtitleBox.Margin = new Thickness(16,0,16,84);
         }
 
         private void LeaveTransport(object sender, System.Windows.Input.MouseEventArgs e) => HideTransport();
@@ -807,7 +868,6 @@ namespace kirakira.WPF.Pages
             if (Transport.Visibility != Visibility.Visible || Transport.IsMouseCaptureWithin || Transport.IsMouseOver ||
                 DanDraft.IsKeyboardFocusWithin || Quality.IsDropDownOpen || activePopup?.IsOpen == true) return;
             Transport.Visibility = Visibility.Hidden;
-            SubtitleBox.Margin = new Thickness(16,0,16,24);
         }
         private void ShowTransport(object sender,System.Windows.Input.MouseEventArgs e) => RevealControls();
         private double previousVolume = 65;
@@ -827,25 +887,10 @@ namespace kirakira.WPF.Pages
             e.Handled = true;
             SendBullet(SendDan,e);
         }
-        private void ShowSubtitles(object sender,RoutedEventArgs e)
-        {
-            if (SubtitleMenu.Tag is not ComboBox box) return;
-            var menu = new ContextMenu { PlacementTarget = SubtitleMenu };
-            foreach (var item in box.Items)
-            {
-                var entry = new MenuItem { Header = item, IsChecked = Equals(item,box.SelectedItem) };
-                entry.Click += (_,__) => box.SelectedItem = item;
-                menu.Items.Add(entry);
-            }
-            menu.IsOpen = true;
-        }
-
         private void CinemaResize(object sender,SizeChangedEventArgs e)
         {
             if (QueuePanel == null) return;
-            QueuePanel.Width = Math.Min(380, Math.Max(258, e.NewSize.Width - 660));
-            DanComposer.Visibility = e.NewSize.Width < 850 ? Visibility.Collapsed : Visibility.Visible;
-            Quality.Width = e.NewSize.Width < 1000 ? 82 : 94;
+            QueuePanel.Width = Math.Round(Math.Min(352, Math.Max(268, e.NewSize.Width * .255)));
         }
         private void SwitchPanel(object sender,RoutedEventArgs e)
         {
@@ -855,13 +900,96 @@ namespace kirakira.WPF.Pages
             IntroTab.SetResourceReference(Control.ForegroundProperty, intro ? "MacAccentBrush" : "MacTextPrimaryBrush");
             CommentTab.SetResourceReference(Control.ForegroundProperty, intro ? "MacTextPrimaryBrush" : "MacAccentBrush");
         }
-        private void ExpandInfoClick(object sender,RoutedEventArgs e)
+        private void SetHeading(string title, JObject? info = null)
         {
-            var show = Description.Visibility != Visibility.Visible;
-            Description.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            ExpandInfo.Content = show ? "收起 ︿" : "展开 ﹀";
+            VideoHeading.Inlines.Clear();
+            EmojiText.Append(VideoHeading, title);
+            VideoHeading.ToolTip = title;
+            var meta = new List<string>();
+            if (long.TryParse((string?)info?.SelectToken("stat.view"), out var views))
+                meta.Add(Compact(views) + " 播放");
+            if (long.TryParse((string?)info?.SelectToken("stat.danmaku"), out var bullets))
+                meta.Add(Compact(bullets) + " 弹幕");
+            if ((long?)info?["pubdate"] is long time && time > 0)
+                meta.Add(DateTimeOffset.FromUnixTimeSeconds(time).LocalDateTime.ToString("yyyy-MM-dd HH:mm"));
+            VideoMeta.Text = string.Join("     ", meta);
         }
-        private void Wide(object sender,RoutedEventArgs e) => QueuePanel.Visibility = QueuePanel.IsVisible ? Visibility.Collapsed : Visibility.Visible;
+
+        private void OpenOriginalVideo(object sender, RoutedEventArgs e)
+        {
+            if (QueuePanel.DataContext is not Video video || string.IsNullOrEmpty(video.Id)) return;
+            var url = "https://www.bilibili.com/video/" + Uri.EscapeDataString(video.Id);
+            if (currentPageNumber > 1) url += "?p=" + currentPageNumber;
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception) { ViewerHint.Text = "无法打开浏览器"; }
+        }
+
+        private async Task LoadVideoTags(string id, CancellationToken ct)
+        {
+            try
+            {
+                var url = "https://api.bilibili.com/x/web-interface/view/detail/tag?bvid=" + Uri.EscapeDataString(id);
+                var result = JObject.Parse(await ReadVod(url, sessionCookie, ct));
+                if (ct.IsCancellationRequested || result["data"] is not JArray tags) return;
+                ShowVideoTags(tags.Select(tag => (string?)tag["tag_name"] ?? ""));
+            }
+            catch (Exception) { /* Tags are optional. Keep the description available. */ }
+        }
+
+        private void ShowVideoTags(IEnumerable<string> tags)
+        {
+            VideoTags.Children.Clear();
+            foreach (var tag in tags.Where(t => !string.IsNullOrWhiteSpace(t)).Distinct())
+            {
+                var text = new TextBlock { Text = tag, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 190, ToolTip = tag };
+                text.SetResourceReference(TextBlock.ForegroundProperty, "MacAccentTextBrush");
+                var chip = new Border { Child = text, Padding = new Thickness(9,0,9,0), Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(0,3,6,3) };
+                text.VerticalAlignment = VerticalAlignment.Center;
+                chip.SetResourceReference(Border.BackgroundProperty, "MacAccentSoftBrush");
+                VideoTags.Children.Add(chip);
+            }
+            if (VideoTags.Children.Count > 0) VideoInfo.Visibility = Visibility.Visible;
+        }
+
+        private void SetInfoExpanded(bool expanded)
+        {
+            Description.MaxHeight = expanded ? double.PositiveInfinity : 42;
+            VideoTags.MaxHeight = expanded ? double.PositiveInfinity : 30;
+            ExpandInfo.Content = expanded ? "收起" : "展开";
+        }
+
+        private void ExpandInfoClick(object sender,RoutedEventArgs e) => SetInfoExpanded(!double.IsInfinity(Description.MaxHeight));
+
+        private Visibility savedQueue;
+        private Thickness savedCinemaMargin;
+        private void VideoScreenClick(object sender, RoutedEventArgs e)
+        {
+            (Window.GetWindow(this) as NewMainWindow)?.RootPage.TogglePlayerScreen(SetVideoScreen);
+        }
+        private void SetVideoScreen(bool enabled)
+        {
+            CloseFlyout();
+            if (enabled)
+            {
+                savedQueue = QueueCard.Visibility;
+                savedCinemaMargin = Cinema.Margin;
+            }
+            QueueCard.Visibility = enabled ? Visibility.Collapsed : savedQueue;
+            CinemaHeading.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+            Backdrop.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
+            Cinema.Margin = enabled ? new Thickness(0) : savedCinemaMargin;
+            VideoScreenButton.ToolTip = enabled ? "退出窗口全屏 · Esc" : "窗口全屏";
+            if (enabled) Transport.Visibility = Visibility.Hidden;
+            else RevealControls();
+            Dispatcher.InvokeAsync(() => PositionOverlay(null, EventArgs.Empty), DispatcherPriority.Loaded);
+        }
+
+        private void Wide(object sender,RoutedEventArgs e)
+        {
+            bool hide = QueueCard.Visibility == Visibility.Visible;
+            QueueCard.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+            Cinema.Margin = new Thickness(18,16,hide ? 18 : 0,16);
+        }
         private double stageRatio;
         private void FitSurface()
         {
@@ -872,7 +1000,13 @@ namespace kirakira.WPF.Pages
         }
         private void StageResized(object sender, SizeChangedEventArgs e)
         {
-            if (Surface == null || VideoHitLayer == null) return;
+            if (Surface == null || VideoHitLayer == null || CompactClock == null) return;
+            var narrow = e.NewSize.Width < 540;
+            ClockLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+            CompactClock.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
+            WatchingLabel.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+            DanComposer.Visibility = e.NewSize.Width < 665 ? Visibility.Collapsed : Visibility.Visible;
+            Quality.Width = e.NewSize.Width < 695 ? 82 : 94;
             FitSurface();
             PositionOverlay(sender,e);
         }
@@ -898,8 +1032,8 @@ namespace kirakira.WPF.Pages
             var menu = new ContextMenu();
             foreach (var rate in new float[] { .5f,.75f,1,1.25f,1.5f,2 })
             {
-                var item = new MenuItem { Header = rate + "×" };
-                item.Click += (_,__) => { preferences.Rate = rate; player?.SetRate(rate); Speed.Content = rate + "×"; };
+                var item = new MenuItem { Header = rate + "×", IsChecked = preferences.Rate == rate };
+                item.Click += (_,__) => { preferences.Rate = rate; preferences.Save(false); player?.SetRate(rate); Speed.Content = rate + "×"; };
                 menu.Items.Add(item);
             }
             menu.PlacementTarget = Speed;
@@ -956,18 +1090,21 @@ namespace kirakira.WPF.Pages
                     var details = new StackPanel();
                     details.SetResourceReference(TextBlock.ForegroundProperty, "MacTextPrimaryBrush");
                     details.Children.Add(new TextBlock { Text = next.Title, FontSize = 14, TextWrapping = TextWrapping.Wrap, MaxHeight = 41, TextTrimming = TextTrimming.CharacterEllipsis });
-                    details.Children.Add(new TextBlock { Text = $"UP {rooms.FirstOrDefault(r=>r.Uid==next.Publisher)?.Name}\n▷ {next.PlayLabel}   ☷ {next.CommentsOnScreen}", Foreground = Brushes.Gray, FontSize = 12, Margin = new Thickness(0,5,0,0) });
+                    var secondary = new TextBlock { Text = $"{rooms.FirstOrDefault(r=>r.Uid==next.Publisher)?.Name}\n▷ {next.PlayLabel}   ☷ {next.CommentsOnScreen}", FontSize = 12, Margin = new Thickness(0,5,0,0) };
+                    secondary.SetResourceReference(TextBlock.ForegroundProperty, "MacTextSecondaryBrush");
+                    details.Children.Add(secondary);
                     line.Children.Add(details);
                     line.Cursor = System.Windows.Input.Cursors.Hand;
                     line.MouseLeftButtonUp += (sender,args) => { if(!rooms.Any(r=>r.Uid==next.Publisher))return; if (QueuePanel.DataContext is Video current) past.Push(current); future.Clear(); _ = StartVideo(next); };
                     Related.Children.Add(line);
+                    RelatedTitle.Visibility = Visibility.Visible;
                 }
             }
             catch { if (ct.IsCancellationRequested) return; }
             try
             {
                 var data = await Api($"web-interface/card?mid={authorId}",ct);
-                Fans.Text = $"{Compact(data["follower"])}粉丝 · {Compact(data["like_num"])}获赞";
+                Fans.Text = data["follower"] == null ? "" : $"{Compact(data["follower"])} 粉丝";
                 if ((bool?)data["following"] == true) Follow.Content = "已关注";
             }
             catch { if (ct.IsCancellationRequested) return; }
@@ -994,8 +1131,7 @@ namespace kirakira.WPF.Pages
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
                 catch (Exception) { /* optional metadata */ }
                 if (ct.IsCancellationRequested || archive != aid || part != contentId) return;
-                if (ViewerHint.Text == watching) ViewerHint.Text = next;
-                watching = next;
+                WatchingLabel.Text = next;
                 if (next.Length == 0) return;
                 try { await Task.Delay(TimeSpan.FromMinutes(1), ct); }
                 catch (OperationCanceledException) { return; }
@@ -1068,7 +1204,8 @@ namespace kirakira.WPF.Pages
                 if(ct.IsCancellationRequested)return;
                 if((string)button.Tag=="like"){
                     LikeGlyph.Active=!LikeGlyph.Active;
-                    if(long.TryParse(Likes.Text,out var count)) Likes.Text=Math.Max(0,count+(LikeGlyph.Active?1:-1)).ToString();
+                    likeCount = Math.Max(0, likeCount + (LikeGlyph.Active ? 1 : -1));
+                    Likes.Text = Compact(likeCount);
                 }
                 if (button == Follow) Follow.Content = "已关注";
                 ViewerHint.Text = "操作成功";
@@ -1103,7 +1240,11 @@ namespace kirakira.WPF.Pages
             ticker.Tick -= VideoTick;
             if (player != null)
             {
-                Surface.MediaPlayer = null;
+                if (Surface.Child is LibVLCSharp.WPF.VideoView view)
+                {
+                    view.MediaPlayer = null;
+                    Surface.Child = null;
+                }
                 var old = player;
                 player = null;
                 _ = Task.Run(() => { old.Stop(); old.Dispose(); });
@@ -1119,11 +1260,7 @@ namespace kirakira.WPF.Pages
             RadioAdd.Content = "＋ 轮播频道";
             if (category == "radio") ShowRadio();
             nextPart = null;
-            SubtitleMenu.Tag = null;
-            SubtitleMenu.Visibility = Visibility.Collapsed;
             PartsPanel.Children.Clear();
-            captionRows.Clear();
-            SubtitleBox.Visibility = Visibility.Collapsed;
             Surface.Visibility = Visibility.Hidden;
             if (viewing != null)
             {
@@ -1136,18 +1273,23 @@ namespace kirakira.WPF.Pages
             viewing = null;
             sessionCookie = "";
             ReleasePlayer();
+            currentPageNumber = 0;
             contentId = authorId = aid = 0;
-            ViewerHint.Text = watching = Fans.Text = CountLabel.Text = DanDraft.Text = "";
+            ViewerHint.Text = WatchingLabel.Text = Fans.Text = CountLabel.Text = DanDraft.Text = "";
             Face.ImageSource = null;
             Backdrop.Source = null;
             stageRatio = 0;
             Related.Children.Clear();
-            Description.Visibility = Visibility.Collapsed;
-            ExpandInfo.Content = "展开 ﹀";
+            VideoInfo.Visibility = RelatedTitle.Visibility = Visibility.Collapsed;
+            VideoTags.Children.Clear();
+            Description.Text = "";
+            Likes.Text = Stars.Text = Shares.Text = "";
+            SetInfoExpanded(false);
             Follow.Content = "＋ 关注";
             SendDan.IsEnabled = true;
             Speed.Content = "倍速";
             resume = 0;
+            Quality.Visibility=Visibility.Collapsed;
             streams = null;
             Quality.Items.Clear();
             TargetLabel.Text = "";
@@ -1166,7 +1308,7 @@ namespace kirakira.WPF.Pages
             lastTime = 0;
             Replies.Items.Clear();
             QueuePanel.DataContext = null;
-            ClockLabel.Text = "";
+            ClockLabel.Text = CompactClock.Text = "";
             Progress.Value = 0;
         }
     }

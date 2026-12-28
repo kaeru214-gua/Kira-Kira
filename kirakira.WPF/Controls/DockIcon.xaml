@@ -36,7 +36,7 @@
         </Border.Style>
         <Grid>
             <StackPanel VerticalAlignment="Center">
-                <ann:ThemeGlyph Icon="0" Active="{Binding IsActive, ElementName=Root}" HorizontalAlignment="Center"><StackPanel><ContentPresenter Content="{Binding Label, ElementName=Root}" ContentTemplate="{Binding ClientIcon, ElementName=Root}"
+                <ann:ThemeGlyph Icon="0" Active="{Binding IsActive, ElementName=Root}" HorizontalAlignment="Center"><ann:NavigationBody><StackPanel><ContentPresenter Content="{Binding Label, ElementName=Root}" ContentTemplate="{Binding ClientIcon, ElementName=Root}"
                                   HorizontalAlignment="Center" TextElement.Foreground="{Binding Path=(TextElement.Foreground), ElementName=Tile}">
                     <ContentPresenter.Style>
                         <Style TargetType="ContentPresenter">
@@ -62,7 +62,7 @@
                 <ui:PathIcon x:Name="Glyph" Width="23" Height="23" Style="{Binding IconStyle, ElementName=Root}"
                              Foreground="{Binding Path=(TextElement.Foreground), ElementName=Tile}" />
                 </Grid>
-                </StackPanel></ann:ThemeGlyph><TextBlock Text="{Binding Label, ElementName=Root}" MaxWidth="54" TextTrimming="CharacterEllipsis" FontSize="12" Margin="0,3,0,0" HorizontalAlignment="Center" />
+                </StackPanel></ann:NavigationBody></ann:ThemeGlyph><TextBlock Text="{Binding Label, ElementName=Root}" MaxWidth="54" TextTrimming="CharacterEllipsis" FontSize="12" Margin="0,1,0,0" HorizontalAlignment="Center" />
             </StackPanel>
             <Border x:Name="BadgeHost" Background="{DynamicResource MacDangerBrush}" CornerRadius="9" Padding="4,0"
                     HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed">

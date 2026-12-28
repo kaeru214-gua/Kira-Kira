@@ -23,7 +23,7 @@
                        Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap"
                        Text="kirakira 是独立开发的开源客户端，与哔哩哔哩及主播团队没有官方隶属关系。"/>
 
-            <Button Content="打开使用教程" HorizontalAlignment="Left" Margin="0,12,0,0"
+            <Button Style="{StaticResource MacAccentButtonStyle}" Content="打开使用教程" HorizontalAlignment="Left" Margin="0,12,0,0"
                     Padding="16,7" Click="Tutorial_Click"/>
 
             <!-- 录制、剪辑与公开投稿 -->

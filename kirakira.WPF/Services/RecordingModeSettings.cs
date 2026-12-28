@@ -13,6 +13,7 @@ namespace kirakira.WPF.Services
         public static readonly string ViewingDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), kirakiraVersion.ProfileName, "Viewing");
         private static string settingsFile = "";
+        public static bool HasSavedMode => File.Exists(settingsFile);
         public static string? RecordingDirectory { get; private set; }
         public static bool PlaybackModeEnabled { get; private set; } = true;
         public static bool AutoRecordEnabled => !PlaybackModeEnabled && Environment.GetEnvironmentVariable("KIRAKIRA_NO_BACKGROUND_TASKS")!="1";

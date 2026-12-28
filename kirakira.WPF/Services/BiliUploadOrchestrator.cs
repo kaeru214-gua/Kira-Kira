@@ -48,7 +48,28 @@ namespace kirakira.WPF.Services
     {
         private static readonly ILogger logger = Log.ForContext<BiliUploadOrchestrator>();
 
-        public async Task<string> UploadAsync(RecordingInfo info, string cookie, IProgress<string>? status, CancellationToken ct, UploadOverrides? overrides = null, IProgress<double>? fileProgress = null)
+        internal Action? RetryUpload { get; set; }
+        public async Task<string> UploadAsync(RecordingInfo info,string cookie,IProgress<string>? status,CancellationToken ct,UploadOverrides? overrides=null,IProgress<double>? fileProgress=null)
+        {
+            var board=new TaskBoard("上传",Path.GetFileName(info.FlvPath),info.FlvPath);
+            bool submitting=false;
+            try
+            {
+                var bv=await UploadRecording(info,cookie,
+                    new ClipReport<string>(s=>{board.Report(s);status?.Report(s);}),ct,overrides,
+                    new ClipReport<double>(p=>{board.Report(p);fileProgress?.Report(p);}),
+                    ()=>{submitting=true;board.Report("提交中");}).ConfigureAwait(false);
+                board.End("完成 · "+bv);
+                return bv;
+            }
+            catch(OperationCanceledException) when(ct.IsCancellationRequested){board.End("已取消");throw;}
+            catch(Exception ex){
+                board.End(submitting?"提交结果待核实，请检查投稿管理":"失败 · "+ex.Message,submitting?null:RetryUpload);
+                throw;
+            }
+        }
+
+        private async Task<string> UploadRecording(RecordingInfo info, string cookie, IProgress<string>? status, CancellationToken ct, UploadOverrides? overrides, IProgress<double>? fileProgress, Action committing)
         {
             var dir = Path.GetDirectoryName(info.FlvPath) ?? string.Empty;
             var baseName = Path.GetFileNameWithoutExtension(info.FlvPath);
@@ -153,6 +174,7 @@ namespace kirakira.WPF.Services
                 CloseDanmu = overrides?.CloseDanmu ?? false,
                 CloseReply = overrides?.CloseReply ?? false,
             };
+            committing();
             var (aid, bvid) = await this.SubmitWithCaptchaAsync(svc, payload, cookie).ConfigureAwait(false);
             logger.Information("[上传] 投稿成功 aid={Aid} bvid={Bvid}", aid, bvid);
 
@@ -161,7 +183,23 @@ namespace kirakira.WPF.Services
         }
 
         // Clips are independent exports. Never run the full-recording cleanup or append other files.
-        internal async Task<string> PublishClipsAsync(IReadOnlyList<string> paths, string cookie,
+        internal async Task<string> PublishClipsAsync(IReadOnlyList<string> paths,string cookie,UploadOverrides metadata,IProgress<string> status,
+            CancellationToken ct,Action beforeSubmit,IProgress<double>? transfer=null)
+        {
+            var board=new TaskBoard("上传",metadata.Title??"切片",string.Join("|",paths));
+            bool sent=false;
+            try
+            {
+                var result=await PublishCore(paths,cookie,metadata,new ClipReport<string>(s=>{board.Report(s);status.Report(s);}),ct,
+                    ()=>{beforeSubmit();sent=true;},new ClipReport<double>(p=>{board.Report(p);transfer?.Report(p);})).ConfigureAwait(false);
+                board.End("完成 · "+result);
+                return result;
+            }
+            catch(OperationCanceledException) when(ct.IsCancellationRequested){board.End("已取消");throw;}
+            catch(Exception ex){board.End(sent?"提交结果待核实，请检查投稿管理":"请在原切片页重试 · "+ex.Message);throw;}
+        }
+
+        private async Task<string> PublishCore(IReadOnlyList<string> paths, string cookie,
             UploadOverrides metadata, IProgress<string> status, CancellationToken ct, System.Action beforeSubmit, IProgress<double>? transfer = null)
         {
             if (paths.Count == 0 || string.IsNullOrWhiteSpace(metadata.Title)) throw new InvalidOperationException("缺少片段或标题");

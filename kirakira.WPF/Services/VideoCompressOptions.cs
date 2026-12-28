@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -121,42 +121,10 @@ namespace kirakira.WPF.Services
         private static string Num(int v) => v.ToString(CultureInfo.InvariantCulture);
         private static string Esc(string s) => s.Replace('\\', '/').Replace(":", "\\:").Replace("'", "\\'");
 
-        private List<string> BuildTokens(string input, string output, string? subtitlePath,
-            int sourceWidth, int sourceHeight)
+        private void AddVideoEncoder(List<string> a)
         {
-            var vf = new List<string>();
-
-            // 分辨率：auto = 按横/竖屏选规格；manual = 固定尺寸；source = 保持源尺寸
-            // 宽高规整为偶数（H.264 要求）
-            if (this.ResolveOutputSize(sourceWidth, sourceHeight) is { } size)
-            {
-                // 等比缩放后补边到目标尺寸：16:9 / 9:16 源正好铺满，其它比例不会被拉变形
-                vf.Add("scale=" + Num(size.W) + ":" + Num(size.H) + ":flags=" + ScaleFilter
-                       + ":force_original_aspect_ratio=decrease");
-                vf.Add("pad=" + Num(size.W) + ":" + Num(size.H) + ":(ow-iw)/2:(oh-ih)/2:color=black");
-            }
-            else
-            {
-                vf.Add("scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=" + ScaleFilter);
-            }
-
-            // 注：标准 FFmpeg 无 shanatonemap 滤镜；B 站源为 SDR，无需色调映射
-
-            if (!string.IsNullOrWhiteSpace(subtitlePath))
-                vf.Add("subtitles='" + Esc(subtitlePath!) + "'");
-
-            vf.Add("setsar=1/1");
-
-            var a = new List<string>
-            {
-                "-hide_banner", "-y",
-                "-hwaccel", "auto",
-                "-i", input,
-                "-vf", string.Join(",", vf),
-                "-af", "aresample=" + Num(SampleRate) + ":resampler=soxr",
-                "-c:v", VideoCodec,
-            };
-
+            a.Add("-c:v");
+            a.Add(VideoCodec);
             if (!string.IsNullOrWhiteSpace(Profile) && Profile != "none") { a.Add("-profile:v"); a.Add(Profile); }
             if (!string.IsNullOrWhiteSpace(Level) && !string.Equals(Level, "auto", StringComparison.OrdinalIgnoreCase)) { a.Add("-level:v"); a.Add(Level); }
             // The quick settings dialog also offers NVENC-only presets and tuning.
@@ -194,7 +162,76 @@ namespace kirakira.WPF.Services
                     }
                     break;
             }
+        }
 
+        // The join filter already sets size, frame rate and timestamps. Reuse
+        // compression's encoder, but preserve the highest source bitrate, without adding another scale or fps filter.
+        internal VideoCompressOptions ForJoin(int highestKbps, bool hardware)
+        {
+            if (highestKbps <= 0) throw new ArgumentOutOfRangeException(nameof(highestKbps));
+            var o = (VideoCompressOptions)MemberwiseClone();
+            o.VideoBitrateKbps = highestKbps;
+            o.RateMode = "bitrate";
+            o.VideoCodec = hardware ? "h264_nvenc" : "libx264";
+            if (o.Profile != "baseline" && o.Profile != "main" && o.Profile != "high")
+                o.Profile = "high";
+            if (!hardware || !System.Text.RegularExpressions.Regex.IsMatch(o.VideoPreset ?? "", "^p[1-7]$"))
+                o.VideoPreset = hardware ? "p4" : "veryfast";
+            if (o.VideoTune != "ll" && o.VideoTune != "ull") o.VideoTune = "hq";
+            if (!hardware) o.VideoTune = "";
+            o.Level = "auto";
+            return o;
+        }
+
+        internal string JoinEncoderArguments(double fps)
+        {
+            var args = new List<string>();
+            AddVideoEncoder(args);
+            // Do not carry a B-frame reordering delay across splice points.
+            args.Add("-bf:v"); args.Add("0");
+            if (KeyframeInterval > 0)
+            {
+                args.Add("-g:v");
+                args.Add(Num(Math.Max(1, (int)Math.Round(KeyframeInterval * fps))));
+            }
+            return string.Join(" ", args);
+        }
+
+        private List<string> BuildTokens(string input, string output, string? subtitlePath,
+            int sourceWidth, int sourceHeight)
+        {
+            var vf = new List<string>();
+
+            // 分辨率：auto = 按横/竖屏选规格；manual = 固定尺寸；source = 保持源尺寸
+            // 宽高规整为偶数（H.264 要求）
+            if (this.ResolveOutputSize(sourceWidth, sourceHeight) is { } size)
+            {
+                // 等比缩放后补边到目标尺寸：16:9 / 9:16 源正好铺满，其它比例不会被拉变形
+                vf.Add("scale=" + Num(size.W) + ":" + Num(size.H) + ":flags=" + ScaleFilter
+                       + ":force_original_aspect_ratio=decrease");
+                vf.Add("pad=" + Num(size.W) + ":" + Num(size.H) + ":(ow-iw)/2:(oh-ih)/2:color=black");
+            }
+            else
+            {
+                vf.Add("scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=" + ScaleFilter);
+            }
+
+            // 注：标准 FFmpeg 无 shanatonemap 滤镜；B 站源为 SDR，无需色调映射
+
+            if (!string.IsNullOrWhiteSpace(subtitlePath))
+                vf.Add("subtitles='" + Esc(subtitlePath!) + "'");
+
+            vf.Add("setsar=1/1");
+
+            var a = new List<string>
+            {
+                "-hide_banner", "-y",
+                "-hwaccel", "auto",
+                "-i", input,
+                "-vf", string.Join(",", vf),
+                "-af", "aresample=" + Num(SampleRate) + ":resampler=soxr",
+            };
+            AddVideoEncoder(a);
             if (Fps > 0) { a.Add("-r:v"); a.Add(Num(Fps)); }
             if (!string.IsNullOrWhiteSpace(FpsMode)) { a.Add("-fps_mode"); a.Add(FpsMode); }
 

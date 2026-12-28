@@ -621,9 +621,8 @@ namespace kirakira.WPF.Pages
                     this.AutoUploadStageText.Text = string.IsNullOrEmpty(s.Stage) ? "空闲" : s.Stage;
                 this.AutoUploadProgress.Value = s.Percent;
                 this.AutoUploadResultText.Text = s.Result;
-                this.AutoUploadResultText.Foreground = s.IsError
-                    ? System.Windows.Media.Brushes.Red
-                    : System.Windows.Media.Brushes.ForestGreen;
+                this.AutoUploadResultText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty,
+                    s.IsError ? "MacDangerBrush" : "MacSuccessBrush");
             }
             catch { }
         }
@@ -889,7 +888,16 @@ namespace kirakira.WPF.Pages
             var progress = new Progress<string>(s => this.UploadStatusText.Text = s);
             try
             {
-                var bvid = await new BiliUploadOrchestrator().UploadAsync(info, session.Cookie, progress, CancellationToken.None, overrides);
+                var sender=new BiliUploadOrchestrator();
+                sender.RetryUpload=()=>{
+                    if(TaskBoard.Busy || BiliUploadQueue.Instance.IsRunning){MessageBox.Show("请等待当前任务结束");return;}
+                    var dir=System.IO.Path.GetDirectoryName(info.FlvPath)??"";
+                    if(UploadHistoryStore.Contains(info.RoomId,dir,System.IO.Path.GetFileNameWithoutExtension(info.FlvPath)))
+                    {MessageBox.Show("该录播已有投稿记录，请先核对稿件");return;}
+                    _=RunUploadAsync(info,overrides);
+                };
+                var bvid = await sender.UploadAsync(info, session.Cookie, progress, CancellationToken.None, overrides,
+                    new Progress<double>(p=>UploadProgress.Value=p));
                 this.UploadProgress.Value = 100;
                 this.UploadStatusText.Text = "投稿成功: " + bvid;
                 MessageBox.Show("投稿成功: " + bvid, "B站上传", MessageBoxButton.OK, MessageBoxImage.Information);

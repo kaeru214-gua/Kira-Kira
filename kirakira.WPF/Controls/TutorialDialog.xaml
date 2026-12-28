@@ -1,4 +1,4 @@
-﻿<Window x:Class="kirakira.WPF.Controls.TutorialDialog"
+<Window x:Class="kirakira.WPF.Controls.TutorialDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="使用说明"
@@ -62,12 +62,12 @@
                 </Border>
                 <ScrollViewer x:Name="Reader" VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="Sections" Margin="0,0,16,10">
-<TextBlock Style="{StaticResource TutorialHeading}" Text="01   先选模式，再添加主播"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="扫码登录后，读到本页底部再确认。只看直播选「观看」，需要保存视频选「录制」并指定有足够空间的文件夹。以后可以在设置里切换。"/>
+<TextBlock Style="{StaticResource TutorialHeading}" Text="01   观看与录制"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="首次使用时，关闭教程后再选择模式。只看直播选「观看」，需要保存视频选「录制」并指定有足够空间的文件夹。以后可以在设置里切换。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="首次导入只列出能确认属于虚拟区的关注。取消全选后点头像挑选，也可以跳过，在首页「添加房间」粘贴房间号或直播链接。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="02   直播间画质和弹幕"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点房间卡片进入直播间。左下角的画质按钮显示实际播放档位。点它可选杜比、4K、2K、原画、蓝光或超清。默认先尝试最高档，所选画质不可用时自动向下降档。例如选杜比，但最高只能播原画，按钮就显示「原画」。观看画质不会改变录制设置。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点弹幕开关可快速显示或隐藏弹幕。旁边的弹幕设置可调整字号、密度和显示区域。点 SC 可设置醒目留言的位置和透明度。面板从按钮上方展开，点画面空白处收起。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点房间卡片进入直播间。右下角的画质按钮显示实际播放档位。点它可选杜比、4K、2K、原画、蓝光或超清。默认先尝试最高档，所选画质不可用时自动向下降档。例如选杜比，但最高只能播原画，按钮就显示「原画」。观看画质不会改变录制设置。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点弹幕开关可快速显示或隐藏弹幕。旁边的弹幕设置可调整字号、密度和显示区域。左侧圆箭头用于重连，喇叭调节音量。右侧相机用于截图，点 SC 可设置醒目留言的位置和透明度。留言框随内容伸缩，最宽为画面的三分之一。点右下角的窗口全屏键可收起聊天栏，再点一次或按 Esc 恢复。面板从按钮上方展开，点画面空白处收起。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="监控室最多同时显示九路直播。拖动画面换位，单击进入房间。推荐页可浏览已添加主播的投稿，刷新可换一批。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="03   录制和回看"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在设置中切换到录制模式，选择保存目录和录制画质。首次启用会准备离线环境，请等准备完成。房间卡片显示「监控中」表示等待开播，显示「录制中」才开始保存视频。日程表可跳过指定场次。"/>
@@ -82,23 +82,24 @@
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="精华标签结合语音与弹幕提示候选段落。需要精细复听或摘要，可在「设置 → 模型管理」下载模型。多人说话时请对照原声确认。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「工具箱 → 歌舞切片」中点「扫描留存录播」分析已有文件。首次建议关闭自动投稿，先核对曲名、表演者、起止点和歌词。画面已有歌词时可直接使用原片。识别不确定的片段会留在列表中等待复核。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="06   合并断流前后的录播和弹幕"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「工具箱 → 录播修复」点「多段录播修复」，按时间顺序拖入同一场的各段视频。开启自动去重后，软件比对全片音画，重叠部分优先保留质量较高的片段。请在时间轴核对衔接处再点「导出 MP4」。预览画质和倍速不改变导出效果。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="录播合并的进度条显示导出进度。导出期间可以切到其他页面，正在进行的自动压制会让出资源，导出结束后继续。查看整批进度时，在任务列表内滚动。选中任务点「停止」可保留任务，点「取消」会把它移出队列。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「工具箱 → 录播修复」点「多段录播修复」，按时间顺序拖入同一场的各段视频。开启自动去重后，软件比对全片音画，重叠部分优先保留质量较高的片段。请在时间轴核对衔接处再点「导出 MP4」。预览画质和倍速不改变导出效果。合并导出统一使用所有素材中最高的视频码率，不向上取整，优先使用 NVIDIA 独显，初始化失败时改用 CPU。最后封装时直接复制已压好的视频。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在工具箱顶部的「任务中心」查看录制、压制、上传和合并进度。失败时按提示重试。投稿结果不明确时先检查稿件，避免重复提交。录播合并的进度条显示导出进度。导出期间可以切到其他页面，正在进行的自动压制会让出资源，导出结束后继续。查看整批进度时，在任务列表内滚动。选中任务点「停止」可保留任务，点「取消」会把它移出队列。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="弹幕请单独处理。在「工具箱 → 弹幕合并」拖入同场多个 XML 文件，程序按录制时间排列并去重。请保留原文件中的录制开始时间。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="07   视频播放与主播主页"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="移动鼠标显示播放控制条。拖动进度条、输入弹幕或调整画质时，控制条会保持显示。在看人数仅在平台返回有效数据时显示。登录后可点赞、收藏，点「转发」复制视频链接。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点视频右侧的头像或名字，进入这位投稿者的主页。在「投稿」底部点「更多投稿」继续浏览。「动态」只显示本周一至今的内容。点「返回播放」回到原视频。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="直播和视频都可以点右下角的全屏键，画面会铺满窗口内容区，保留顶部导航和左侧栏。按 Esc 或再次点击退出。移动鼠标显示播放控制条，点清晰度可选画质，点「倍速」调整速度。拖动进度条、输入弹幕或调整画质时，控制条会保持显示。普通视频会续播上次没看完的部分，并记住你选的倍速和画质。没有对应画质时自动选择可用档位。窗口较小时，播放时间移到进度条上方。窗口足够宽且平台返回有效数据时显示在看人数。登录后可点赞、收藏，点「转发」复制视频链接。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点「打开原视频」可在浏览器中查看当前投稿。右侧「视频简介」可展开全文和标签。点视频右侧的头像或名字，进入这位投稿者的主页。在「投稿」底部点「更多投稿」继续浏览。「动态」只显示本周一至今的内容。点「返回播放」回到原视频。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点动态正文进入详情，点「展开回复」查看对话。点配图查看原图，首次保存时选择文件夹，之后自动沿用。需要换位置，点「另选目录并保存」。多图动态可用左右方向键切换，点「保存全部」保存整组原图。按 Esc 返回。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="08   外观和更新"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在常规设置的「图标主题」里预览并选择 KiraKira、贝拉、嘉然或乃琳。播放进度条和交互按钮跟随主题，工具和信息页面使用对应配色。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在常规设置的「图标主题」中，点击普通、贝拉、嘉然或乃琳的图标即可切换。播放进度条和交互按钮跟随主题，工具和信息页面使用对应配色。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在常规设置开启「按时间切换深浅色」，每天 07:00 切换浅色，19:00 切换深色。手动切换会保留至下一时段。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="启动时自动检查更新，也可到「关于」手动检查。从 2.0.6 起，在应用内更新会等当前文件压制完再安装。重启后继续剩余队列，恢复上次工作页和录播合并用的素材、预览位置。录制、导出或上传时请先等任务结束。暂停的压制请先继续或停止。"/>
-<Border Background="{DynamicResource MacFieldBrush}" CornerRadius="8" Padding="14,10" Margin="0,8,0,4"><TextBlock Style="{StaticResource TutorialText}" Foreground="{DynamicResource MacTextPrimaryBrush}" Text="你已经读到这里了。首次使用请选择下方模式。想重看某一步，打开「设置 → 声明 → 打开使用教程」。"/></Border></StackPanel>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「设置 → 常规设置」按分类或关键词查找选项。「直播间备份与恢复」可导出房间号或导入列表。恢复只补入缺少的房间。「设置 → 日志」可以搜索房间号、筛选和复制错误。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="应用内更新会先在本机备份配置。安装失败时会尝试回退程序，并询问是否恢复设置。启动时自动检查更新，也可到「关于」手动检查。从 2.0.6 起，在应用内更新会等当前文件压制完再安装。重启后继续剩余队列，恢复上次工作页和录播合并用的素材、预览位置。录制、导出或上传时请先等任务结束。暂停的压制请先继续或停止。"/>
+<Border Background="{DynamicResource MacFieldBrush}" CornerRadius="8" Padding="14,10" Margin="0,8,0,4"><TextBlock Style="{StaticResource TutorialText}" Foreground="{DynamicResource MacTextPrimaryBrush}" Text="你已经读到这里了。首次使用时，关闭教程后将提示选择模式。想重看某一步，打开「设置 → 声明 → 打开使用教程」。"/></Border></StackPanel>
 </ScrollViewer>
             </DockPanel>
 
-            <StackPanel x:Name="Modes" Orientation="Horizontal" Grid.Row="2" VerticalAlignment="Center">
-<RadioButton Content="观看模式" IsChecked="True" Margin="0,0,24,0"/><RadioButton x:Name="Recording" Content="录制模式"/></StackPanel>
-<Button x:Name="Confirm" Style="{DynamicResource MacAccentButtonStyle}" Grid.Row="2" Content="确认并开始使用" Width="156" Height="34"
+            <Button x:Name="Skip" Grid.Row="2" Style="{DynamicResource MacQuietButtonStyle}" Content="稍后再读" HorizontalAlignment="Left" Click="Close_Click"/>
+<Button x:Name="Confirm" Style="{DynamicResource MacAccentButtonStyle}" Grid.Row="2" Content="关闭教程" Width="156" Height="34"
                     HorizontalAlignment="Right" Click="Close_Click"/>
         </Grid>
     </Border>

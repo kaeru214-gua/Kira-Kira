@@ -42,9 +42,9 @@ namespace kirakira.WPF.Pages
         internal event EventHandler BackRequested;
         internal Action<string> ReportState;
         internal Action<double?> ReportExport;
-        void ShowExportProgress(double percent){
+        void ShowExportProgress(double percent,string phase="正在导出"){
             Work.Value=Math.Max(Work.Value,Math.Min(99,percent));
-            JoinPercent.Text=$"正在导出  {Math.Floor(Work.Value)}%";
+            JoinPercent.Text=$"{phase}  {Math.Floor(Work.Value)}%";
             JoinPercent.Visibility=Visibility.Visible;
             ReportExport?.Invoke(Work.Value);
         }
@@ -352,8 +352,10 @@ namespace kirakira.WPF.Pages
         async void Save(object s,RoutedEventArgs e){
             if(plan==null || scan!=null || export!=null)return;
             var save=new Microsoft.Win32.SaveFileDialog{Filter="MP4|*.mp4",FileName=Path.GetFileNameWithoutExtension(paths[0])+"-拼接.mp4",InitialDirectory=Path.GetDirectoryName(paths[0])};
-            if(save.ShowDialog(Window.GetWindow(this))!=true)return;
+            if(save.ShowDialog(Window.GetWindow(this)??Application.Current.MainWindow)!=true)return;
             string target=save.FileName;
+            var board=new TaskBoard("合并",Path.GetFileName(target),"join");
+            var original=plan;
             StopVideo();Empty.Text="正在导出";
             using var job=CancellationTokenSource.CreateLinkedTokenSource(VideoCompressService.ClosingToken, CancellationToken.None);
             export=job;
@@ -368,15 +370,35 @@ namespace kirakira.WPF.Pages
             try{
                 var token=job.Token;
                 var snapshot=plan;
-                var progress=new Progress<double>(percent=>{if(export==job)ShowExportProgress(percent);});
+                string phase="正在导出";
+                var progress=new Progress<double>(percent=>{
+                    if(export!=job)return;
+                    ShowExportProgress(percent,phase);
+                    board.Report(percent);
+                    board.Report(phase);
+                });
                 await Task.Run(()=>VideoCompressService.RunRepair(
                     ()=>OverlapJoin.Join(snapshot,target,token,msg=>Dispatcher.BeginInvoke(new Action(()=>{
-                        if(export==job)Status.Text=msg+"  ·  可切换页面";
+                        if(export!=job)return;
+                        Status.Text=msg+"  ·  可切换页面";
+                        if(msg.StartsWith("正在封装") || msg.StartsWith("正在核对")){
+                            phase=msg.StartsWith("正在封装")?"正在封装":"正在核对";
+                            ShowExportProgress(Work.Value,phase);
+                            board.Report(msg);
+                            ReportState?.Invoke(msg);
+                        }
                     })),progress),token));
                 output=target;OpenFolder.Visibility=Visibility.Visible;
                 Status.Text="导出完成 · "+target;
-            }catch(OperationCanceledException){Status.Text="已取消导出";}
-            catch(Exception ex){Status.Text="导出失败 · "+ex.Message;}
+                board.End("完成 · "+target);
+            }catch(OperationCanceledException){Status.Text="已取消导出";board.End(Status.Text);}
+            catch(Exception ex){
+                Status.Text="导出失败 · "+ex.Message;
+                board.End(Status.Text,()=>{
+                    if(!ReferenceEquals(original,plan)||scan!=null||export!=null){MessageBox.Show("合并素材已更改或任务正在运行，请回录播修复页确认");return;}
+                    Save(s,e);
+                });
+            }
             finally{
                 export=null;Empty.Text="点击播放继续预览";
                 Export.IsEnabled=Library.IsEnabled=Detect.IsEnabled=Play.IsEnabled=Speed.IsEnabled=Quality.IsEnabled=true;

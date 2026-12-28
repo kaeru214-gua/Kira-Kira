@@ -52,7 +52,7 @@
                     <DataGridTemplateColumn Header="状态" Width="100">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding StatusText}" Foreground="{Binding StatusBrush}"
+                                <TextBlock Text="{Binding StatusText}" Style="{StaticResource QueueStatusLabel}"
                                            VerticalAlignment="Center"/>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
@@ -193,7 +193,7 @@
                                 </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate><DataTemplate>
                                     <DockPanel Margin="0,6">
-                                        <TextBlock DockPanel.Dock="Right" Width="118" VerticalAlignment="Center" TextAlignment="Right" Text="{Binding StatusText}" Foreground="{Binding StatusBrush}"/>
+                                        <TextBlock DockPanel.Dock="Right" Width="118" VerticalAlignment="Center" TextAlignment="Right" Text="{Binding StatusText}" Style="{StaticResource QueueStatusLabel}"/>
                                         <TextBlock DockPanel.Dock="Right" Margin="12,0" Text="{Binding DurationText}" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
                                         <TextBlock DockPanel.Dock="Left" Margin="0,0,12,0" Text="{Binding Edition}" Foreground="{DynamicResource MacAccentBrush}"/>
                                         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FilePath}"/>

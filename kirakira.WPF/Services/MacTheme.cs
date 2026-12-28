@@ -71,17 +71,21 @@ namespace kirakira.WPF.Services
                 Set("MacTextSecondaryBrush", textSecondary);
                 Set("MacTextTertiaryBrush", textTertiary);                Set("MacAccentBrush", Accent);
                 bool themed=kirakira.WPF.Controls.AnniversaryTheme.Index!=0;
-                Set("MacAccentTextBrush", themed ? ReadableAccent(Accent,IsDark) : Accent);
+                Set("MacAccentTextBrush", ReadableAccent(Accent,IsDark));
                 app.Resources["VideoKnobBrush"]=themed ? Brushes.Transparent : new SolidColorBrush(Accent);
                 app.Resources["AnniversaryPlayBrush"]=themed ? new SolidColorBrush(Accent) : Brushes.Transparent;
-                app.Resources["AnniversaryThumbSize"]=themed?32d:12d;
+                app.Resources["AnniversaryThumbSize"]=themed?42d:12d;
+                app.Resources["VideoControlAccent"]=new SolidColorBrush(kirakira.WPF.Controls.AnniversaryTheme.Index switch {
+                    1=>Color.FromRgb(255,155,135),2=>Color.FromRgb(255,169,206),3=>Color.FromRgb(165,194,255),_=>Colors.White });
+                app.Resources["VideoProgressOverlap"]=new Thickness(0,0,themed?-21:-6,0);
+                app.Resources["VideoElapsedBrush"]=themed?app.Resources["VideoControlAccent"]:app.Resources["MacAccentBrush"];
                 app.Resources["AnniversaryThumbOpacity"]=1d;
-                app.Resources["AnniversaryTrackSize"]=themed?32d:18d;
+                app.Resources["AnniversaryTrackSize"]=themed?42d:18d;
                 Set("MacAccentSoftBrush", Color.FromArgb(0x26, Accent.R, Accent.G, Accent.B));
                 Set("MacOnAccentBrush", ContrastForeground(Accent));
-                Set("MacDangerBrush", Color.FromRgb(0xFF, 0x45, 0x3A));
-                Set("MacSuccessBrush", Color.FromRgb(0x30, 0xD1, 0x58));
-                Set("MacWarningBrush", Color.FromRgb(0xFF, 0x9F, 0x0A));
+                Set("MacDangerBrush", ReadableAccent(Color.FromRgb(0xFF, 0x45, 0x3A), IsDark));
+                Set("MacSuccessBrush", ReadableAccent(Color.FromRgb(0x30, 0xD1, 0x58), IsDark));
+                Set("MacWarningBrush", ReadableAccent(Color.FromRgb(0xFF, 0x9F, 0x0A), IsDark));
 
                 var acrylic = AppearanceManager.Current.UseAcrylic;
                 Set("MacContentBrush", IsDark ? Color.FromRgb(0x17, 0x18, 0x1A) : Color.FromRgb(0xFF, 0xFF, 0xFF));

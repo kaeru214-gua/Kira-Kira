@@ -71,6 +71,16 @@ namespace kirakira.WPF.Controls
             ToolStrip.SizeChanged += (_,__) => PositionOptions();
             StreamRate.DataContext = room;
             this.Unloaded += Window_Closing;
+            if (!preview)
+            {
+                VideoOverlay.MouseMove += (_,__) => { if (liveScreen) ShowScreenTools(); };
+                hideScreenTools.Tick += (_,__) =>
+                {
+                    if (ToolStrip.IsMouseOver || ToolStrip.IsMouseCaptureWithin || optionAnchor != null) return;
+                    ToolStrip.Visibility = Visibility.Hidden;
+                    hideScreenTools.Stop();
+                };
+            }
             SizeChanged += (_, args) =>
             {
                 if (isPreview) return;
@@ -446,6 +456,7 @@ namespace kirakira.WPF.Controls
                 _ = this.Dispatcher.BeginInvoke(new Action(() => this.SetStatus(text)));
                 return;
             }
+            if (text == "直播中") SetPlayIcon(true);
             this.StatusText.Text = text;
             this.StatusText.ToolTip = text;
             this.StatusText.Visibility = text == "直播中" || string.IsNullOrWhiteSpace(text)
@@ -687,8 +698,48 @@ namespace kirakira.WPF.Controls
         private void PlayButton_Click(object sender, RoutedEventArgs e)
         {
             if (this.player == null) return;
-            if (this.player.IsPlaying) { this.player.Pause(); PauseLiveIcon.Data = Geometry.Parse("M6,3 L21,12 6,21Z"); }
-            else { this.player.Play(); PauseLiveIcon.Data = Geometry.Parse("M6,4 H10 V20 H6Z M14,4 H18 V20 H14Z"); }
+            bool play = !player.IsPlaying;
+            if (play) player.Play(); else player.Pause();
+            SetPlayIcon(play);
+        }
+
+        private void SetPlayIcon(bool playing)
+        {
+            LivePlayGlyph.Active = playing;
+            PauseLiveIcon.Data = Geometry.Parse(playing ? "M0 0H5V18H0Z M11 0H16V18H11Z" : "M0 0L16 9 0 18Z");
+        }
+
+        private bool liveScreen, chatWasOpen;
+        private readonly System.Windows.Threading.DispatcherTimer hideScreenTools = new()
+        {
+            Interval = TimeSpan.FromSeconds(2)
+        };
+
+        private void ShowScreenTools()
+        {
+            ToolStrip.Visibility = Visibility.Visible;
+            hideScreenTools.Stop();
+            hideScreenTools.Start();
+        }
+
+        private void LiveScreenClick(object sender, RoutedEventArgs e)
+        {
+            if (isPreview || editing) return;
+            (Window.GetWindow(this) as NewMainWindow)?.RootPage.TogglePlayerScreen(SetLiveScreen);
+        }
+
+        private void SetLiveScreen(bool enabled)
+        {
+            CloseOptions();
+            liveScreen = enabled;
+            // Fully transparent pixels pass mouse events through VLC's overlay.
+            VideoOverlay.Background = enabled ? new SolidColorBrush(Color.FromArgb(2,0,0,0)) : Brushes.Transparent;
+            if (enabled) chatWasOpen = ChatPanel.Visibility == Visibility.Visible;
+            SetChatVisible(!enabled && chatWasOpen);
+
+            LiveScreenButton.ToolTip = enabled ? "退出窗口全屏 · Esc" : "窗口全屏";
+            hideScreenTools.Stop();
+            ToolStrip.Visibility = enabled ? Visibility.Hidden : Visibility.Visible;
         }
 
         private readonly bool isPreview;
@@ -782,16 +833,13 @@ namespace kirakira.WPF.Controls
         }
         internal event Action<Button>? MenuRequested;
         private void MoreLive(object sender,RoutedEventArgs e) => MenuRequested?.Invoke((Button)sender);
-        private void FullscreenButton_Click(object sender, RoutedEventArgs e) => ToggleChat();
-        internal void ToggleChat()
+        private void SetChatVisible(bool visible)
         {
-            bool hide = ChatPanel.Visibility == Visibility.Visible;
+            bool hide = !visible;
             ChatWidth.Width = new GridLength(hide ? 0 : PanelWidth);
 
             TopHeight.Height = new GridLength(hide ? 0 : 44);
             TopBar.Visibility = ChatPanel.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
-            FullscreenButtonIcon.Data = hide ? Geometry.Parse("M16,5 L9,12 16,19") : Geometry.Parse("M8,5 L15,12 8,19");
-            FullscreenButton.ToolTip = hide ? "展开聊天" : "收起聊天";
         }
 
         private void ToggleDan(object sender, RoutedEventArgs e)
@@ -888,8 +936,8 @@ namespace kirakira.WPF.Controls
 
         private void ResizeSc(double width)
         {
-            double available=Math.Max(0,width-24);
-            ScViewport.Width=Math.Min(available,Math.Min(520,Math.Max(340,width*.35)));
+            // Bound the entire column, including the scrollbar, to the video area.
+            ScViewport.MaxWidth = Math.Floor(width / 3);
         }
 
         private void ScScrolled(object sender, ScrollChangedEventArgs e)
@@ -931,6 +979,10 @@ namespace kirakira.WPF.Controls
                 Background = new SolidColorBrush(SuperColor((double)message.Price)),
                 CornerRadius = new CornerRadius(6), Margin = new Thickness(0,4,0,0),Child=panel
             };
+            // Each message sizes to its own text and follows the chosen edge,
+            // even when another message fills the available column.
+            card.SetBinding(HorizontalAlignmentProperty,
+                new System.Windows.Data.Binding(nameof(HorizontalAlignment)) { Source = ScViewport });
             ScStack.Children.Add(card);
             try { await Task.Delay(TimeSpan.FromSeconds(message.KeepTime > 0 ? Math.Min(86400,message.KeepTime) : 30), cts.Token); }
             catch (OperationCanceledException) { return; }
@@ -980,6 +1032,7 @@ namespace kirakira.WPF.Controls
         private void SetVolume(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (player != null) player.Volume = (int)e.NewValue;
+            if (LiveVolumeGlyph != null) LiveVolumeGlyph.Active = e.NewValue == 0;
             if (MuteButton != null) MuteButtonIcon.Data = e.NewValue == 0 ? Geometry.Parse("M2,9 H6 L12,4 V20 L6,15 H2 Z M16,9 L22,15 M16,15 L22,9") : Geometry.Parse("M2,9 H6 L12,4 V20 L6,15 H2 Z M16,8 Q20,12 16,16 M19,5 Q26,12 19,19");
         }
         internal event Action? CaptureRequested;
@@ -1037,6 +1090,8 @@ namespace kirakira.WPF.Controls
 
         private void Window_Closing(object? sender, RoutedEventArgs e)
         {
+            hideScreenTools.Stop();
+            if (liveScreen) (Application.Current.MainWindow as NewMainWindow)?.RootPage.ExitPlayerScreen();
             ResetRate();
             if (!isPreview)
                 new PlaybackPreferences
