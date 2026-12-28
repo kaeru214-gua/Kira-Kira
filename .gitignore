@@ -59,3 +59,7 @@ history-*.json
 **/SurfacePower.cs
 **/SurfaceMeter.cs
 **/SurfaceLocal/
+
+# Keep non-distributed test and legacy web trees out of the desktop repository
+/test/
+/webui/
