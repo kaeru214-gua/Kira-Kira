@@ -9,25 +9,25 @@
     Title="更新提示"
     PrimaryButtonText="知道了"
     DefaultButton="Primary">
-    <StackPanel MaxWidth="560">
-        <TextBlock x:Name="HeaderText" FontSize="18" FontWeight="Bold"
+    <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto"><StackPanel Margin="0,0,12,0" MaxWidth="560" TextElement.Foreground="{DynamicResource MacTextPrimaryBrush}">
+        <TextBlock x:Name="HeaderText" Foreground="{DynamicResource MacAccentTextBrush}" FontSize="18" FontWeight="Bold"
                    FontFamily="{DynamicResource MacFontFamily}" TextWrapping="Wrap"/>
 
-        <TextBlock x:Name="IntroText" Margin="0,10,0,0" FontSize="14"
+        <TextBlock x:Name="IntroText" LineHeight="23" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,10,0,0" FontSize="14"
                    FontFamily="{DynamicResource MacFontFamily}" TextWrapping="Wrap"/>
 
         <ItemsControl x:Name="ItemsControl" Margin="0,2,0,0">
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                    <TextBlock Margin="0,6,0,0" FontSize="14" TextWrapping="Wrap" FontFamily="{DynamicResource MacFontFamily}">
+                    <TextBlock Margin="0,10,0,0" LineHeight="22" FontSize="14" TextWrapping="Wrap" FontFamily="{DynamicResource MacFontFamily}">
                         <Run Text="• "/><Run Text="{Binding Mode=OneWay}"/>
                     </TextBlock>
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <Border BorderThickness="0,1,0,0" BorderBrush="#22000000" Margin="0,14,0,0" Padding="0,12,0,0">
+        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource MacSeparatorBrush}" Margin="0,14,0,0" Padding="0,12,0,0">
             <TextBlock x:Name="FooterText" FontSize="13" FontFamily="{DynamicResource MacFontFamily}" TextWrapping="Wrap"/>
         </Border>
-    </StackPanel>
+    </StackPanel></ScrollViewer>
 </ui:ContentDialog>

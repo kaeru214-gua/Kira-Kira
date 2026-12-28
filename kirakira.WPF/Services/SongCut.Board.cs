@@ -9,8 +9,30 @@ using Newtonsoft.Json;
 
 namespace kirakira.WPF.Services
 {
-    public sealed partial class SongCut
+    public sealed partial class SongCut : System.ComponentModel.INotifyPropertyChanged
     {
+        public sealed class Meter
+        {
+            public string Text {get;}
+            public double Value {get;}
+            public System.Windows.Visibility Visible {get;}
+            public System.Windows.Visibility Bar {get;}
+            internal Meter(string phase,double? value){
+                Value=Math.Max(0,Math.Min(100,value??0));
+                Text=value.HasValue?$"{phase}   {Math.Floor(Value)}%":phase;
+                Visible=string.IsNullOrEmpty(phase)?System.Windows.Visibility.Collapsed:System.Windows.Visibility.Visible;
+                Bar=value.HasValue?Visible:System.Windows.Visibility.Collapsed;
+            }
+        }
+        volatile Meter meter=new Meter("",null);
+        public Meter Transfer=>meter;
+        public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
+        internal void ShowTransfer(string phase="",double? value=null){
+            meter=new Meter(phase,value);
+            PropertyChanged?.Invoke(this,new System.ComponentModel.PropertyChangedEventArgs(nameof(Transfer)));
+        }
+        internal static SongCut CardFor(string input)=>Board.Values.FirstOrDefault(c=>string.Equals(c.Saved,input,StringComparison.OrdinalIgnoreCase));
+
         internal static readonly ConcurrentDictionary<string,SongCut> Board=new ConcurrentDictionary<string,SongCut>(StringComparer.OrdinalIgnoreCase);
         internal string Source="", Stem="", Note="", Rendered="", PreparedAss="";
         internal volatile bool Ready, Processing, Ignored;

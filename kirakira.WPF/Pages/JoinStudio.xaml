@@ -131,7 +131,8 @@
   </Border>
   <DockPanel Grid.Row="3" Margin="3,7,2,0">
    <Button x:Name="OpenFolder" DockPanel.Dock="Right" Click="Reveal" Content="打开文件夹" Visibility="Collapsed"/>
-   <ProgressBar x:Name="Work" DockPanel.Dock="Right" Visibility="Collapsed" Width="128" Height="5" Style="{StaticResource MacProgressBarStyle}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+   <TextBlock x:Name="JoinPercent" DockPanel.Dock="Right" Visibility="Collapsed" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
+   <ProgressBar x:Name="Work" DockPanel.Dock="Right" Visibility="Collapsed" Width="158" Height="6" Style="{StaticResource MacProgressBarStyle}" VerticalAlignment="Center" Margin="10,0,0,0"/>
    <TextBlock x:Name="Status" Style="{StaticResource Muted}" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" Text="支持 FLV、MP4、MKV、TS、MOV 和 WebM"/>
   </DockPanel>
  </Grid>

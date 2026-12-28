@@ -122,7 +122,9 @@ namespace kirakira.WPF.Pages
             try
             {
                 var data = await AccountData("https://api.bilibili.com/x/web-interface/card?mid="+session.Uid,session,token);
-                Metrics.Text = $"{data["archive_count"],5}          {data.SelectToken("card.attention"),5}          {data["follower"],5}\n投稿            关注            粉丝";
+                Metric0.Text = data["archive_count"]?.ToString() ?? "—";
+                Metric1.Text = data.SelectToken("card.attention")?.ToString() ?? "—";
+                Metric2.Text = data["follower"]?.ToString() ?? "—";
             }
             catch { }
         }
@@ -156,7 +158,7 @@ namespace kirakira.WPF.Pages
             var token = accountRequest.Token;
             SpaceStatus.Text = "正在读取…";
             var list = new StackPanel();
-            Metrics.Text = "";
+            Metric0.Text = Metric1.Text = Metric2.Text = "—";
             _ = MetricsAsync(account,token);
             AccountSearch.Clear();
             foreach (Button button in ProfileNav.Children)

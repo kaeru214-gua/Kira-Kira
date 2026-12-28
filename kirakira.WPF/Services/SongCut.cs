@@ -184,15 +184,25 @@ namespace kirakira.WPF.Services
                 EmbeddedLyrics=lyrics.Length>0;
                 if(lyrics.Length>0) File.WriteAllText(ass,lyrics,Encoding.UTF8);
                 string filter=lyrics.Length>0?" -vf ass="+id+".ass":"";
-                Run(dir,$"-ss {Start} -i \"{file}\" -t {End-Start} -map 0:v:0 -map 0:a:0"+filter+
+                string phase=live && lyrics.Length==0?"正在导出":"正在导出 · 压制中";
+                ShowTransfer(phase,0);
+                Run(dir,$"-stats_period 0.25 -progress pipe:1 -nostats -ss {Start} -i \"{file}\" -t {End-Start} -map 0:v:0 -map 0:a:0"+filter+
                     (live && lyrics.Length==0 ? " -c:v copy" : " -c:v libx264 -threads 6 -preset veryfast -crf 18 -pix_fmt yuv420p") +
                     $" -c:a aac -b:a 192k -movflags +faststart {id}.mp4",
-                    s=>s.CopyTo(Stream.Null),token);
+                    s=>{
+                        using var reader=new StreamReader(s,Encoding.UTF8,false,4096,true);
+                        double previous=0;
+                        while(reader.ReadLine() is string line)
+                            if(line.StartsWith("out_time_us=") && long.TryParse(line.Substring(12),out var us)){
+                                previous=Math.Max(previous,Math.Min(99d,us/10000d/(End-Start)));
+                                ShowTransfer(phase,previous);
+                            }
+                    },token);
                 token.ThrowIfCancellationRequested();
                 if(new FileInfo(tmp).Length<1024) throw new IOException("片段为空");
                 File.Move(tmp,output);
             }
-            finally { File.Delete(tmp); File.Delete(ass); }
+            finally { ShowTransfer(); File.Delete(tmp); File.Delete(ass); }
         }
         public bool Conflicting;
         public string Kind="待确认", Track="", Saved="";
@@ -397,12 +407,12 @@ namespace kirakira.WPF.Services
             }
             public void Accept(SongCut cut) { through=cut.End; }
         }
-        public static Task<string> PublishAsync(string output,UploadOverrides options,IProgress<string> progress,CancellationToken token,Action beforeSubmit)
+        public static Task<string> PublishAsync(string output,UploadOverrides options,IProgress<string> progress,CancellationToken token,Action beforeSubmit,IProgress<double> transfer=null)
         {
             if(string.IsNullOrWhiteSpace(options.Source)) throw new ArgumentException("未知房间号");
             var cookie=UserSessionStore.Load()?.Cookie;
             if(string.IsNullOrWhiteSpace(cookie)) throw new InvalidOperationException("请先登录哔哩哔哩");
-            return new BiliUploadOrchestrator().PublishClipsAsync(new[]{output},cookie,options,progress,token,beforeSubmit);
+            return new BiliUploadOrchestrator().PublishClipsAsync(new[]{output},cookie,options,progress,token,beforeSubmit,transfer);
         }
     }
 }

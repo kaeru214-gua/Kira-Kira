@@ -588,11 +588,13 @@ namespace kirakira.WPF.Services
                         if(SongCut.IsLyricTask(item.SubtitlePath) && (!File.Exists(item.SubtitlePath) ||
                             !File.ReadLines(item.SubtitlePath!).Any(x=>x.StartsWith("Dialogue:"))))
                             throw new InvalidDataException("歌词文件缺失或无有效字幕");
+                        var songCard=SongCut.Performance(item.FilePath,item.SubtitlePath)?SongCut.CardFor(item.FilePath):null;
                         var encoding = VideoCompressService.RunAsync(
                             options, item.FilePath, partial, item.SubtitlePath,
                             p =>
                             {
                                 lock (sync) { if(activeItem!=item)return; progress = p; currentPercent = p.Percent; }
+                                songCard?.ShowTransfer("正在导出 · 压制中",Math.Min(99,p.Percent));
                                 this.NotifyProgress();
                                 this.Tick?.Invoke(this, p);
                             }, token);
@@ -764,6 +766,13 @@ namespace kirakira.WPF.Services
 
         private void SetStatus(CompressFileItem item, string status, bool synchronous = false)
         {
+            if(SongCut.Performance(item.FilePath,item.SubtitlePath) && SongCut.CardFor(item.FilePath) is SongCut card){
+                if(status=="压制中" && !item.Stopped)card.ShowTransfer("正在导出 · 压制中",0);
+                else {
+                    card.ShowTransfer();
+                    if(status=="失败" || item.Stopped)card.Mark(item.Stopped?"已停止压制":"压制失败");
+                }
+            }
             var app = Application.Current;
             if (app != null && !app.Dispatcher.CheckAccess())
             {

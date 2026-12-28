@@ -41,6 +41,13 @@ namespace kirakira.WPF.Pages
 
         internal event EventHandler BackRequested;
         internal Action<string> ReportState;
+        internal Action<double?> ReportExport;
+        void ShowExportProgress(double percent){
+            Work.Value=Math.Max(Work.Value,Math.Min(99,percent));
+            JoinPercent.Text=$"正在导出  {Math.Floor(Work.Value)}%";
+            JoinPercent.Visibility=Visibility.Visible;
+            ReportExport?.Invoke(Work.Value);
+        }
         string output;
         public JoinStudio(){
             InitializeComponent();
@@ -353,6 +360,7 @@ namespace kirakira.WPF.Pages
             Status.Text="正在准备导出，压制任务将暂时暂停";
             ReportState?.Invoke("正在后台导出，点击查看进度");
             Work.IsIndeterminate=false;Work.Value=0;Work.Visibility=Visibility.Visible;
+            ShowExportProgress(0);
             OpenFolder.Visibility=Visibility.Collapsed;
             PrevCut.IsEnabled=NextCut.IsEnabled=false;
             Export.IsEnabled=Library.IsEnabled=Detect.IsEnabled=Play.IsEnabled=Speed.IsEnabled=Quality.IsEnabled=false;
@@ -360,7 +368,7 @@ namespace kirakira.WPF.Pages
             try{
                 var token=job.Token;
                 var snapshot=plan;
-                var progress=new Progress<double>(percent=>{if(export==job)Work.Value=percent;});
+                var progress=new Progress<double>(percent=>{if(export==job)ShowExportProgress(percent);});
                 await Task.Run(()=>VideoCompressService.RunRepair(
                     ()=>OverlapJoin.Join(snapshot,target,token,msg=>Dispatcher.BeginInvoke(new Action(()=>{
                         if(export==job)Status.Text=msg+"  ·  可切换页面";
@@ -372,7 +380,8 @@ namespace kirakira.WPF.Pages
             finally{
                 export=null;Empty.Text="点击播放继续预览";
                 Export.IsEnabled=Library.IsEnabled=Detect.IsEnabled=Play.IsEnabled=Speed.IsEnabled=Quality.IsEnabled=true;
-                Cancel.Visibility=Work.Visibility=Visibility.Collapsed;
+                Cancel.Visibility=Work.Visibility=JoinPercent.Visibility=Visibility.Collapsed;
+                ReportExport?.Invoke(null);
                 ReportState?.Invoke(Status.Text);
                 Draw();
             }

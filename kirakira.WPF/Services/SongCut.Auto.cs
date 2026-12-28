@@ -317,33 +317,42 @@ namespace kirakira.WPF.Services
                 var cover=MakeCover(output,Path.GetDirectoryName(input),(string.IsNullOrWhiteSpace(job.Cast)?Anchor(job.Source):job.Cast)+" · "+job.Kind,job.Track,Room(job.Source),true,CancellationToken.None);
                 if(cover==null){RequestReview(receipt,"封面生成失败，请检查切片。");return;}
                 meta.CoverPath=cover;
-                var card=Board.Values.FirstOrDefault(c=>c.Saved==input);
+                var card=CardFor(input);
                 if(card!=null){card.Rendered=output;card.Mark(job.Upload?"压制完成 · 等待投稿":"压制完成");}
                 if(!job.Upload){File.Delete(manifest);return;}
                 if(!job.Manual && (!config.AutoPerformances || !config.PublishPerformances)){card?.Mark("已压制 · 自动投稿已关闭");return;}
                 bool reserved=false;
                 try
                 {
-                    var bv=await PublishAsync(output,meta,new Progress<string>(msg=>Log.Information("歌切 {Message}",msg)),CancellationToken.None,()=>{
+                    var stage=new ClipReport<string>(msg=>{
+                        Log.Information("歌切 {Message}",msg);
+                        if(!msg.StartsWith("上传片段",StringComparison.Ordinal))card?.ShowTransfer(msg);
+                    });
+                    var bytes=new ClipReport<double>(pct=>card?.ShowTransfer("正在上传",pct));
+                    card?.ShowTransfer("正在上传",0);
+                    var bv=await PublishAsync(output,meta,stage,CancellationToken.None,()=>{
                         if(!SameOwner(job.OwnerUid) || (!job.Manual && (!VideoCompressSettings.Current.PublishPerformances || !VideoCompressSettings.Current.AutoPerformances))) throw new OperationCanceledException();
                         using(var stream=new FileStream(receipt,FileMode.CreateNew))
                         using(var writer=new StreamWriter(stream))writer.Write("提交结果待核对");
                         reserved=true;
-                    });
+                    },bytes);
                     if(!string.IsNullOrWhiteSpace(bv)) {File.WriteAllText(receipt,bv);File.Delete(manifest);if(card!=null){card.Submitted=true;card.Mark("已投稿 · "+bv);}}
-                    else RequestReview(receipt,"投稿响应缺少 BV 号，请核对创作中心。");
+                    else {card?.Mark("投稿结果待核对");RequestReview(receipt,"投稿响应缺少 BV 号，请核对创作中心。");}
                 }
                 catch(ArchiveRejectedException)
                 {
                     // Only a definite rejection may release our own reservation.
+                    card?.Mark("投稿未通过，请检查投稿信息");
                     if(reserved)ReleaseRejected(receipt);
                     throw;
                 }
                 catch
                 {
+                    card?.Mark(reserved?"投稿结果待核对":"上传未完成，请检查任务");
                     if(reserved)CanResumeSubmission(receipt);
                     throw;
                 }
+                finally { card?.ShowTransfer(); }
             });
         }
     }

@@ -127,8 +127,11 @@
             </Border>
             <Border Background="{DynamicResource MacCardBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="18,12">
                 <DockPanel>
-                    <ComboBox x:Name="IconThemeChoice" DockPanel.Dock="Right" Width="164" VerticalAlignment="Center" AutomationProperties.Name="图标主题">
-                        <ComboBoxItem Content="原版"/><ComboBoxItem Content="贝拉 · 六周年"/><ComboBoxItem Content="嘉然 · 六周年"/><ComboBoxItem Content="乃琳 · 六周年"/>
+                    <ComboBox x:Name="IconThemeChoice" DockPanel.Dock="Right" Width="188" VerticalAlignment="Center" AutomationProperties.Name="图标主题">
+                        <ComboBoxItem><StackPanel Orientation="Horizontal"><Image Source="/kirakira.WPF;component/Resources/AppIcons/original.round.png" Width="24" Height="24" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/><TextBlock Text="KiraKira" VerticalAlignment="Center"/></StackPanel></ComboBoxItem>
+                        <ComboBoxItem><StackPanel Orientation="Horizontal"><Image Source="/kirakira.WPF;component/Resources/AppIcons/bella.round.png" Width="24" Height="24" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/><TextBlock Text="贝拉 · 六周年" VerticalAlignment="Center"/></StackPanel></ComboBoxItem>
+                        <ComboBoxItem><StackPanel Orientation="Horizontal"><Image Source="/kirakira.WPF;component/Resources/AppIcons/diana.round.png" Width="24" Height="24" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/><TextBlock Text="嘉然 · 六周年" VerticalAlignment="Center"/></StackPanel></ComboBoxItem>
+                        <ComboBoxItem><StackPanel Orientation="Horizontal"><Image Source="/kirakira.WPF;component/Resources/AppIcons/eileen.round.png" Width="24" Height="24" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/><TextBlock Text="乃琳 · 六周年" VerticalAlignment="Center"/></StackPanel></ComboBoxItem>
                     </ComboBox>
                     <StackPanel VerticalAlignment="Center"><TextBlock FontWeight="SemiBold" Text="图标主题"/><TextBlock Margin="0,4,8,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Text="切换字标、图标与播放器控件，立即生效。"/></StackPanel>
                 </DockPanel>

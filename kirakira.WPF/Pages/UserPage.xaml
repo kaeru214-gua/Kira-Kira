@@ -72,12 +72,25 @@
             </Grid.RowDefinitions>
 
             <StackPanel>
-                <Grid Height="124">
+                <Grid Height="106">
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="AccountColumn" Width="0" MaxWidth="248"/></Grid.ColumnDefinitions>
-                    <Border Background="{DynamicResource MacDockBrush}" CornerRadius="6" Padding="30,0">
+                    <Border Background="{DynamicResource MacCardBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="22,0">
                         <DockPanel>
                             <Image x:Name="AvatarImage" Width="66" Height="66" Stretch="UniformToFill"><Image.Clip><EllipseGeometry Center="33,33" RadiusX="33" RadiusY="33"/></Image.Clip></Image>
-                            <TextBlock DockPanel.Dock="Right" x:Name="Metrics" LineHeight="26" FontSize="15" VerticalAlignment="Center" TextAlignment="Center" Margin="10,0,24,0" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
+                            <UniformGrid DockPanel.Dock="Right" x:Name="Metrics" Rows="1" Columns="3" VerticalAlignment="Center" Margin="12,0,0,0">
+                                <StackPanel MinWidth="72" Margin="5,0">
+                                    <TextBlock x:Name="Metric0" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="{DynamicResource MacAccentTextBrush}"/>
+                                    <TextBlock Text="投稿" FontSize="12" Margin="0,4,0,0" HorizontalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                                </StackPanel>
+                                <StackPanel MinWidth="72" Margin="5,0">
+                                    <TextBlock x:Name="Metric1" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="{DynamicResource MacAccentTextBrush}"/>
+                                    <TextBlock Text="关注" FontSize="12" Margin="0,4,0,0" HorizontalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                                </StackPanel>
+                                <StackPanel MinWidth="72" Margin="5,0">
+                                    <TextBlock x:Name="Metric2" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="{DynamicResource MacAccentTextBrush}"/>
+                                    <TextBlock Text="粉丝" FontSize="12" Margin="0,4,0,0" HorizontalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                                </StackPanel>
+                            </UniformGrid>
                             <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
                                 <TextBlock x:Name="UsernameText" TextTrimming="CharacterEllipsis" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
                                 <TextBlock x:Name="UidText" TextTrimming="CharacterEllipsis" Margin="0,7,0,0" Foreground="{DynamicResource MacTextSecondaryBrush}"/>

@@ -207,10 +207,10 @@
             <ScrollViewer x:Name="Intro" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="20,16,20,12">
                     <DockPanel>
-                        <Ellipse Height="44" Width="44" Margin="0,0,12,0"><Ellipse.Fill><ImageBrush x:Name="Face" Stretch="UniformToFill"/></Ellipse.Fill></Ellipse>
+                        <Button Style="{StaticResource Flat}" Padding="0" Margin="0,0,12,0" Click="OpenCreator" ToolTip="查看主播主页" AutomationProperties.Name="主播主页"><Ellipse Height="44" Width="44"><Ellipse.Fill><ImageBrush x:Name="Face" Stretch="UniformToFill"/></Ellipse.Fill></Ellipse></Button>
                         <Button DockPanel.Dock="Right" Content="＋ 关注" x:Name="Follow" Click="Social" Tag="follow" Style="{StaticResource MacAccentButtonStyle}" Width="88" Height="31"/>
                         <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Byline}" FontSize="14" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
+                            <Button Style="{StaticResource Flat}" Padding="0" HorizontalAlignment="Left" Click="OpenCreator" ToolTip="查看主播主页"><TextBlock Text="{Binding Byline}" FontSize="14" TextTrimming="CharacterEllipsis"/></Button>
                             <TextBlock x:Name="Fans" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,4,0,0"/>
                         </StackPanel>
                     </DockPanel>
@@ -223,9 +223,9 @@
                     <TextBlock x:Name="Description" Visibility="Collapsed" Margin="0,10" TextWrapping="Wrap" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
                     <UniformGrid Rows="1" Margin="0,16,0,15">
                         <Button Style="{StaticResource Flat}" Tag="like" Click="Social" ToolTip="点赞" Padding="1,4"><StackPanel><ann:ThemeGlyph x:Name="LikeGlyph" Icon="8" GlyphSize="23" HorizontalAlignment="Center"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource Playerlike}"/></ann:ThemeGlyph><TextBlock x:Name="Likes" Text="点赞" HorizontalAlignment="Center" Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/></StackPanel></Button>
-                        <Button Tag="coin" Click="Social" ToolTip="投币" Padding="1,4"><Button.Style><Style TargetType="Button" BasedOn="{StaticResource Flat}"><Setter Property="Foreground" Value="{DynamicResource MacTextSecondaryBrush}"/><Style.Triggers><DataTrigger Binding="{Binding Vote}" Value="2"><Setter Property="Foreground" Value="{DynamicResource MacAccentTextBrush}"/></DataTrigger></Style.Triggers></Style></Button.Style><StackPanel><ann:ThemeGlyph x:Name="CoinGlyph" Icon="9" GlyphSize="23" HorizontalAlignment="Center"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource Playercoin}"/></ann:ThemeGlyph><TextBlock x:Name="Coins" Text="投币" HorizontalAlignment="Center" Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/></StackPanel></Button>
+
                         <Button Style="{StaticResource Flat}" Tag="fav" Click="Social" ToolTip="收藏" Padding="1,4"><StackPanel><ann:ThemeGlyph x:Name="StarGlyph" Icon="10" GlyphSize="23" HorizontalAlignment="Center"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource Playerfav}"/></ann:ThemeGlyph><TextBlock x:Name="Stars" Text="收藏" HorizontalAlignment="Center" Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/></StackPanel></Button>
-                        <Button Style="{StaticResource Flat}" Tag="share" Click="Social" ToolTip="复制链接" Padding="1,4"><StackPanel><ann:ThemeGlyph Icon="11" GlyphSize="23" HorizontalAlignment="Center"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource Playershare}"/></ann:ThemeGlyph><TextBlock x:Name="Shares" Text="复制链接" HorizontalAlignment="Center" Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/></StackPanel></Button>
+                        <Button Style="{StaticResource Flat}" Tag="share" Click="Social" ToolTip="转发 · 复制视频链接" Padding="1,4"><StackPanel><ann:ThemeGlyph Icon="11" GlyphSize="23" HorizontalAlignment="Center"><Path Style="{StaticResource PlayerIcon}" Data="{StaticResource Playershare}"/></ann:ThemeGlyph><TextBlock x:Name="Shares" Text="转发" HorizontalAlignment="Center" Margin="0,8,0,0" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/></StackPanel></Button>
                     </UniformGrid>
                     <Border Background="{DynamicResource MacControlBrush}" Height="1"/>
                     <WrapPanel Margin="0,8,0,0" Visibility="Collapsed">
@@ -306,8 +306,29 @@
                 </DockPanel>
             </Grid>
         </DockPanel>
-        <DockPanel Background="Black" MouseMove="ShowTransport" ui:ThemeManager.RequestedTheme="Dark" TextElement.Foreground="White">
-            <StackPanel DockPanel.Dock="Bottom" x:Name="Transport" Margin="13,0,13,0">
+        <Grid x:Name="VideoStage" Background="#101117" ClipToBounds="True" SizeChanged="StageResized">
+            <Image x:Name="Backdrop" Stretch="UniformToFill" Opacity=".38" Margin="-36" IsHitTestVisible="False">
+                <Image.Effect><BlurEffect Radius="32" RenderingBias="Performance"/></Image.Effect>
+            </Image>
+                        <vlc:VideoView x:Name="Surface" HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True" SnapsToDevicePixels="True"/>
+            <TextBlock Text="{Binding Text, ElementName=ViewerHint}" Foreground="White" Margin="20,16" VerticalAlignment="Top" IsHitTestVisible="False" TextWrapping="Wrap">
+                <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                    <DataTrigger Binding="{Binding IsOpen, ElementName=VideoOverlay}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                </Style.Triggers></Style></TextBlock.Style>
+            </TextBlock>
+            <Popup x:Name="VideoOverlay" Placement="Relative" PlacementTarget="{Binding ElementName=VideoStage}" AllowsTransparency="True" StaysOpen="True" Focusable="False"><Grid x:Name="VideoHitLayer" Background="#04000000" MouseMove="ShowTransport" MouseLeave="LeaveTransport" PreviewKeyDown="PlayerKeyDown" PreviewKeyUp="PlayerKeyUp" Focusable="True">
+                <Border Background="Transparent" MouseLeftButtonDown="SurfaceClick"/>
+                <Canvas x:Name="DanLayer" ClipToBounds="True" IsHitTestVisible="False"/>
+                <Border x:Name="SubtitleBox" Background="#A6000000" CornerRadius="4" Padding="8,3" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16,0,16,24" IsHitTestVisible="False">
+                    <TextBlock x:Name="Caption" Foreground="White" FontSize="19" TextAlignment="Center" TextWrapping="Wrap"/>
+                </Border>
+                <TextBlock x:Name="ViewerHint" Foreground="White" IsHitTestVisible="False" Margin="20,16" VerticalAlignment="Top" TextTrimming="CharacterEllipsis"/>
+            <StackPanel x:Name="Transport" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" ui:ThemeManager.RequestedTheme="Dark" TextElement.Foreground="White">
+                <StackPanel.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#00090A10" Offset="0"/><GradientStop Color="#CC090A10" Offset="1"/>
+                </LinearGradientBrush></StackPanel.Background>
+                <Border Height="20" IsHitTestVisible="False"/>
+                <StackPanel Margin="13,0,13,4">
                 <Slider Height="{DynamicResource AnniversaryTrackSize}" ToolTipService.InitialShowDelay="80" ToolTipService.Placement="Mouse" MouseMove="TimelineHint" x:Name="Progress" IsMoveToPointEnabled="True" PreviewKeyDown="SeekKey" PreviewMouseLeftButtonUp="SeekEnd">
                     <Slider.Template>
                         <ControlTemplate TargetType="Slider">
@@ -321,7 +342,7 @@
                                     </Track.DecreaseRepeatButton>
                                     <Track.Thumb>
                                         <Thumb x:Name="Knob" Height="{DynamicResource AnniversaryThumbSize}" Width="{DynamicResource AnniversaryThumbSize}" Cursor="Hand" Opacity="{DynamicResource AnniversaryThumbOpacity}">
-                                            <Thumb.Template><ControlTemplate TargetType="Thumb"><ann:ThemeGlyph Icon="53" GlyphSize="24"><Ellipse Width="12" Height="12" Fill="{DynamicResource MacAccentBrush}"/></ann:ThemeGlyph></ControlTemplate></Thumb.Template>
+                                            <Thumb.Template><ControlTemplate TargetType="Thumb"><ann:ThemeGlyph Icon="53" GlyphSize="32"><Ellipse Width="12" Height="12" Fill="{DynamicResource VideoKnobBrush}"/></ann:ThemeGlyph></ControlTemplate></Thumb.Template>
                                         </Thumb>
                                     </Track.Thumb>
                                     <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Opacity="0"/></Track.IncreaseRepeatButton>
@@ -364,15 +385,41 @@
                     </DockPanel></Border>
                 </DockPanel>
             </StackPanel>
-            <Grid><vlc:VideoView x:Name="Surface" UseLayoutRounding="True" SnapsToDevicePixels="True"/>
-            <Popup x:Name="VideoOverlay" Placement="Relative" PlacementTarget="{Binding ElementName=Surface}" AllowsTransparency="True" StaysOpen="True" Focusable="False"><Grid x:Name="VideoHitLayer" Background="#04000000" MouseMove="ShowTransport" PreviewMouseLeftButtonDown="SurfaceClick" Focusable="True">
-                <Canvas x:Name="DanLayer" ClipToBounds="True" IsHitTestVisible="False"/>
-                <Border x:Name="SubtitleBox" Background="#A6000000" CornerRadius="4" Padding="8,3" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16,0,16,24" IsHitTestVisible="False">
-                    <TextBlock x:Name="Caption" Foreground="White" FontSize="19" TextAlignment="Center" TextWrapping="Wrap"/>
-                </Border>
-                <TextBlock x:Name="ViewerHint" Margin="20,16" Foreground="#DDD" VerticalAlignment="Top" TextTrimming="CharacterEllipsis"/>
-            </Grid></Popup></Grid>
-        </DockPanel>
+            </StackPanel>
+            </Grid></Popup>
+        </Grid>
     </DockPanel>
+    <Border x:Name="CreatorPanel" Grid.RowSpan="4" Margin="-40,-30,-40,0" Padding="32,18,28,16"
+            Visibility="Collapsed" Background="{DynamicResource MacContentBrush}" TextElement.Foreground="{DynamicResource MacTextPrimaryBrush}">
+        <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Content="返回播放" Click="BackToPlayer" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                <Button DockPanel.Dock="Right" Content="打开 B 站空间" Click="VisitCreator" VerticalAlignment="Center"/>
+                <Ellipse Width="64" Height="64" Margin="0,0,16,0"><Ellipse.Fill><ImageBrush x:Name="CreatorPortrait" Stretch="UniformToFill"/></Ellipse.Fill></Ellipse>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="CreatorName" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="CreatorDetails" FontSize="13" Margin="0,5,0,0" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                </StackPanel>
+            </DockPanel>
+            <DockPanel Grid.Row="1" Margin="0,20,0,15">
+                <Button x:Name="ArchiveTab" Content="投稿" Click="CreatorTabClick" Padding="20,6"/>
+                <Button x:Name="ActivityTab" Content="动态" Click="CreatorTabClick" Padding="20,6" Margin="8,0,0,0"/>
+                <Button Content="刷新" Click="CreatorTabClick" DockPanel.Dock="Right"/>
+                <TextBlock x:Name="CreatorStatus" TextTrimming="CharacterEllipsis" Margin="16,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+            </DockPanel>
+            <ui:ItemsRepeaterScrollHost x:Name="CreatorHost" Grid.Row="2">
+                <ScrollViewer x:Name="CreatorScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <ui:ItemsRepeater x:Name="CreatorCards" SizeChanged="ResizeFeed" ItemTemplate="{Binding ItemTemplate, ElementName=Cards}" HorizontalAlignment="Stretch">
+                        <ui:ItemsRepeater.Layout><ui:UniformGridLayout MinItemWidth="208" MinItemHeight="144" ItemsStretch="Fill"/></ui:ItemsRepeater.Layout>
+                    </ui:ItemsRepeater>
+                </ScrollViewer>
+            </ui:ItemsRepeaterScrollHost>
+            <ScrollViewer x:Name="CreatorWeek" Visibility="Collapsed" Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="WeekRows" MaxWidth="900"/>
+            </ScrollViewer>
+            <Button Grid.Row="3" x:Name="MoreArchives" Content="更多投稿" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,10,0,0" Click="NextArchive"/>
+        </Grid>
+    </Border>
     </Grid>
 </ui:Page>

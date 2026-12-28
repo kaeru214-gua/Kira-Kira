@@ -337,6 +337,7 @@
     <Page Include="Pages\VideoFeedPage.xaml" />
     <Compile Include="Pages\VideoFeedPage.Interactions.cs" />
     <Compile Include="Pages\VideoFeedPage.Player.cs" />
+    <Compile Include="Pages\VideoFeedPage.Creator.cs" />
     <Compile Include="Pages\VideoFeedPage.xaml.cs"><DependentUpon>VideoFeedPage.xaml</DependentUpon></Compile>
     <Page Include="Pages\RoomListPage.xaml">
       <SubType>Designer</SubType>

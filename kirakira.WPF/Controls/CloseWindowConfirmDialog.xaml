@@ -37,20 +37,20 @@
             <Setter Property="Width" Value="145" />
             <Setter Property="Height" Value="34" />
             <Setter Property="Template" Value="{StaticResource GlassDialogButtonTemplate}" />
-            <Setter Property="Background" Value="#80FFFFFF" />
-            <Setter Property="BorderBrush" Value="#4DFFFFFF" />
+            <Setter Property="Background" Value="{DynamicResource MacControlBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource MacBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="#1D1D1F" />
+            <Setter Property="Foreground" Value="{DynamicResource MacTextPrimaryBrush}" />
             <Setter Property="FontSize" Value="14" />
         </Style>
         <Style x:Key="GlassDialogPrimaryButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="145" />
             <Setter Property="Height" Value="34" />
             <Setter Property="Template" Value="{StaticResource GlassDialogButtonTemplate}" />
-            <Setter Property="Background" Value="#800A5CD8" />
-            <Setter Property="BorderBrush" Value="#4DFFFFFF" />
+            <Setter Property="Background" Value="{DynamicResource MacAccentBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource MacBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="#0A2A66" />
+            <Setter Property="Foreground" Value="{DynamicResource MacOnAccentBrush}" />
             <Setter Property="FontSize" Value="14" />
         </Style>
     </ui:ContentDialog.Resources>
@@ -63,8 +63,8 @@
                         BorderBrush="{DynamicResource MacBorderBrush}"
                         BorderThickness="1"
                         CornerRadius="{TemplateBinding CornerRadius}"
-                        Width="300"
-                        Height="200"
+                        Width="382"
+                        Height="208"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
                         Padding="18,14">
@@ -83,11 +83,13 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <TextBlock Text="关闭 kirakira" ToolTip="按 Esc 取消"
+        <StackPanel VerticalAlignment="Center"><TextBlock Foreground="{DynamicResource MacTextPrimaryBrush}" Text="关闭 KiraKira" ToolTip="按 Esc 取消"
                    TextAlignment="Center"
                    VerticalAlignment="Center"
                    HorizontalAlignment="Center"
-                   FontSize="22" />
+                   FontSize="21" FontWeight="SemiBold"/>
+            <TextBlock Margin="0,9,0,0" HorizontalAlignment="Center" FontSize="13" Foreground="{DynamicResource MacTextSecondaryBrush}" Text="收至托盘可继续录制，退出将中断当前任务。"/>
+        </StackPanel>
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
@@ -95,15 +97,15 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Button Grid.Column="0"
-                    Style="{StaticResource GlassDialogPrimaryButtonStyle}"
-                    Width="112" Height="32"
+                    Style="{StaticResource GlassDialogButtonStyle}"
+                    Width="145" Height="38"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     Content="{l:Loc Global_Quit}"
                     Click="ExitButton_Click" />
             <Button Grid.Column="1"
-                    Style="{StaticResource GlassDialogButtonStyle}"
-                    Width="112" Height="32"
+                    Style="{StaticResource GlassDialogPrimaryButtonStyle}"
+                    Width="145" Height="38"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     Content="收至托盘"

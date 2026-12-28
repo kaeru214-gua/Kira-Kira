@@ -928,12 +928,18 @@ namespace kirakira.WPF.Pages
             cancelled=true;exportCancel?.Cancel();
             CancelExport.IsEnabled=false;
         }
+        private void ClipMeter(string phase, double? percent)
+        {
+            ClipProgress.Visibility=percent.HasValue?Visibility.Visible:Visibility.Collapsed;
+            ClipProgress.Value=Math.Max(0,Math.Min(100,percent??0));
+            ClipStage.Text=percent.HasValue?$"{phase}   {Math.Floor(ClipProgress.Value)}%":phase;
+        }
         private void ResetExport()
         {
             exporting=false;
             Sessions.IsEnabled=ClipOptions.IsEnabled=true;
             Export.IsEnabled=PublishClip.IsEnabled=CancelExport.IsEnabled=true;
-            CancelExport.Visibility=ClipProgress.Visibility=Visibility.Collapsed;
+            CancelExport.Visibility=ClipTransfer.Visibility=Visibility.Collapsed;
             CloseEditor.IsEnabled=true;
         }
         private static string FolderPreference => Path.Combine(
@@ -1058,12 +1064,12 @@ namespace kirakira.WPF.Pages
             RetryPost.IsChecked=false;
             var files=publish ? receipt.Files : new List<string>();
             exporting=true;
-            ClipProgress.Value=0;
+            ClipMeter("正在准备导出",0);
             cancelled=false;
             exportedCount=files.Count;
             exportTotal=ranges.Count;
             Export.IsEnabled=PublishClip.IsEnabled=CloseEditor.IsEnabled=false;
-            CancelExport.Visibility=ClipProgress.Visibility=Visibility.Visible;
+            CancelExport.Visibility=ClipTransfer.Visibility=Visibility.Visible;
             try
             {
                 if (publish)
@@ -1095,9 +1101,11 @@ namespace kirakira.WPF.Pages
                             rows=input.Dvr?DvrRows():File.ReadLines(commentFile!);
                         }
                         int index=exportedCount;
+                        string stage=(withDm?"正在导出 · 弹幕压制":ExactFrames.IsChecked==true?"正在导出 · 精确压制":"正在导出")+$"  {index+1}/{exportTotal}";
+                        ClipMeter(stage,100d*index/exportTotal);
                         var progress=new Progress<double>(fraction=>{
                             if(exportCancel!=scope || ct.IsCancellationRequested || index!=exportedCount)return;
-                            ClipProgress.Value=(index+fraction)*100/exportTotal;
+                            ClipMeter(stage,Math.Max(ClipProgress.Value,(index+Math.Min(.999,fraction))*100/exportTotal));
                         });
                         var exact=ExactFrames.IsChecked==true;
                         var file=await Task.Run(()=>TimelineClip.Export(input.Path,folder,title,seg.Start,seg.End,rows,ct,progress,exact),ct);
@@ -1106,7 +1114,7 @@ namespace kirakira.WPF.Pages
                     }finally{if(input.Dvr)RemoveSnapshot(input);}
                     if(publish){receipt.Files=files;Remember(receiptPath,receipt);}
                     exportedCount++;
-                    ClipProgress.Value=100d*exportedCount/exportTotal;
+                    ClipMeter($"已导出  {exportedCount}/{exportTotal}",100d*exportedCount/exportTotal);
                     if(cancelled) throw new OperationCanceledException("已取消导出");
                 }
                 if (!publish) {
@@ -1123,12 +1131,24 @@ namespace kirakira.WPF.Pages
                 ct.ThrowIfCancellationRequested();
                 if(cancelled) throw new OperationCanceledException("已取消导出");
                 CancelExport.Visibility=Visibility.Collapsed;
-                ClipProgress.Value=100;
-                var status=new Progress<string>(msg=> { if(!ct.IsCancellationRequested && exporting) ClipHint.Text=msg; });
+                string uploading="正在上传";
+                ClipMeter(uploading,0);
+                bool committing=false;
+                var status=new Progress<string>(msg=>{
+                    if(exportCancel!=scope || ct.IsCancellationRequested)return;
+                    ClipHint.Text=msg;
+                    committing=!msg.StartsWith("上传片段",StringComparison.Ordinal);
+                    if(!committing)uploading="正在"+msg;
+                    ClipMeter(committing?msg:uploading,committing?(double?)null:ClipProgress.Value);
+                });
+                var bytes=new Progress<double>(value=>{
+                    if(exportCancel==scope && !ct.IsCancellationRequested && !committing)
+                        ClipMeter(uploading,Math.Max(ClipProgress.Value,value));
+                });
                 var bv=await new BiliUploadOrchestrator().PublishClipsAsync(files,cookie!,options,status,ct,()=>{
                     receipt.Pending=true;
                     Remember(receiptPath,receipt);
-                });
+                },bytes);
                 if(string.IsNullOrWhiteSpace(bv)) throw new InvalidDataException("提交结果未知，请核对创作中心");
                 receipt.Bvid=bv;
                 receipt.Pending=false;

@@ -50,6 +50,10 @@
        </Grid>
        <TextBlock Text="{Binding Label}" FontSize="15" FontWeight="SemiBold" Margin="0,9,0,4" TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}"/>
        <TextBlock Text="{Binding Range}" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+       <StackPanel Visibility="{Binding Transfer.Visible}" Margin="0,5,0,5">
+        <TextBlock Text="{Binding Transfer.Text}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+        <ProgressBar Value="{Binding Transfer.Value, Mode=OneWay}" Visibility="{Binding Transfer.Bar}" Style="{StaticResource MacProgressBarStyle}" Margin="0,5,0,0" Maximum="100"/>
+       </StackPanel>
        <DockPanel Margin="0,8,0,0">
         <Border DockPanel.Dock="Right" Background="{DynamicResource MacAccentBrush}" Padding="10,4" CornerRadius="7"><TextBlock Foreground="White" Text="预览" FontSize="12"/></Border>
         <TextBlock Text="{Binding Badge}" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Badge}" Margin="0,0,6,0"/>
@@ -107,6 +111,10 @@
    </ScrollViewer>
   </Grid>
   <StackPanel Grid.Row="2">
+   <StackPanel x:Name="SongTransfer" Visibility="{Binding Transfer.Visible,FallbackValue=Collapsed}" Margin="0,5,0,5">
+        <TextBlock Text="{Binding Transfer.Text}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+        <ProgressBar Value="{Binding Transfer.Value, Mode=OneWay}" Visibility="{Binding Transfer.Bar}" Style="{StaticResource MacProgressBarStyle}" Margin="0,5,0,0" Maximum="100"/>
+       </StackPanel>
    <DockPanel><Button DockPanel.Dock="Right" Name="Stop" Click="Cancel" Visibility="Collapsed">取消处理</Button><TextBlock Name="Status" FontSize="12" TextWrapping="Wrap" Margin="0,6" Foreground="{DynamicResource MacTextSecondaryBrush}"/></DockPanel>
    <Expander Header="识别与字幕设置" Name="Settings">
     <StackPanel>

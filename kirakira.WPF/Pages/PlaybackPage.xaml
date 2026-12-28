@@ -83,7 +83,12 @@
                         </Grid>
                     </vlc:VideoView>
                 </DockPanel>
-                <ScrollViewer Grid.Column="1" Grid.Row="1" VerticalScrollBarVisibility="Auto" Background="{DynamicResource MacCardBrush}">
+                <DockPanel Grid.Column="1" Grid.Row="1" Background="{DynamicResource MacCardBrush}">
+                    <StackPanel x:Name="ClipTransfer" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="14,8,14,12">
+                        <TextBlock x:Name="ClipStage" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
+                        <ProgressBar x:Name="ClipProgress" Margin="0,7,0,0" Maximum="100" Style="{StaticResource MacProgressBarStyle}"/>
+                    </StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="14,10,14,16" TextBlock.Foreground="{DynamicResource MacTextPrimaryBrush}">
                         <TextBlock x:Name="LiveName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                         <ComboBox x:Name="Sessions" Visibility="Collapsed" SelectionChanged="SelectSession" Margin="0,8,0,6" MaxDropDownHeight="360" HorizontalContentAlignment="Left"/>
@@ -161,11 +166,11 @@
                         </DockPanel>
                         <Button x:Name="Export" Content="导出到本地" Click="ExportClips" HorizontalAlignment="Stretch" Style="{StaticResource MacQuietButtonStyle}" Margin="0,4"/>
                         <Button x:Name="CancelExport" Content="取消导出" Click="CancelClipExport" HorizontalAlignment="Stretch" Visibility="Collapsed" Style="{StaticResource MacQuietButtonStyle}"/>
-                        <ProgressBar x:Name="ClipProgress" Height="5" Margin="0,6" Visibility="Collapsed" Maximum="100"/>
                         <Button x:Name="PublishClip" Visibility="Collapsed" Content="确认上传" Click="ExportClips" HorizontalAlignment="Stretch" Style="{StaticResource MacAccentButtonStyle}" Margin="0,4"/>
                         <TextBlock x:Name="ClipHint" Margin="0,8" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
                     </StackPanel>
                 </ScrollViewer>
+                </DockPanel>
             </Grid>
         </Grid>
     </DockPanel>

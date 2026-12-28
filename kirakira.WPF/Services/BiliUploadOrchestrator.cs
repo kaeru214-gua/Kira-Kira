@@ -13,6 +13,13 @@ using Serilog;
 namespace kirakira.WPF.Services
 {
 
+    internal sealed class ClipReport<T> : IProgress<T>
+    {
+        private readonly Action<T> deliver;
+        public ClipReport(Action<T> deliver) => this.deliver = deliver;
+        public void Report(T value) => deliver(value);
+    }
+
     /// <summary>投稿时由用户在界面上覆盖的字段；为空则回退到自动推导。</summary>
     public sealed class UploadOverrides
     {
@@ -155,25 +162,36 @@ namespace kirakira.WPF.Services
 
         // Clips are independent exports. Never run the full-recording cleanup or append other files.
         internal async Task<string> PublishClipsAsync(IReadOnlyList<string> paths, string cookie,
-            UploadOverrides metadata, IProgress<string> status, CancellationToken ct, System.Action beforeSubmit)
+            UploadOverrides metadata, IProgress<string> status, CancellationToken ct, System.Action beforeSubmit, IProgress<double>? transfer = null)
         {
             if (paths.Count == 0 || string.IsNullOrWhiteSpace(metadata.Title)) throw new InvalidOperationException("缺少片段或标题");
             var svc = new BiliUploadService(cookie);
             var parts = new List<UploadedVideoPart>();
+            long completed = 0, total = paths.Sum(p => new FileInfo(p).Length);
             foreach (var path in paths)
             {
                 ct.ThrowIfCancellationRequested();
                 if (!IsUsableVideo(path)) throw new InvalidDataException("导出的片段无法读取");
                 EnsureWithinLimit(path);
                 status.Report($"上传片段 {parts.Count+1}/{paths.Count}");
-                var (fn,cid) = await svc.UploadVideoAsync(path,null,ct).ConfigureAwait(false);
+                long start = completed, size = new FileInfo(path).Length;
+                var part = new ClipReport<double>(pct =>
+                    transfer?.Report((100d * start + size * pct) / Math.Max(1L, total)));
+                part.Report(0);
+                var (fn,cid) = await svc.UploadVideoAsync(path,part,ct).ConfigureAwait(false);
+                completed += size;
+                part.Report(100);
                 parts.Add(new UploadedVideoPart { Filename=fn, Cid=cid, Title=paths.Count==1 ? metadata.Title : $"片段 {parts.Count+1}", Desc="" });
             }
             ct.ThrowIfCancellationRequested();
-            status.Report("生成封面并匹配分区…");
             var frame = metadata.CoverPath;
-            if (!File.Exists(frame)) frame=await VideoCoverExtractor.ExtractKeyframeAsync(paths[0],null,"直播切片",metadata.Title,metadata.Source?.TrimEnd('/').Split('/').Last(),true,ct).ConfigureAwait(false);
+            if (!File.Exists(frame)) {
+                status.Report("正在提取封面…");
+                frame=await VideoCoverExtractor.ExtractKeyframeAsync(paths[0],null,"直播切片",metadata.Title,metadata.Source?.TrimEnd('/').Split('/').Last(),true,ct).ConfigureAwait(false);
+            }
+            if(!string.IsNullOrEmpty(frame))status.Report("正在上传封面…");
             var cover = string.IsNullOrEmpty(frame) ? "" : await svc.UploadCoverAsync(frame!).ConfigureAwait(false);
+            status.Report("正在匹配分区…");
             var payload = new BiliArchivePayload
             {
                 Videos=parts, Title=metadata.Title!, Desc=metadata.Desc ?? "", Cover=cover,

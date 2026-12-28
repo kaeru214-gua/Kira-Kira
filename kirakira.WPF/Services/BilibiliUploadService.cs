@@ -190,7 +190,10 @@ namespace kirakira.WPF.Services
 
             var chunks = ctx.ChunkCount;
             var etags = new Dictionary<int, string>(ctx.Etags);
-            var doneCount = etags.Count;
+            // Count acknowledged bytes, including resumed parts and the shorter final chunk.
+            long accepted = etags.Keys.Where(i => i > 0 && i <= chunks)
+                .Sum(i => Math.Min((long)ctx.ChunkSize, size - (long)(i - 1) * ctx.ChunkSize));
+            progress?.Report(100d * accepted / Math.Max(1L, size));
             var lockObj = new object();
             var sem = new SemaphoreSlim(MaxConcurrentChunks);
             var tasks = new List<Task>();
@@ -201,7 +204,7 @@ namespace kirakira.WPF.Services
             for (var chunk = 0; chunk < chunks; chunk++)
             {
                 var partNumber = chunk + 1;
-                if (etags.ContainsKey(partNumber)) continue;
+                lock (lockObj) { if (etags.ContainsKey(partNumber)) continue; }
 
                 await sem.WaitAsync(ct).ConfigureAwait(false);
                 var ch = chunk;
@@ -232,9 +235,9 @@ namespace kirakira.WPF.Services
                             etags[partNumber] = etag;
                             ctx.Etags = new Dictionary<int, string>(etags);
                             ResumeStore.Save(filePath, ctx);
+                            accepted += read;
+                            progress?.Report(100d * accepted / Math.Max(1L, size));
                         }
-                        var done = Interlocked.Increment(ref doneCount);
-                        progress?.Report(done * 100.0 / chunks);
                     }
                     finally { sem.Release(); }
                 }, ct));

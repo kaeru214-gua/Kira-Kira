@@ -534,8 +534,9 @@ namespace kirakira.WPF.Pages
             var width = Math.Floor((available - (columns - 1) * gap) / columns);
             var height = Math.Round(width * 9 / 16);
 
-            this.Resources["FeedCoverHeight"] = new GridLength(height);
-            if (this.Cards.Layout is ModernWpf.Controls.UniformGridLayout layout)
+            var repeater = (ModernWpf.Controls.ItemsRepeater)sender;
+            repeater.Resources["FeedCoverHeight"] = new GridLength(height);
+            if (repeater.Layout is ModernWpf.Controls.UniformGridLayout layout)
             {
                 layout.MinColumnSpacing = gap;
                 layout.MinRowSpacing = gap + 20;
@@ -598,6 +599,7 @@ namespace kirakira.WPF.Pages
 
         private void CloseViewer()
         {
+            HideCreator();
             if (Viewer.Visibility == Visibility.Visible) RootPage.Current?.VideoOpened(false);
             past.Clear(); future.Clear();
             StopVideo();

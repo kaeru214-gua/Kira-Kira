@@ -312,6 +312,13 @@ namespace kirakira.WPF.Controls
         }
         void Ornament(int icon,bool active)
         {
+            if (icon == 53)
+            {
+                At(24, 34, .94, -8);
+                Hat();
+                Back();
+                return;
+            }
             if(icon==0 || icon==3 || icon==1 || icon==2){
                 if(icon==2){
                     Dot(24,24,3.6,gold,ink,1);

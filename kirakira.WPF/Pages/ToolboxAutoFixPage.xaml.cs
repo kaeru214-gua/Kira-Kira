@@ -370,6 +370,11 @@ namespace kirakira.WPF.Pages
                     SinglePane.Visibility=Visibility.Visible;
                 };
                 studio.ReportState=message=>JoinHint.Text=message;
+                studio.ReportExport=value=>{
+                    JoinTransfer.Visibility=value.HasValue?Visibility.Visible:Visibility.Collapsed;
+                    JoinTransfer.Value=value??0;
+                    if(value.HasValue)JoinHint.Text=$"正在导出 · 视频合并  {Math.Floor(value.Value)}%";
+                };
                 StudioPane.Children.Add(studio);
             }
             SinglePane.Visibility=Visibility.Collapsed;

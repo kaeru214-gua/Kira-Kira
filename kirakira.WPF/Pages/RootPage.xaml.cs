@@ -1058,6 +1058,11 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             ShellTop.Height = new GridLength(opened ? 49 : 75);
             AdaptHeader();
         }
+        internal void CreatorOpened()
+        {
+            VideoOpened(false);
+            BackButton.IsEnabled = true;
+        }
         internal void LeaveVideo()
         {
             if (openedFromOtherPage) GoBack(this,new RoutedEventArgs());
@@ -1066,6 +1071,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
 
         private void GoBack(object sender, RoutedEventArgs e)
         {
+            if (MainFrame.Content is VideoFeedPage author && author.ReturnFromCreator()) return;
             if (MainFrame.Content is VideoFeedPage feed && feed.ExitVideo())
             {
                 if (!openedFromOtherPage) return;

@@ -104,6 +104,7 @@ namespace kirakira.WPF.Pages
                 ArrangeView();
             }
             Empty.Visibility=cards.Count==0?Visibility.Visible:Visibility.Collapsed;
+            if(work==null && SongTransfer.DataContext!=selected)SongTransfer.DataContext=selected;
             if(selected!=null && shown!=selected.Revision)Bind();
             if(preview!=null){
                 if(stream.Failed){ClosePreview();Status.Text="视频解码失败，请确认录播文件可读取";return;}
@@ -120,6 +121,7 @@ namespace kirakira.WPF.Pages
         }
         void Bind(){
             var c=selected;shown=c.Revision;
+            if(work==null)SongTransfer.DataContext=c;
             Track.Text=c.Track;Kind.SelectedItem=c.Kind;
             Performers.Text=c.Cast;
             KeepCaptions.IsChecked=c.SourceLyrics;
@@ -309,7 +311,9 @@ namespace kirakira.WPF.Pages
                 Status.Text="请在当前片段范围内设置起止时间";return;}
             var other=new SongCut{Start=(int)a.TotalSeconds-c.Start,End=(int)b.TotalSeconds-c.Start,Kind=Type,Track=Track.Text.Trim()};
             var folder=Path.Combine(Path.GetDirectoryName(c.Saved),"调整-"+DateTime.Now.ToString("yyyyMMddHHmmss"));
-            await Busy(async ct=>{await Task.Run(()=>other.Inspect(c.Saved,folder,false,ct),ct);Status.Text="已另存为新片段";});
+            SongTransfer.DataContext=other;
+            try{await Busy(async ct=>{await Task.Run(()=>other.Inspect(c.Saved,folder,false,ct),ct);Status.Text="已另存为新片段";});}
+            finally{SongTransfer.DataContext=selected;}
         }
 
         void EditLyrics(object sender,RoutedEventArgs e)

@@ -4,7 +4,10 @@
 
 Windows client for Bilibili livestreams, nine-room monitoring, recording, video editing and publishing. Automatic song and dance detection and lyric matching are experimental. Check your clips before enabling automatic uploads. Online recognition may transmit fingerprints or short samples to the configured provider. See the Chinese build guide for required runtime assets.
 
-## Using 2.0.6
+## Using 2.0.7
+
+- **Playback** Move the pointer over the video to reveal controls. Open the uploader’s profile from the avatar or name to browse more videos and this week’s posts.
+- **Progress** Check export and upload progress for live and performance clips, and export progress for merged recordings.
 
 - The live quality button shows the stream actually playing. If a requested quality is unavailable, the player falls back without changing recording settings. Quality, chat and Super Chat settings open above their respective controls.
 - Open the clip editor in a saved room. Enable the editor’s chat option before the moment you want to capture. Replay-only mode collects new messages from that point onward. Local recordings use matching ASS or XML files. Exporting a selection with comments creates a subtitled MP4 and a separate ASS file. The export dialog can remember the destination folder.

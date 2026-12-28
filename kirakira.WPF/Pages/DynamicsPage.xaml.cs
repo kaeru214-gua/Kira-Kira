@@ -282,7 +282,7 @@ namespace kirakira.WPF.Pages
             if(!string.IsNullOrEmpty(anchor))cardIndex=Math.Max(0,visibleItems.ToList().FindIndex(i=>i.DynamicId==anchor));
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(AlignCard));
             this.StatusText.Text = visibleItems.Count>0 ? "" :
-                lastErrors>0 ? $"本周动态暂时无法完整读取（{lastErrors} 位主播请求失败）" : "本周暂无动态";
+                lastErrors>0 ? $"本周动态暂时无法完整读取（{lastErrors} 位主播请求失败）" : "暂未获取到本周动态";
         }
 
         private static async Task<ImageSource?> LoadImageAsync(string url)

@@ -89,6 +89,7 @@ namespace kirakira.WPF.Pages
 
         private async Task StartVideo(Video video, bool radio = false, bool song = false)
         {
+            HideCreator();
             StopVideo();
             hasParts = false;
             songActive = song;
@@ -142,6 +143,11 @@ namespace kirakira.WPF.Pages
                 contentId = cid;
                 authorId = (long?)info.SelectToken("owner.mid") ?? 0;
                 coverUrl = (string?)info["pic"] ?? "";
+                Backdrop.Source = Picture(coverUrl);
+                var dimension = (info["pages"] as JArray)?.FirstOrDefault(p => (long?)p["cid"] == cid)?["dimension"] ?? info["dimension"];
+                double width = (double?)dimension?["width"] ?? 0, height = (double?)dimension?["height"] ?? 0;
+                stageRatio = width > 0 && height > 0 ? ((int?)dimension?["rotate"] == 1 ? height / width : width / height) : 0;
+                FitSurface();
                 RadioAdd.IsEnabled = !radio;
                 SongAdd.IsEnabled = !song;
                 video.Stats = $"▷ {Compact(info.SelectToken("stat.view"))}    ☷ {info.SelectToken("stat.danmaku")}    ◷ {DateTimeOffset.FromUnixTimeSeconds((long?)info["pubdate"] ?? 0).LocalDateTime:yyyy-MM-dd HH:mm}";
@@ -151,13 +157,13 @@ namespace kirakira.WPF.Pages
                 Description.Text = (string?)info["desc"] ?? "";
                 CountLabel.Text = (string?)info.SelectToken("stat.reply");
                 Likes.Text = (string?)info.SelectToken("stat.like");
-                Coins.Text = (string?)info.SelectToken("stat.coin");
                 Stars.Text = (string?)info.SelectToken("stat.favorite");
                 Shares.Text = (string?)info.SelectToken("stat.share");
-                LikeGlyph.Active=CoinGlyph.Active=StarGlyph.Active=false;
+                LikeGlyph.Active=StarGlyph.Active=false;
                 _ = LoadVotes(ct);
                 _ = LoadExtras(ct);
                 _ = LoadSide(video.Id, ct);
+                _ = ReadWatchingAsync(aid, contentId, ct);
                 replyPage = 1;
                 _ = LoadReplies(ct);
                 _ = LoadBullets(cid, ct);
@@ -537,7 +543,7 @@ namespace kirakira.WPF.Pages
             UpdateCaptions(now);
             SoundToggle.Content = Volume.Value == 0 ? "\uE74F" : "\uE767";
             SoundToggle.ToolTip = $"音量 {Volume.Value:0}% · 点击选择，滚轮调节";
-            Transport.Visibility = Visibility.Visible;
+            if ((DateTime.UtcNow - lastPointer).TotalSeconds >= 2) HideTransport();
             if (mp.State == VLCState.Ended && songActive) { AdvanceSong(1,true); return; }
             if (mp.State == VLCState.Ended && radioActive) { AdvanceRadio(); return; }
             if (mp.State == VLCState.Ended && AutoPart.IsChecked == true && nextPart != null)
@@ -792,6 +798,16 @@ namespace kirakira.WPF.Pages
         {
             lastPointer = DateTime.UtcNow;
             Transport.Visibility = Visibility.Visible;
+            SubtitleBox.Margin = new Thickness(16,0,16,84);
+        }
+
+        private void LeaveTransport(object sender, System.Windows.Input.MouseEventArgs e) => HideTransport();
+        private void HideTransport()
+        {
+            if (Transport.Visibility != Visibility.Visible || Transport.IsMouseCaptureWithin || Transport.IsMouseOver ||
+                DanDraft.IsKeyboardFocusWithin || Quality.IsDropDownOpen || activePopup?.IsOpen == true) return;
+            Transport.Visibility = Visibility.Hidden;
+            SubtitleBox.Margin = new Thickness(16,0,16,24);
         }
         private void ShowTransport(object sender,System.Windows.Input.MouseEventArgs e) => RevealControls();
         private double previousVolume = 65;
@@ -846,19 +862,33 @@ namespace kirakira.WPF.Pages
             ExpandInfo.Content = show ? "收起 ︿" : "展开 ﹀";
         }
         private void Wide(object sender,RoutedEventArgs e) => QueuePanel.Visibility = QueuePanel.IsVisible ? Visibility.Collapsed : Visibility.Visible;
+        private double stageRatio;
+        private void FitSurface()
+        {
+            double w = VideoStage.ActualWidth, h = VideoStage.ActualHeight;
+            if (w <= 0 || h <= 0) return;
+            Surface.Width = stageRatio > 0 ? Math.Min(w, h * stageRatio) : w;
+            Surface.Height = stageRatio > 0 ? Math.Min(h, w / stageRatio) : h;
+        }
+        private void StageResized(object sender, SizeChangedEventArgs e)
+        {
+            if (Surface == null || VideoHitLayer == null) return;
+            FitSurface();
+            PositionOverlay(sender,e);
+        }
         private void SurfaceVisible(object sender,DependencyPropertyChangedEventArgs e)=>PositionOverlay(sender,EventArgs.Empty);
         private void HideOverlay(object sender,EventArgs e)=>VideoOverlay.IsOpen=false;
         private void PositionOverlay(object? sender,EventArgs e)
         {
-            VideoHitLayer.Width=Surface.ActualWidth;
-            VideoHitLayer.Height=Surface.ActualHeight;
+            VideoHitLayer.Width=VideoStage.ActualWidth;
+            VideoHitLayer.Height=VideoStage.ActualHeight;
             VideoOverlay.IsOpen=player!=null && Surface.IsVisible && keyHost?.IsActive==true && keyHost.WindowState!=WindowState.Minimized;
             if(VideoOverlay.IsOpen){VideoOverlay.HorizontalOffset=.1;VideoOverlay.HorizontalOffset=0;}
         }
         private void SurfaceClick(object sender,System.Windows.Input.MouseButtonEventArgs e)
         {
             e.Handled = true;
-            PauseButton.Focus();
+            VideoHitLayer.Focus();
             RevealControls();
             PauseClick(sender,e);
         }
@@ -941,12 +971,35 @@ namespace kirakira.WPF.Pages
                 if ((bool?)data["following"] == true) Follow.Content = "已关注";
             }
             catch { if (ct.IsCancellationRequested) return; }
-            try
+        }
+
+        internal static string OnlineLabel(JToken? value)
+        {
+            var number = value?.ToString().Trim();
+            return number != null && System.Text.RegularExpressions.Regex.IsMatch(number, @"^[0-9]+(?:\.[0-9]+)?[万亿]?\+?$")
+                ? number + " 人正在看" : "";
+        }
+
+        private async Task ReadWatchingAsync(long archive, long part, CancellationToken ct)
+        {
+            if (archive <= 0 || part <= 0) return;
+            while (!ct.IsCancellationRequested)
             {
-                var online = await Api($"player/online/total?aid={aid}&cid={contentId}",ct);
-                if (online["total"] != null) ViewerHint.Text = watching = online["total"] + "人正在看";
+                string next = "";
+                try
+                {
+                    var online = await Api($"player/online/total?aid={archive}&cid={part}", ct);
+                    next = OnlineLabel(online["total"]);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                catch (Exception) { /* optional metadata */ }
+                if (ct.IsCancellationRequested || archive != aid || part != contentId) return;
+                if (ViewerHint.Text == watching) ViewerHint.Text = next;
+                watching = next;
+                if (next.Length == 0) return;
+                try { await Task.Delay(TimeSpan.FromMinutes(1), ct); }
+                catch (OperationCanceledException) { return; }
             }
-            catch { }
         }
 
         private async Task SendAction(string path, Dictionary<string,string> form,CancellationToken ct)
@@ -984,7 +1037,6 @@ namespace kirakira.WPF.Pages
                 var state=await Api("web-interface/archive/relation?aid="+aid,ct);
                 if(version!=voteVersion || ct.IsCancellationRequested) return;
                 LikeGlyph.Active=(bool?)state["like"]==true;
-                CoinGlyph.Active=((int?)state["coin"]??0)>0;
                 StarGlyph.Active=(bool?)state["favorite"]==true;
             } catch(Exception) { }
         }
@@ -1005,9 +1057,6 @@ namespace kirakira.WPF.Pages
                     case "follow":
                         if ((string)Follow.Content == "已关注") return;
                         path = "relation/modify"; form["fid"]=authorId.ToString(); form["act"]="1"; form["re_src"]="11"; break;
-                    case "coin":
-                        if (MessageBox.Show("给此视频投 1 枚硬币？","投币",MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
-                        path="web-interface/coin/add"; form["multiply"]="1"; break;
                     case "fav":
                         var folders = await Api("v3/fav/folder/created/list-all?up_mid=" + UserSessionStore.Load()?.Uid,ct);
                         ChooseFavorite(button, folders, ct);
@@ -1020,10 +1069,6 @@ namespace kirakira.WPF.Pages
                 if((string)button.Tag=="like"){
                     LikeGlyph.Active=!LikeGlyph.Active;
                     if(long.TryParse(Likes.Text,out var count)) Likes.Text=Math.Max(0,count+(LikeGlyph.Active?1:-1)).ToString();
-                }
-                if((string)button.Tag=="coin"){
-                    CoinGlyph.Active=true;
-                    if(long.TryParse(Coins.Text,out var coins)) Coins.Text=(coins+1).ToString();
                 }
                 if (button == Follow) Follow.Content = "已关注";
                 ViewerHint.Text = "操作成功";
@@ -1094,6 +1139,8 @@ namespace kirakira.WPF.Pages
             contentId = authorId = aid = 0;
             ViewerHint.Text = watching = Fans.Text = CountLabel.Text = DanDraft.Text = "";
             Face.ImageSource = null;
+            Backdrop.Source = null;
+            stageRatio = 0;
             Related.Children.Clear();
             Description.Visibility = Visibility.Collapsed;
             ExpandInfo.Content = "展开 ﹀";

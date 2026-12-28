@@ -72,10 +72,11 @@ namespace kirakira.WPF.Services
                 Set("MacTextTertiaryBrush", textTertiary);                Set("MacAccentBrush", Accent);
                 bool themed=kirakira.WPF.Controls.AnniversaryTheme.Index!=0;
                 Set("MacAccentTextBrush", themed ? ReadableAccent(Accent,IsDark) : Accent);
+                app.Resources["VideoKnobBrush"]=themed ? Brushes.Transparent : new SolidColorBrush(Accent);
                 app.Resources["AnniversaryPlayBrush"]=themed ? new SolidColorBrush(Accent) : Brushes.Transparent;
-                app.Resources["AnniversaryThumbSize"]=themed?24d:12d;
-                app.Resources["AnniversaryThumbOpacity"]=themed?1d:0d;
-                app.Resources["AnniversaryTrackSize"]=themed?24d:16d;
+                app.Resources["AnniversaryThumbSize"]=themed?32d:12d;
+                app.Resources["AnniversaryThumbOpacity"]=1d;
+                app.Resources["AnniversaryTrackSize"]=themed?32d:18d;
                 Set("MacAccentSoftBrush", Color.FromArgb(0x26, Accent.R, Accent.G, Accent.B));
                 Set("MacOnAccentBrush", ContrastForeground(Accent));
                 Set("MacDangerBrush", Color.FromRgb(0xFF, 0x45, 0x3A));
