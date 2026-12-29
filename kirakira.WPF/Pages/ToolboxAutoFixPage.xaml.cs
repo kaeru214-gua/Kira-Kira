@@ -120,18 +120,49 @@ namespace kirakira.WPF.Pages
                     }
                 };
 
+                progressDialog.StageText.Text = "正在修复录播";
                 var handler = new FixHandler();
 
                 var resp = await handler.Handle(req, token, async p =>
                 {
                     await this.Dispatcher.InvokeAsync(() =>
                     {
-                        progressDialog.Progress = (int)(p * 98d);
+                        progressDialog.Progress = (int)(p * 85d);
                     });
                 }).ConfigureAwait(true);
 
                 logger.Debug("修复结果 {@Response}", resp);
 
+                if (resp.Status == ResponseStatus.OK && resp.Data?.OutputPaths != null)
+                {
+                    // The repair pipeline may emit several numbered FLVs or XML only.
+                    var parts = resp.Data.OutputPaths.Where(path =>
+                        string.Equals(Path.GetExtension(path), ".flv", StringComparison.OrdinalIgnoreCase)).ToArray();
+                    var failed = new List<string>();
+                    for (int i = 0; i < parts.Length; i++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        string part = parts[i];
+                        progressDialog.StageText.Text = $"正在转封装为 MP4  {i + 1}/{parts.Length}";
+                        bool complete = await Task.Run(async () =>
+                        {
+                            await Services.RecordingRepair.Prepare(part, false, token).ConfigureAwait(false);
+                            token.ThrowIfCancellationRequested();
+                            return Services.CompressRecoveryService.IsFullVideo(part, Path.ChangeExtension(part, ".mp4"));
+                        }, token);
+                        if (!complete) failed.Add(Path.GetFileName(part));
+                        progressDialog.Progress = 85 + 15 * (i + 1) / parts.Length;
+                    }
+                    if (failed.Count > 0)
+                    {
+                        progressDialog.Hide();
+                        await showTask;
+                        MessageBox.Show(Application.Current.MainWindow,
+                            "已保留修复后的 FLV。以下文件未能生成完整 MP4，请检查剩余空间和同名文件。\n" +
+                            string.Join("\n", failed), "转封装未完成", MessageBoxButton.OK, MessageBoxImage.Warning);
+                        return;
+                    }
+                }
                 if (resp.Status != ResponseStatus.Cancelled && resp.Status != ResponseStatus.OK)
                 {
                     logger.Warning(resp.Exception, "修复时发生错误 (@Status)", resp.Status);
@@ -140,6 +171,10 @@ namespace kirakira.WPF.Pages
 
                 progressDialog.Hide();
                 await showTask.ConfigureAwait(true);
+            }
+            catch (OperationCanceledException) when (progressDialog?.CancellationTokenSource?.IsCancellationRequested == true)
+            {
+                logger.Information("已取消录播修复或转封装");
             }
             catch (Exception ex)
             {

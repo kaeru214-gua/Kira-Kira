@@ -26,6 +26,21 @@ namespace kirakira.WPF.Pages
             LibVLCSharp.Shared.Core.Initialize();
             return new LibVLC("--no-video-title-show");
         });
+        // The preview engine stays lightweight. Keep separate engines for the
+        // four playback configurations so changes take effect on the next open.
+        private static readonly Dictionary<(bool picture, bool hardware),LibVLC> playbackEngines = new();
+        private static LibVLC PlaybackEngine()
+        {
+            var settings = PlaybackEffects.Current;
+            var key = (settings.Picture, settings.Hardware);
+            if (!playbackEngines.TryGetValue(key, out var vlc))
+            {
+                LibVLCSharp.Shared.Core.Initialize();
+                playbackEngines[key] = vlc = settings.CreateEngine("--no-video-title-show");
+            }
+            return vlc;
+        }
+
         private static readonly HttpClient vod = new(new HttpClientHandler {
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             UseCookies = false
@@ -260,7 +275,7 @@ namespace kirakira.WPF.Pages
         private void PlayTrack(JToken track)
         {
             var audio = ((JArray)streams!.SelectToken("dash.audio")!).OrderByDescending(a => (long?)a["bandwidth"]).First();
-            using var media = new Media(engine.Value, StreamUri(track));
+            using var media = new Media(PlaybackEngine(), StreamUri(track));
             media.AddSlave(MediaSlaveType.Audio, 4, StreamUri(audio));
             BeginMedia(media);
         }
@@ -282,7 +297,7 @@ namespace kirakira.WPF.Pages
                     !Uri.TryCreate((string?)parts[0]["url"], UriKind.Absolute, out var url) ||
                     (url.Scheme != "https" && url.Scheme != "http"))
                     throw new InvalidOperationException("暂无可用的单文件视频流");
-                using var media = new Media(engine.Value, url);
+                using var media = new Media(PlaybackEngine(), url);
                 Quality.Items.Clear();
                 Quality.Items.Add("自动"); Quality.SelectedIndex = 0;
                 Quality.Visibility=Visibility.Visible;
@@ -299,7 +314,8 @@ namespace kirakira.WPF.Pages
                 media.AddOption(":http-reconnect");
                 media.AddOption(":http-referrer=https://www.bilibili.com/");
                 media.AddOption(":http-user-agent=Mozilla/5.0");
-                player = new LibVLCSharp.Shared.MediaPlayer(engine.Value);
+                player = new LibVLCSharp.Shared.MediaPlayer(PlaybackEngine());
+                PlaybackEffects.Current.Configure(player);
                 player.EnableMouseInput=false;
                 player.EnableKeyInput=false;
                 // Only cache the host. A LibVLC overlay window is closed on unload

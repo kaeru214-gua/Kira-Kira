@@ -618,8 +618,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
         /// </summary>
         internal void SetDialogOverlayMode(bool dialogOpen)
         {
-            if (this.MainFrame.Content is PlaybackPage playback)
-                playback.SetPlayerVisible(!dialogOpen);
+            ShowVideoSurface(!dialogOpen);
             if (this.MainFrame.Content is UserPage account)
                 account.SpaceHost.Visibility = dialogOpen ? Visibility.Hidden : Visibility.Visible;
         }

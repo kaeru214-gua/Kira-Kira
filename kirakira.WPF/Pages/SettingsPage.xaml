@@ -115,7 +115,7 @@
                 <DockPanel DockPanel.Dock="Top" Margin="24,18,24,0" MaxWidth="960">
                     <Button DockPanel.Dock="Right" Content="重置筛选" Click="ClearSettingsFilter" Style="{StaticResource MacQuietButtonStyle}"/>
                     <ComboBox x:Name="CategoryChoice" Width="116" Margin="0,0,10,0" SelectedIndex="0" SelectionChanged="FilterSettings" AutomationProperties.Name="设置分类">
-                        <ComboBoxItem Content="全部分类"/><ComboBoxItem Content="外观" Tag="appearance"/>
+                        <ComboBoxItem Content="全部分类"/><ComboBoxItem Content="播放增强" Tag="playback"/><ComboBoxItem Content="外观" Tag="appearance"/>
                         <ComboBoxItem Content="账号与连接" Tag="account"/><ComboBoxItem Content="直播间备份" Tag="rooms"/>
                         <ComboBoxItem Content="工作模式" Tag="mode"/><ComboBoxItem Content="录制与上传" Tag="recording"/>
                     </ComboBox>
@@ -223,6 +223,40 @@
                     </StackPanel>
                 </StackPanel>
             </GroupBox>
+            <Border Tag="playback" Background="{DynamicResource MacCardBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="18,14">
+                <StackPanel>
+                    <TextBlock Text="播放增强" FontSize="16" FontWeight="SemiBold"/>
+                    <TextBlock Margin="0,4,0,2" Foreground="{DynamicResource MacTextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" Text="下次打开直播或视频时生效，录制和导出保留原样。"/>
+                    <DockPanel Margin="0,14,0,0">
+                        <ui:ToggleSwitch x:Name="FxHardware" DockPanel.Dock="Right" VerticalAlignment="Center" AutomationProperties.Name="硬件解码"/>
+                        <StackPanel>
+                            <TextBlock Text="硬件解码" FontWeight="SemiBold"/>
+                            <TextBlock Text="优先用显卡解码，遇到花屏或黑屏可以关闭。" Margin="0,3,8,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,14,0,0">
+                        <ui:ToggleSwitch x:Name="FxPicture" DockPanel.Dock="Right" VerticalAlignment="Center" AutomationProperties.Name="画质增强"/>
+                        <StackPanel>
+                            <TextBlock Text="画质增强" FontWeight="SemiBold"/>
+                            <TextBlock Text="减轻渐变色带，轻度锐化细节。高分辨率播放卡顿时可以关闭。" Margin="0,3,8,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,14,0,0">
+                        <ui:ToggleSwitch x:Name="FxVoice" DockPanel.Dock="Right" VerticalAlignment="Center" AutomationProperties.Name="人声增强"/>
+                        <StackPanel>
+                            <TextBlock Text="人声增强" FontWeight="SemiBold"/>
+                            <TextBlock Text="减弱低频，突出说话声和歌声。" Margin="0,3,8,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel Margin="0,14,0,0">
+                        <ui:ToggleSwitch x:Name="FxLocalSubtitles" DockPanel.Dock="Right" VerticalAlignment="Center" AutomationProperties.Name="本地录播字幕"/>
+                        <StackPanel>
+                            <TextBlock Text="本地录播字幕" FontWeight="SemiBold"/>
+                            <TextBlock Text="本地剪辑预览时加载同名的 SRT、ASS 或 SSA 字幕。" Margin="0,3,8,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                        </StackPanel>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
             <!-- ==================== 播放 / 录制模式 ==================== -->
             <GroupBox Header="直播间备份与恢复" Tag="rooms">
                 <StackPanel>

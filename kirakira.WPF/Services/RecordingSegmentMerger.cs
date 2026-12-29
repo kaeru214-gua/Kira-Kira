@@ -67,12 +67,14 @@ namespace kirakira.WPF.Services
                     {
                         if (Directory.GetLastWriteTime(titleDir) < cutoff) continue;
                         var files = Directory.EnumerateFiles(titleDir, "*.flv", SearchOption.TopDirectoryOnly)
+                            .Where(p => !RecordingRepair.IsFixedPart(p) && !CompressRecoveryService.IsTemporary(p))
                             .Where(p => Path.GetFileName(p).IndexOf("-merged-", StringComparison.OrdinalIgnoreCase) < 0)
                             .Select(p => new { Path = p, Open = ParseFileOpenTime(p) })
                             .Where(x => x.Open != null)
                             .OrderBy(x => x.Open)
                             .ToList();
                         var existingMerged = Directory.EnumerateFiles(titleDir, "*-merged-*.flv")
+                            .Where(p => !RecordingRepair.IsFixedPart(p) && !CompressRecoveryService.IsTemporary(p))
                             .OrderByDescending(File.GetLastWriteTime)
                             .FirstOrDefault();                        if (existingMerged != null)
                         {

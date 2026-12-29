@@ -84,6 +84,7 @@
             </Border>
             <vlc:VideoView ui:ThemeManager.RequestedTheme="Dark" x:Name="Video" SnapsToDevicePixels="True" UseLayoutRounding="True" Grid.Row="1" Background="Black">
                 <Grid x:Name="VideoOverlay" Background="Transparent" PreviewMouseDown="OverlayPressed" PreviewKeyDown="OverlayKey">
+                    <Border x:Name="VideoShade" Background="Black" Opacity="0" IsHitTestVisible="False"/>
                     <TextBlock x:Name="Offline" Text="主播暂未开播" Foreground="#CCCCCC" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" FontSize="18"/>
                     <ScrollViewer x:Name="ScViewport" Panel.ZIndex="2" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                                   HorizontalContentAlignment="Stretch" VerticalContentAlignment="Bottom"

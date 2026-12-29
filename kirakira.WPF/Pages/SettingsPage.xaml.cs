@@ -92,6 +92,24 @@ namespace kirakira.WPF.Pages
             this.userScriptRunner = userScriptRunner;
 
             this.InitializeComponent();
+            var fx = PlaybackEffects.Current;
+            FxHardware.IsOn = fx.Hardware;
+            FxPicture.IsOn = fx.Picture;
+            FxVoice.IsOn = fx.Voice;
+            FxLocalSubtitles.IsOn = fx.LocalSubtitles;
+            void StoreEffects(object sender, RoutedEventArgs args)
+            {
+                fx.Hardware = FxHardware.IsOn;
+                fx.Picture = FxPicture.IsOn;
+                fx.Voice = FxVoice.IsOn;
+                fx.LocalSubtitles = FxLocalSubtitles.IsOn;
+                try { fx.Save(); }
+                catch (Exception ex) { MessageBox.Show("无法保存播放增强设置，" + ex.Message); }
+            }
+            FxHardware.Toggled += StoreEffects;
+            FxPicture.Toggled += StoreEffects;
+            FxVoice.Toggled += StoreEffects;
+            FxLocalSubtitles.Toggled += StoreEffects;
             ThemeClockSwitch.IsOn=kirakira.WPF.Services.AppearanceManager.Current.ScheduledDarkMode;
             ThemeClockSwitch.Toggled+=(_,__)=>{
                 kirakira.WPF.Services.AppearanceManager.Current.ScheduledDarkMode=ThemeClockSwitch.IsOn;

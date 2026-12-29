@@ -9,6 +9,7 @@ namespace kirakira.WPF.Services
     {
         public bool Enabled = true, Stroke = true, Avoid = true, Sc = true, ScRight;
         public double LiveDensity = 100;
+        public int LiveDimming;
         public double Size = 22, Opacity = 100, Seconds = 9, ScOpacity = 85, Volume = 60;
         public int Area, Ink, Quality;
         public bool HideMoving, HideColor, HideAdvanced = true, HideFixed, ProtectCaptions, ScaleVideo;

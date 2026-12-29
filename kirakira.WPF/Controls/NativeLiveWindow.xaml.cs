@@ -68,6 +68,7 @@ namespace kirakira.WPF.Controls
             isPreview = preview;
             provider = new LiveStreamProvider { NativePlayback = !preview };
             this.InitializeComponent();
+            FollowVideoVisibility(Video, VideoOverlay);
             VideoOverlay.SizeChanged += (_, args) => ResizeSc(args.NewSize.Width);
             HoverTools.SizeChanged += (_,__) => PositionOptions();
             ToolStrip.SizeChanged += (_,__) => PositionOptions();
@@ -93,6 +94,7 @@ namespace kirakira.WPF.Controls
             if (!preview)
             {
                 var prefs = PlaybackPreferences.Load(true);
+                SetDimming(prefs.LiveDimming);
                 DmOn.IsChecked = PlayerDm.IsChecked = prefs.Enabled;
                 DmSize.Value = Math.Round(prefs.Size/2d,MidpointRounding.AwayFromZero)*2;
                 DmDensity.Value = Math.Round(prefs.LiveDensity/10d,MidpointRounding.AwayFromZero)*10;
@@ -106,7 +108,9 @@ namespace kirakira.WPF.Controls
                 ScRight.IsChecked = prefs.ScRight;
                 ScOpacity.Value = Math.Round(prefs.ScOpacity/10d,MidpointRounding.AwayFromZero)*10;
                 Sound.Value = Math.Round(prefs.Volume/10d,MidpointRounding.AwayFromZero)*10;
-                requestedQn = 30000;
+                // Start with the highest regular rendition. Dolby can still be
+                // selected explicitly on a display that supports it.
+                requestedQn = 20000;
             }
             if (preview)
             {
@@ -176,8 +180,9 @@ namespace kirakira.WPF.Controls
                     }
                     finally { PreviewStarts.Release(); }
                 }
-                else libVlc = new LibVLC("--no-video-title-show", "--quiet", "--stats", "--no-snapshot-preview");
+                else libVlc = PlaybackEffects.Current.CreateEngine("--no-video-title-show", "--quiet", "--stats", "--no-snapshot-preview");
                 this.player = new VlcMediaPlayer(this.libVlc);
+                if (!isPreview) PlaybackEffects.Current.Configure(this.player);
                 this.Video.MediaPlayer = this.player;
                 this.player.Playing += (s, a) => this.SetStatus("直播中");
                 this.player.EndReached += (_, __) => QueueRetry();
@@ -218,6 +223,13 @@ namespace kirakira.WPF.Controls
             400 => "蓝光", 250 => "超清", 150 => "高清", 80 => "流畅",
             _ => value > 0 ? value.ToString() : "画质"
         };
+
+        internal int Dimming { get; private set; }
+        internal void SetDimming(int percent)
+        {
+            Dimming = percent is 10 or 20 or 30 ? percent : 0;
+            VideoShade.Opacity = Dimming / 100d;
+        }
 
         private void RenderQuality()
         {
@@ -599,11 +611,47 @@ namespace kirakira.WPF.Controls
         }
         private void FlyDanmaku(string text, Uri? picture = null)
         {
-            if (editing || DanmakuCanvas.Children.Count>=48) return;
+            if (editing || cts.IsCancellationRequested || DmOn.IsChecked != true || !DanmakuCanvas.IsVisible) return;
+            try
+            {
+                RenderDanmaku(text, picture);
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException ||
+                ex is NotSupportedException || ex is FormatException || ex is System.IO.IOException ||
+                ex is System.Runtime.InteropServices.COMException || ex is OverflowException)
+            {
+                logger.Warning(ex, "[直播弹幕] 跳过无法绘制的消息");
+            }
+        }
+
+        private void RenderDanmaku(string text, Uri? picture)
+        {
+            if (DanmakuCanvas.Children.Count>=48) return;
             if (!isPreview && DmDensity.Value < 100 && random.Next(100) >= DmDensity.Value) return;
             if (DmOn.IsChecked != true || !DanmakuCanvas.IsVisible || DanmakuCanvas.Children.Count >= (isPreview ? Math.Max(2, Math.Min(12, (int)(DanmakuCanvas.ActualHeight / 26))) : 48) || string.IsNullOrWhiteSpace(text) || this.DanmakuCanvas.ActualWidth <= 0) return;
 
-            FrameworkElement block = picture != null ? new Image { Source = new System.Windows.Media.Imaging.BitmapImage(picture), Height = 46, Width = 64, Stretch = Stretch.Uniform } : new TextBlock
+            FrameworkElement block;
+            if (picture != null)
+            {
+                var image = new Image { Height = 46, Width = 64, Stretch = Stretch.Uniform };
+                image.ImageFailed += (_, args) =>
+                {
+                    args.Handled = true;
+                    if (DanmakuCanvas.Children.Contains(image))
+                    {
+                        DanmakuCanvas.Children.Remove(image);
+                        FlyDanmaku(text);
+                    }
+                };
+                var bitmap = new System.Windows.Media.Imaging.BitmapImage();
+                bitmap.BeginInit();
+                bitmap.DecodePixelWidth = 96;
+                bitmap.UriSource = picture;
+                bitmap.EndInit();
+                image.Source = bitmap;
+                block = image;
+            }
+            else block = new TextBlock
             {
                 Foreground = DanColors[Math.Max(0, Ink.SelectedIndex)],
                 FontSize = DmSize.Value,
@@ -612,7 +660,8 @@ namespace kirakira.WPF.Controls
                 Effect = !isPreview && Stroke.IsChecked==true ? shadow : null,
             };
             if(block is TextBlock fly) kirakira.WPF.Services.EmojiText.Append(fly,text);
-            if (!isPreview && picture == null) block.CacheMode = new BitmapCache { RenderAtScale = VisualTreeHelper.GetDpi(this).DpiScaleX };
+            // VLC already composites a layered window. Avoid allocating a second
+            // GPU bitmap per moving comment, especially for long text at high DPI.
             block.Opacity = DmOpacity.Value / 100;
             if (Stroke.IsChecked != true) block.Effect = null;
             block.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -854,8 +903,17 @@ namespace kirakira.WPF.Controls
 
         private void ToggleDan(object sender, RoutedEventArgs e)
         {
-            PlayerDm.IsChecked = DmOn.IsChecked = ((CheckBox)sender).IsChecked == true;
-            if (DmOn.IsChecked != true) DanmakuCanvas.Children.Clear();
+            if (cts.IsCancellationRequested || sender is not CheckBox toggle) return;
+            bool enabled = toggle.IsChecked == true;
+            PlayerDm.IsChecked = DmOn.IsChecked = enabled;
+            if (!enabled)
+            {
+                foreach (UIElement item in DanmakuCanvas.Children)
+                    if (item.RenderTransform is TranslateTransform move && move.HasAnimatedProperties)
+                        move.BeginAnimation(TranslateTransform.XProperty, null);
+                DanmakuCanvas.Children.Clear();
+                Array.Clear(strips, 0, strips.Length);
+            }
         }
 
         private FrameworkElement? optionAnchor;
@@ -1058,7 +1116,38 @@ namespace kirakira.WPF.Controls
             await Task.Delay(1300);
             if(serial==noticeSerial) CaptureNotice.Visibility=Visibility.Collapsed;
         }
-        internal void SetSurface(bool visible) => Video.Visibility = visible ? Visibility.Visible : Visibility.Hidden;
+        // LibVLCSharp hosts VideoView.Content in a separate top-level WPF
+        // window. Hiding the decoder HWND alone leaves that window interactive.
+        internal static void FollowVideoVisibility(FrameworkElement video, FrameworkElement overlay)
+        {
+            Window? hidden = null;
+            void Sync()
+            {
+                var host = Window.GetWindow(overlay);
+                if (host == null || host == Window.GetWindow(video)) return;
+                if (!video.IsVisible)
+                {
+                    if (!host.IsVisible) return;
+                    hidden = host;
+                    host.Hide();
+                }
+                else if (host == hidden)
+                {
+                    hidden = null;
+                    if (!host.IsVisible && new System.Windows.Interop.WindowInteropHelper(host).Handle != IntPtr.Zero)
+                        host.Show();
+                }
+            }
+            video.IsVisibleChanged += (_, __) => Sync();
+            overlay.Loaded += (_, __) => Sync();
+            video.Unloaded += (_, __) => hidden = null;
+        }
+
+        internal void SetSurface(bool visible)
+        {
+            if (cts.IsCancellationRequested) return;
+            Video.Visibility = visible ? Visibility.Visible : Visibility.Hidden;
+        }
 
         private async void OpenEmoji(object sender, RoutedEventArgs e)
         {
@@ -1106,6 +1195,7 @@ namespace kirakira.WPF.Controls
             if (!isPreview)
                 new PlaybackPreferences
                 {
+                    LiveDimming = Dimming,
                     Enabled = DmOn.IsChecked == true, Size = DmSize.Value, LiveDensity = DmDensity.Value, Opacity = DmOpacity.Value,
                     Seconds = DmTime.Value, Area = Area.SelectedIndex, Ink = Ink.SelectedIndex,
                     Stroke = Stroke.IsChecked == true, Avoid = Avoid.IsChecked == true,
@@ -1122,6 +1212,9 @@ namespace kirakira.WPF.Controls
             lock (pendingChat) pendingChat.Clear();
             try { this.cts.Cancel(); } catch { }
             this.Video.MediaPlayer = null;
+            // This room instance is disposed on unload. Detach the owned
+            // foreground window as well, so a later load cannot reopen it.
+            this.Video.Content = null;
             var old = player;
             var engine = libVlc;
             _ = Task.Run(async () => {

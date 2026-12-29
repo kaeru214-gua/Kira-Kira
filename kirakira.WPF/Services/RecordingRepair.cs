@@ -14,7 +14,11 @@ namespace kirakira.WPF.Services
         static readonly SemaphoreSlim Gate = new SemaphoreSlim(1,1);
         static bool Present(string path) => File.Exists(path) && new FileInfo(path).Length > 0;
 
-        // Process only settled, same-stem pairs. Multiple FLVs belong to the segment merger.
+        internal static bool IsFixedPart(string path) => System.Text.RegularExpressions.Regex.IsMatch(
+            Path.GetFileName(path), @"\.fix_p[0-9]{3,}\.flv$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        // Completed repairs and merges can exist without a chat XML.
+        // Raw fragments must wait for the recorder's segment merger.
         internal static async Task Scan(string roomDirectory, bool subtitles)
         {
             foreach(var folder in Directory.GetDirectories(roomDirectory))
@@ -23,13 +27,23 @@ namespace kirakira.WPF.Services
                 {
                     if((File.GetAttributes(folder)&FileAttributes.ReparsePoint)!=0)continue;
                     var files=Directory.GetFiles(folder,"*.flv").Where(p=>!CompressRecoveryService.IsTemporary(p)).ToArray();
-                    if(files.Length>1)continue;
+                    var recordings = files.Where(p=>!IsFixedPart(p)).ToArray();
                     var cutoff=DateTime.Now.AddDays(-7);
+                    foreach(var path in files)
+                    {
+                        if(!IsFixedPart(path) && Path.GetFileName(path).IndexOf("-merged-",StringComparison.OrdinalIgnoreCase)<0)continue;
+                        var stamp=File.GetLastWriteTime(path);
+                        if(stamp<cutoff || stamp>DateTime.Now.AddMinutes(-1) || Present(Path.ChangeExtension(path,".mp4")))continue;
+                        using(var video=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+                            if(video.Length>0)await Prepare(path,subtitles).ConfigureAwait(false);
+                    }
+                    if(recordings.Length>1)continue;
                     foreach(var xml in Directory.GetFiles(folder,"*.xml"))
                     {
                         if(CompressRecoveryService.IsTemporary(xml))continue;
                         var flv=Path.ChangeExtension(xml,".flv");
                         var mp4=Path.ChangeExtension(xml,".mp4");
+                        if(File.Exists(flv) && !Present(mp4) && (IsFixedPart(flv) || Path.GetFileName(flv).IndexOf("-merged-",StringComparison.OrdinalIgnoreCase)>=0))continue;
                         var source=File.Exists(flv)?flv:mp4;
                         if(!File.Exists(source) || (Present(mp4) && (!subtitles || Present(Path.ChangeExtension(xml,".ass")))))continue;
                         var stamp=File.GetLastWriteTime(source);
@@ -46,9 +60,9 @@ namespace kirakira.WPF.Services
             }
         }
 
-        internal static async Task Prepare(string flv,bool subtitles)
+        internal static async Task Prepare(string flv,bool subtitles,CancellationToken token=default)
         {
-            await Gate.WaitAsync().ConfigureAwait(false);
+            await Gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
                 var mp4=Path.ChangeExtension(flv,".mp4");
@@ -58,12 +72,14 @@ namespace kirakira.WPF.Services
                         foreach(var exe in new[]{mini,VideoCompressService.FfmpegPath,mini})
                         {
                             if(!File.Exists(exe))continue;
+                            token.ThrowIfCancellationRequested();
                             var r=await Cli.Wrap(exe).WithValidation(CommandResultValidation.None)
                                 .WithArguments(new[]{"-nostdin","-hide_banner","-loglevel","error","-y","-i",flv,"-map","0:v:0","-map","0:a?","-c","copy",temp})
-                                .ExecuteBufferedAsync().ConfigureAwait(false);
+                                .ExecuteBufferedAsync(token).ConfigureAwait(false);
+                            token.ThrowIfCancellationRequested();
                             if(r.ExitCode==0 && CompressRecoveryService.IsFullVideo(flv,temp))return;
                             Log.Warning("转封装重试 {Source} {Error}",flv,r.StandardError);
-                            await Task.Delay(1000).ConfigureAwait(false);
+                            await Task.Delay(1000,token).ConfigureAwait(false);
                         }
                         throw new InvalidDataException("MP4 视频轨或时长校验未通过");
                     }).ConfigureAwait(false);
@@ -89,6 +105,7 @@ namespace kirakira.WPF.Services
                 else File.Move(temp,target);
                 Log.Information("录播处理完成 {Target}",target);
             }
+            catch(OperationCanceledException){throw;}
             catch(Exception ex){Log.Warning(ex,"录播处理失败 {Target}",target);}
             finally{try{File.Delete(temp);}catch(IOException){}}
         }

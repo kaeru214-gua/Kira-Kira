@@ -288,12 +288,12 @@ namespace kirakira.WPF.Pages
                 DrawScale();
                 Bounds();
                 LibVLCSharp.Shared.Core.Initialize();
-                editEngine=new LibVLC("--no-video-title-show","--quiet","--avcodec-threads=2","--avcodec-hw=any");
+                editEngine=PlaybackEffects.Current.CreateEngine("--no-video-title-show","--quiet","--avcodec-threads=2");
                 previewPlayer=new MediaPlayer(editEngine);
                 EditSurface.MediaPlayer=previewPlayer;
                 using var media=new Media(editEngine,source.Path,FromType.FromPath);
-                media.AddOption(":no-sub-autodetect-file");
-                media.AddOption(":sub-track=-1");
+                PlaybackEffects.Current.Configure(previewPlayer);
+                PlaybackEffects.Current.SetLocalSubtitle(media,editingLocal ? source.Path : null);
                 media.AddOption(":start-time="+cursor.ToString(CultureInfo.InvariantCulture));
                 if (!previewPlayer.Play(media)) throw new InvalidOperationException("无法打开预览");
                 SetEditVolume(editVolume);

@@ -138,9 +138,48 @@ namespace kirakira.WPF.Services
                     }
                 }
 
+                if (info.Format == "flv" && !string.IsNullOrEmpty(info.VideoCodec))
+                {
+                    var start = Regex.Match(err, @"start:\s*(-?\d+(?:\.\d+)?)");
+                    if (start.Success && double.TryParse(start.Groups[1].Value, NumberStyles.Float,
+                        CultureInfo.InvariantCulture, out var first))
+                    {
+                        var end = LastFlvVideoTime(path);
+                        // Merged/repaired FLVs can retain a stale script duration. The
+                        // final video DTS is from the actual stream, not that header.
+                        if (end > first && Math.Abs(end - first - info.DurationSec) > .5)
+                            info.DurationSec = end - first;
+                    }
+                }
                 return info;
             }
             catch { return null; }
+        }
+
+        private static double LastFlvVideoTime(string path)
+        {
+            try
+            {
+                using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var reader = new BinaryReader(stream);
+                if (reader.ReadByte() != 'F' || reader.ReadByte() != 'L' || reader.ReadByte() != 'V') return -1;
+                long end = stream.Length;
+                for (int i = 0; i < 128 && end >= 28; i++)
+                {
+                    stream.Position = end - 4;
+                    int size = System.Net.IPAddress.NetworkToHostOrder(reader.ReadInt32());
+                    if (size < 11 || size > 0xffffff + 11 || end - 4 - size < 13) break;
+                    end -= size + 4;
+                    stream.Position = end;
+                    var tag = reader.ReadBytes(11);
+                    if (tag.Length != 11 || ((tag[1] << 16) | (tag[2] << 8) | tag[3]) != size - 11) break;
+                    if (tag[0] == 9 && size > 11)
+                        return ((uint)tag[7] << 24 | (uint)tag[4] << 16 | (uint)tag[5] << 8 | tag[6]) / 1000d;
+                }
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return -1;
         }
 
         public static string FormatDuration(double seconds)

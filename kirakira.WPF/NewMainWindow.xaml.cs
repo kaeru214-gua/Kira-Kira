@@ -118,6 +118,7 @@ namespace kirakira.WPF
             try
             {
                 this.Show();
+                if (restoreAfterTray) RestoreSurfaces();
                 this.WindowState = WindowState.Normal;
                 this.Topmost = true;
                 this.Activate();
@@ -287,6 +288,14 @@ namespace kirakira.WPF
         #region Confirm Close Window
 
         private bool CloseConfirmed = false;
+        private bool restoreAfterTray;
+
+        private void RestoreSurfaces()
+        {
+            restoreAfterTray = false;
+            try { this.RootPage.SetDialogOverlayMode(false); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "[托盘] 恢复视频画面失败"); }
+        }
 
         private readonly SemaphoreSlim CloseWindowSemaphoreSlim = new SemaphoreSlim(1, 1);
 
@@ -301,36 +310,50 @@ namespace kirakira.WPF
             {
                 e.Cancel = true;
 
-            if (ContentDialogExtensions.IsAnyDialogOpen) return;
-
-                if (await this.CloseWindowSemaphoreSlim.WaitAsync(0))
+                if (ContentDialogExtensions.IsAnyDialogOpen) return;
+                if (!this.CloseWindowSemaphoreSlim.Wait(0)) return;
+                bool pinned = Topmost;
+                try
                 {
+                    // Return from the native Closing callback before changing visibility.
+                    await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Normal);
+                    var dialog = new CloseWindowConfirmDialog();
+                    Topmost = false;
+                    this.RootPage.SetDialogOverlayMode(true);
                     try
                     {
-                        var dialog = new CloseWindowConfirmDialog { Owner = Application.Current.MainWindow };
-                        this.Topmost = false;
-                        this.RootPage.ShowVideoSurface(false);
-                        try { await dialog.ShowAndDisableMinimizeToTrayAsync(); }
-                        finally { this.RootPage.ShowVideoSurface(true); }
-                        if (dialog.ToTray)
-                        {
-                            this.Hide();
-                            return;
-                        }
-                        if (dialog.Confirmed)
-                        {
-                            this.CloseConfirmed = true;
-                            _ = this.Dispatcher.BeginInvoke(this.Close, DispatcherPriority.Normal);
-                            return;
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Serilog.Log.Warning(ex, "[退出] 关闭确认失败，保留窗口");
+                        this.RootPage.IsEnabled = false;
+                        ExitLayer.Children.Add(dialog);
+                        ExitLayer.Visibility = Visibility.Visible;
+                        dialog.Focus();
+                        await dialog.Completion;
                     }
                     finally
                     {
-                        this.CloseWindowSemaphoreSlim.Release();
+                        // Remove the shade before hiding. Do not re-show VLC until restore.
+                        ExitLayer.Visibility = Visibility.Collapsed;
+                        ExitLayer.Children.Clear();
+                        this.RootPage.IsEnabled = true;
+                    }
+
+                    if (dialog.ToTray)
+                    {
+                        this.Hide();
+                        restoreAfterTray = true;
+                    }
+                    else if (dialog.Confirmed) CloseWithoutConfirmAction();
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning(ex, "[退出] 关闭确认失败，保留窗口");
+                }
+                finally
+                {
+                    this.CloseWindowSemaphoreSlim.Release();
+                    if (!CloseConfirmed && !restoreAfterTray)
+                    {
+                        Topmost = pinned;
+                        RestoreSurfaces();
                     }
                 }
             }

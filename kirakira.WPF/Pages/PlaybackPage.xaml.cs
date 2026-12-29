@@ -48,6 +48,7 @@ namespace kirakira.WPF.Pages
         public PlaybackPage()
         {
             InitializeComponent();
+            NativeLiveWindow.FollowVideoVisibility(EditSurface, LiveCommentPreview);
             SizeChanged += (_,__) => LayoutEditor();
             previewTimer.Tick += PreviewTick;
             Loaded += OnLoaded;
@@ -175,6 +176,17 @@ namespace kirakira.WPF.Pages
                     ResolveCurrentRecordingFolder()??Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)));
             }
             if (_selectedRoom != null && _selectedRoom != viewing) Add(_selectedRoom.Streaming?"直播剪辑":"本地录播剪辑",ShowClip);
+            if (Live is NativeLiveWindow live)
+            {
+                var brightness = new MenuItem { Header = "播放亮度" };
+                foreach (int dim in new[] { 0, 10, 20, 30 })
+                {
+                    var item = new MenuItem { Header = dim == 0 ? "原始亮度" : $"降低 {dim}%", IsChecked = live.Dimming == dim };
+                    item.Click += (_, __) => live.SetDimming(dim);
+                    brightness.Items.Add(item);
+                }
+                menu.Items.Add(brightness);
+            }
             Add("打开录制目录",OpenFolderButton_Click);
             Add("监控室",BackButton_Click);
             var roomsMenu = new MenuItem { Header = "切换直播间" };

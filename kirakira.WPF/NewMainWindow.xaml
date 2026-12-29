@@ -29,5 +29,6 @@
     <Grid>
         <pages:RootPage x:Name="RootPage" />
         <controls:StartupLogo xmlns:controls="clr-namespace:kirakira.WPF.Controls" x:Name="Opening" Visibility="Collapsed"/>
+        <Grid x:Name="ExitLayer" Visibility="Collapsed"/>
     </Grid>
 </Window>

@@ -158,6 +158,7 @@
     <Compile Include="Services\AppearanceSettings.cs" />
     <Compile Include="Services\LiveStreamProvider.cs" />
     <Compile Include="Services\PlaybackPreferences.cs" />
+    <Compile Include="Services\PlaybackEffects.cs" />
     <Compile Include="Services\DanmakuSender.cs" />
     <Compile Include="Services\LivePlaybackServer.cs" />
     <Content Include="Assets\LivePlayer\**\*">
