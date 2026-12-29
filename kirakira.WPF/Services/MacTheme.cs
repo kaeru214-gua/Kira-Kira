@@ -70,8 +70,13 @@ namespace kirakira.WPF.Services
                 Set("MacTextPrimaryBrush", text);
                 Set("MacTextSecondaryBrush", textSecondary);
                 Set("MacTextTertiaryBrush", textTertiary);                Set("MacAccentBrush", Accent);
-                bool themed=kirakira.WPF.Controls.AnniversaryTheme.Index!=0;
-                Set("MacAccentTextBrush", ReadableAccent(Accent,IsDark));
+                var iconTheme = kirakira.WPF.Controls.AnniversaryTheme.Index;
+                bool themed = iconTheme != 0;
+                var readableAccent = ReadableAccent(Accent, IsDark);
+                Set("MacAccentTextBrush", readableAccent);
+                app.Resources["SidebarMoonImage"] = Controls.AnniversaryArt.Get(iconTheme, 14, IsDark, false);
+                app.Resources["SidebarSunImage"] = Controls.AnniversaryArt.Get(iconTheme, 13, IsDark, false);
+                app.Resources["SidebarSettingsImage"] = Controls.AnniversaryArt.Get(iconTheme, 6, IsDark, false);
                 app.Resources["VideoKnobBrush"]=themed ? Brushes.Transparent : new SolidColorBrush(Accent);
                 app.Resources["AnniversaryPlayBrush"]=themed ? new SolidColorBrush(Accent) : Brushes.Transparent;
                 app.Resources["AnniversaryThumbSize"]=themed?42d:12d;
@@ -178,7 +183,8 @@ namespace kirakira.WPF.Services
             var tint = IsDark
                 ? Color.FromArgb(0x01, 0x17, 0x18, 0x1A)
                 : Color.FromArgb(0x01, 0xF3, 0xF3, 0xF5);
-            WindowEffects.Apply(window, AppearanceManager.Current.UseAcrylic, tint, IsDark);
+            var acrylic = AppearanceManager.Current.UseAcrylic && !(window is NewMainWindow { IsMovingOrSizing: true });
+            WindowEffects.Apply(window, acrylic, tint, IsDark);
         }
 
         public static void ToggleLightDark()

@@ -325,6 +325,7 @@ namespace kirakira.WPF.Pages
             keyHost=Window.GetWindow(this);
             if(keyHost!=null){
                 keyHost.LocationChanged+=PositionOverlay;
+                if(keyHost is NewMainWindow shell) shell.MoveSizeChanged+=PositionOverlay;
                 keyHost.StateChanged+=PositionOverlay;
                 keyHost.Activated+=PositionOverlay;
                 keyHost.Deactivated+=HideOverlay;
@@ -593,6 +594,7 @@ namespace kirakira.WPF.Pages
                     ? "M15,8 L22,15 M22,8 L15,15" : "M15,8 Q18,11.5 15,15 M18,4 Q25,11.5 18,19");
             }
             SoundToggle.ToolTip = $"音量 {Volume.Value:0}% · 点击选择，滚轮调节";
+            CheckVideoPointer();
             if ((DateTime.UtcNow - lastPointer).TotalSeconds >= 2) HideTransport();
             if (mp.State == VLCState.Ended && songActive) { AdvanceSong(1,true); return; }
             if (mp.State == VLCState.Ended && radioActive) { AdvanceRadio(); return; }
@@ -855,14 +857,32 @@ namespace kirakira.WPF.Pages
             catch { return null; }
         }
 
+        private bool windowScreen;
         private DateTime lastPointer;
+
+        private void CheckVideoPointer()
+        {
+            if (!windowScreen || keyHost?.IsActive != true || !VideoStage.IsVisible ||
+                PresentationSource.FromVisual(VideoStage) == null) return;
+            // VLC uses a native child window. It can take mouse movement away from WPF.
+            var cursor = System.Windows.Forms.Cursor.Position;
+            var point = VideoStage.PointFromScreen(new Point(cursor.X, cursor.Y));
+            if (point.X < 0 || point.X >= VideoStage.ActualWidth ||
+                point.Y < VideoStage.ActualHeight - Math.Max(95, Transport.ActualHeight) ||
+                point.Y >= VideoStage.ActualHeight) return;
+            if (!VideoOverlay.IsOpen) PositionOverlay(null, EventArgs.Empty);
+            RevealControls();
+        }
         private void RevealControls()
         {
             lastPointer = DateTime.UtcNow;
             Transport.Visibility = Visibility.Visible;
         }
 
-        private void LeaveTransport(object sender, System.Windows.Input.MouseEventArgs e) => HideTransport();
+        private void LeaveTransport(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (!windowScreen) HideTransport();
+        }
         private void HideTransport()
         {
             if (Transport.Visibility != Visibility.Visible || Transport.IsMouseCaptureWithin || Transport.IsMouseOver ||
@@ -979,8 +999,9 @@ namespace kirakira.WPF.Pages
             Backdrop.Visibility = enabled ? Visibility.Collapsed : Visibility.Visible;
             Cinema.Margin = enabled ? new Thickness(0) : savedCinemaMargin;
             VideoScreenButton.ToolTip = enabled ? "退出窗口全屏 · Esc" : "窗口全屏";
-            if (enabled) Transport.Visibility = Visibility.Hidden;
-            else RevealControls();
+            windowScreen = enabled;
+            VideoOverlay.IsOpen = false;
+            RevealControls();
             Dispatcher.InvokeAsync(() => PositionOverlay(null, EventArgs.Empty), DispatcherPriority.Loaded);
         }
 
@@ -1014,8 +1035,26 @@ namespace kirakira.WPF.Pages
         private void HideOverlay(object sender,EventArgs e)=>VideoOverlay.IsOpen=false;
         private void PositionOverlay(object? sender,EventArgs e)
         {
-            VideoHitLayer.Width=VideoStage.ActualWidth;
-            VideoHitLayer.Height=VideoStage.ActualHeight;
+            if(keyHost is NewMainWindow { IsMovingOrSizing: true })
+            {
+                if(VideoOverlay.IsOpen)VideoOverlay.IsOpen=false;
+                return;
+            }
+            double width = VideoStage.ActualWidth, height = VideoStage.ActualHeight;
+            if (width <= 0 || height <= 0) { VideoOverlay.IsOpen = false; return; }
+            double layerHeight = height;
+            // A WPF popup is capped at 75% of the monitor area. Keep its bottom
+            // edge anchored to the stage instead of clipping the transport controls.
+            if (PresentationSource.FromVisual(VideoStage) is System.Windows.Interop.HwndSource source)
+            {
+                var screen = System.Windows.Forms.Screen.FromHandle(source.Handle).Bounds;
+                var dpi = VisualTreeHelper.GetDpi(VideoStage);
+                var limit = Math.Floor(.74 * screen.Width * screen.Height / (dpi.DpiScaleX * dpi.DpiScaleY * width));
+                layerHeight = Math.Min(height, Math.Max(1, limit));
+            }
+            VideoHitLayer.Width = width;
+            VideoHitLayer.Height = layerHeight;
+            VideoOverlay.VerticalOffset = height - layerHeight;
             VideoOverlay.IsOpen=player!=null && Surface.IsVisible && keyHost?.IsActive==true && keyHost.WindowState!=WindowState.Minimized;
             if(VideoOverlay.IsOpen){VideoOverlay.HorizontalOffset=.1;VideoOverlay.HorizontalOffset=0;}
         }
@@ -1226,6 +1265,7 @@ namespace kirakira.WPF.Pages
             if(keyHost!=null){
                 VideoOverlay.IsOpen=false;
                 keyHost.LocationChanged-=PositionOverlay;
+                if(keyHost is NewMainWindow shell) shell.MoveSizeChanged-=PositionOverlay;
                 keyHost.StateChanged-=PositionOverlay;
                 keyHost.Activated-=PositionOverlay;
                 keyHost.Deactivated-=HideOverlay;

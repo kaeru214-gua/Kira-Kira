@@ -326,7 +326,7 @@
                     </DockPanel>
                 </StackPanel>
             </DockPanel>
-        <Grid x:Name="VideoStage" Background="#101117" ClipToBounds="True" SizeChanged="StageResized">
+        <Grid x:Name="VideoStage" Background="Black" ClipToBounds="True" UseLayoutRounding="True" SnapsToDevicePixels="True" SizeChanged="StageResized">
             <Image x:Name="Backdrop" Stretch="UniformToFill" Opacity=".38" Margin="-36" IsHitTestVisible="False">
                 <Image.Effect><BlurEffect Radius="32" RenderingBias="Performance"/></Image.Effect>
             </Image>
@@ -336,7 +336,7 @@
                     <DataTrigger Binding="{Binding IsOpen, ElementName=VideoOverlay}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                 </Style.Triggers></Style></TextBlock.Style>
             </TextBlock>
-            <Popup x:Name="VideoOverlay" Placement="Relative" PlacementTarget="{Binding ElementName=VideoStage}" AllowsTransparency="True" StaysOpen="True" Focusable="False"><Grid x:Name="VideoHitLayer" Background="#04000000" MouseMove="ShowTransport" MouseLeave="LeaveTransport" PreviewKeyDown="PlayerKeyDown" PreviewKeyUp="PlayerKeyUp" Focusable="True">
+            <Popup x:Name="VideoOverlay" Placement="Relative" PlacementTarget="{Binding ElementName=VideoStage}" AllowsTransparency="True" StaysOpen="True" Focusable="False"><Grid x:Name="VideoHitLayer" Background="#01000000" FocusVisualStyle="{x:Null}" UseLayoutRounding="True" SnapsToDevicePixels="True" MouseEnter="ShowTransport" PreviewMouseMove="ShowTransport" PreviewMouseWheel="ShowTransport" MouseLeave="LeaveTransport" PreviewKeyDown="PlayerKeyDown" PreviewKeyUp="PlayerKeyUp" Focusable="True">
                 <Border Background="Transparent" MouseLeftButtonDown="SurfaceClick"/>
                 <Canvas x:Name="DanLayer" ClipToBounds="True" IsHitTestVisible="False"/>
                 <TextBlock x:Name="ViewerHint" Foreground="White" IsHitTestVisible="False" Margin="20,16" VerticalAlignment="Top" TextTrimming="CharacterEllipsis"/>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Threading;
@@ -65,6 +66,7 @@ namespace kirakira.WPF.Services
     internal sealed class UploadContext
     {
         public long Size { get; set; }
+        public bool Finished { get; set; }
         public string Auth { get; set; } = string.Empty;
         public long BizId { get; set; }
         public long ChunkSize { get; set; }
@@ -87,6 +89,7 @@ namespace kirakira.WPF.Services
 
         public BiliUploadService(string cookie)
         {
+            account = ExtractCookieValue(cookie, "DedeUserID") ?? CompressionCheckpoint.Fingerprint(cookie);
             this.csrf = ExtractCookieValue(cookie, "bili_jct") ?? string.Empty;
             var handler = new HttpClientHandler { UseCookies = false, UseDefaultCredentials = false, AllowAutoRedirect = true };
             this.client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(30) };
@@ -115,6 +118,7 @@ namespace kirakira.WPF.Services
             for (var attempt = 1; attempt <= max; attempt++)
             {
                 try { return await action().ConfigureAwait(false); }
+                catch (ExpiredUploadException) { throw; }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
@@ -166,99 +170,116 @@ namespace kirakira.WPF.Services
             throw new IOException("文件仍被其他进程占用，暂时无法上传：" + filePath);
         }
 
-        public async Task<(string filename, long cid)> UploadVideoAsync(string filePath, IProgress<double>? progress, CancellationToken ct)
-        {            var name = Path.GetFileName(filePath);
-            var size = new FileInfo(filePath).Length;
+        private readonly string account;
+        private readonly HashSet<string> completed = new HashSet<string>();
+        private sealed class ExpiredUploadException : IOException { }
 
-            // B 站单文件上限 16GB，超过直接抛专用异常
-            if (size > MaxVideoBytes)
-                throw new VideoTooLargeException(filePath, size);
+        public Task<(string filename, long cid)> UploadVideoAsync(string filePath, IProgress<double>? progress, CancellationToken ct)
+            => UploadFileAsync(filePath, progress, ct, null);
 
-            // ① 断点续传：复用已保存的上下文
-            var ctx = ResumeStore.Load(filePath);
-            if (ctx != null && ctx.Size == size && ctx.Etags.Count > 0)
-            {
-                logger.Information("[上传] 断点续传 {File}，已传 {Done}/{Total} 分片",
-                    name, ctx.Etags.Count, ctx.ChunkCount);
-            }
-            else
-            {
-                ctx = await this.InitUploadAsync(name, size, ct).ConfigureAwait(false);
-                ctx.Size = size;
-                ResumeStore.Save(filePath, ctx);
-            }
-
-            var chunks = ctx.ChunkCount;
-            var etags = new Dictionary<int, string>(ctx.Etags);
-            // Count acknowledged bytes, including resumed parts and the shorter final chunk.
-            long accepted = etags.Keys.Where(i => i > 0 && i <= chunks)
-                .Sum(i => Math.Min((long)ctx.ChunkSize, size - (long)(i - 1) * ctx.ChunkSize));
-            progress?.Report(100d * accepted / Math.Max(1L, size));
-            var lockObj = new object();
-            var sem = new SemaphoreSlim(MaxConcurrentChunks);
-            var tasks = new List<Task>();
-
+        internal async Task<(string filename, long cid)> UploadFileAsync(string filePath, IProgress<double>? progress,
+            CancellationToken ct, string? splitIdentity)
+        {
             await WaitForFileUnlockedAsync(filePath, ct).ConfigureAwait(false);
             await WaitForFileStableAsync(filePath, ct).ConfigureAwait(false);
             using var fs = File.OpenRead(filePath);
-            for (var chunk = 0; chunk < chunks; chunk++)
+            var name = Path.GetFileName(filePath);
+            long size = fs.Length;
+            if (size > MaxVideoBytes) throw new VideoTooLargeException(filePath, size);
+            var key = ResumeStore.Key(account, splitIdentity ?? CompressionCheckpoint.Identity(filePath));
+            var saved = ResumeStore.Load(key);
+            if (saved != null && saved.Size == size && saved.ChunkSize > 0 && saved.ChunkSize <= int.MaxValue &&
+                saved.ChunkCount == (size - 1) / saved.ChunkSize + 1 && saved.Etags != null &&
+                saved.Etags.Keys.All(i => i > 0 && i <= saved.ChunkCount))
             {
-                var partNumber = chunk + 1;
-                lock (lockObj) { if (etags.ContainsKey(partNumber)) continue; }
+                if (saved.Finished)
+                {
+                    completed.Add(key);
+                    progress?.Report(100);
+                    return (saved.Key, saved.BizId);
+                }
+                try
+                {
+                    logger.Information("[上传] 继续 {File}，已确认 {Done}/{Total} 片",name,saved.Etags.Count,saved.ChunkCount);
+                    return await Transfer(saved).ConfigureAwait(false);
+                }
+                catch (ExpiredUploadException)
+                {
+                    logger.Warning("[上传] 服务器已拒绝旧会话，重新申请 {File}", name);
+                    ResumeStore.Delete(key);
+                }
+            }
+            ct.ThrowIfCancellationRequested();
+            var fresh = await InitUploadAsync(name, size, ct).ConfigureAwait(false);
+            fresh.Size = size;
+            ResumeStore.Save(key, fresh);
+            return await Transfer(fresh).ConfigureAwait(false);
 
-                await sem.WaitAsync(ct).ConfigureAwait(false);
-                var ch = chunk;
-                tasks.Add(Task.Run(async () =>
+            async Task<(string filename, long cid)> Transfer(UploadContext ctx)
+            {
+                var gate = new object();
+                var chunks = ctx.ChunkCount;
+                long accepted = ctx.Etags.Keys.Sum(i => Math.Min(ctx.ChunkSize, size - (i - 1) * ctx.ChunkSize));
+                progress?.Report(100d * accepted / size);
+                int next = 0;
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var token = stop.Token;
+                async Task Worker()
                 {
                     try
                     {
-                        byte[] buffer;
-                        int read;
-                        lock (lockObj)
+                        while (true)
                         {
-                            var start = (long)ch * ctx.ChunkSize;
-                            var len = (int)Math.Min(ctx.ChunkSize, size - start);
-                            fs.Seek(start, SeekOrigin.Begin);
-                            buffer = new byte[len];
-                            read = fs.Read(buffer, 0, len);
-                        }
-
-                        var startPos = (long)ch * ctx.ChunkSize;
-                        var putUrl = ctx.UploadUrl
-                            + "?partNumber=" + partNumber + "&uploadId=" + Uri.EscapeDataString(ctx.UploadId)
-                            + "&chunk=" + ch + "&chunks=" + chunks + "&size=" + read
-                            + "&start=" + startPos + "&end=" + (startPos + read) + "&total=" + size;
-                        var etag = await this.PutChunkAsync(putUrl, ctx.Auth, buffer, read, ct).ConfigureAwait(false);
-
-                        lock (lockObj)
-                        {
-                            etags[partNumber] = etag;
-                            ctx.Etags = new Dictionary<int, string>(etags);
-                            ResumeStore.Save(filePath, ctx);
-                            accepted += read;
-                            progress?.Report(100d * accepted / Math.Max(1L, size));
+                            int part;
+                            long start;
+                            byte[] data;
+                            lock (gate)
+                            {
+                                token.ThrowIfCancellationRequested();
+                                do { part = ++next; } while (ctx.Etags.ContainsKey(part));
+                                if (part > chunks) return;
+                                start = (part - 1) * ctx.ChunkSize;
+                                data = new byte[(int)Math.Min(ctx.ChunkSize, size - start)];
+                                fs.Position = start;
+                                for (int pos = 0; pos < data.Length;)
+                                {
+                                    int read = fs.Read(data, pos, data.Length - pos);
+                                    if (read == 0) throw new EndOfStreamException();
+                                    pos += read;
+                                }
+                            }
+                            var url = ctx.UploadUrl + "?partNumber=" + part + "&uploadId=" + Uri.EscapeDataString(ctx.UploadId)
+                                + "&chunk=" + (part - 1) + "&chunks=" + chunks + "&size=" + data.Length
+                                + "&start=" + start + "&end=" + (start + data.Length) + "&total=" + size;
+                            var etag = await PutChunkAsync(url,ctx.Auth,data,data.Length,token).ConfigureAwait(false);
+                            lock (gate)
+                            {
+                                ctx.Etags[part] = etag;
+                                ResumeStore.Save(key,ctx);
+                                accepted += data.Length;
+                                progress?.Report(100d * accepted / size);
+                            }
                         }
                     }
-                    finally { sem.Release(); }
-                }, ct));
+                    catch { stop.Cancel(); throw; }
+                }
+                // Wait for every outstanding PUT and checkpoint before releasing the input.
+                await Task.WhenAll(Enumerable.Range(0, Math.Min(chunks,MaxConcurrentChunks)).Select(_ => Worker())).ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
+                var url = ctx.UploadUrl + "?output=json&name=" + Uri.EscapeDataString(name)
+                    + "&profile=" + Uri.EscapeDataString("ugcfx/bup") + "&uploadId=" + Uri.EscapeDataString(ctx.UploadId)
+                    + "&biz_id=" + ctx.BizId;
+                var parts = new JArray();
+                for (int i=1;i<=chunks;i++)
+                    parts.Add(new JObject { ["partNumber"]=i, ["eTag"]=ctx.Etags[i] });
+                var response = await PostJsonAsync(url,ctx.Auth,new JObject { ["parts"]=parts },ct).ConfigureAwait(false);
+                if ((int?)response["OK"] != 1) throw new IOException("服务器未确认合并，已保留上传进度");
+                ctx.Finished = true;
+                ctx.Auth = "";
+                ResumeStore.Save(key,ctx);
+                completed.Add(key);
+                return (ctx.Key,ctx.BizId);
             }
-            await Task.WhenAll(tasks).ConfigureAwait(false);
-
-            // ② 结束上传
-            var endUrl = ctx.UploadUrl + "?output=json&name=" + Uri.EscapeDataString(name)
-                + "&profile=" + Uri.EscapeDataString("ugcfx/bup")
-                + "&uploadId=" + Uri.EscapeDataString(ctx.UploadId) + "&biz_id=" + ctx.BizId;
-            var endParts = new JArray();
-            for (var i = 1; i <= chunks; i++)
-            {
-                if (etags.TryGetValue(i, out var e))
-                    endParts.Add(new JObject { ["partNumber"] = i, ["eTag"] = e });
-            }
-            var endBody = new JObject { ["parts"] = endParts };
-            await this.PostJsonAsync(endUrl, ctx.Auth, endBody, ct).ConfigureAwait(false);
-
-            ResumeStore.Delete(filePath);
-            return (ctx.Key, ctx.BizId);
         }
 
         private async Task<UploadContext> InitUploadAsync(string name, long size, CancellationToken ct)
@@ -435,7 +456,15 @@ namespace kirakira.WPF.Services
 
             var aid = jo["data"]?["aid"]?.ToObject<long>() ?? 0;
             var bvid = jo["data"]?["bvid"]?.ToString() ?? string.Empty;
+            if (aid <= 0 || string.IsNullOrWhiteSpace(bvid)) throw new InvalidDataException("投稿结果未知，请核对创作中心");
+            ClearCompleted();
             return (aid, bvid);
+        }
+
+        internal void ClearCompleted()
+        {
+            foreach (var key in completed) ResumeStore.Delete(key);
+            completed.Clear();
         }
 
         // ==================== HTTP 基础方法（带重试） ====================
@@ -474,6 +503,7 @@ namespace kirakira.WPF.Services
                 req.Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json");
                 using var resp = await this.client.SendAsync(req, ct).ConfigureAwait(false);
                 var text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                CheckUploadResponse(resp,text);
                 return JObject.Parse(string.IsNullOrWhiteSpace(text) ? "{}" : text);
             }, "POST " + url, ct).ConfigureAwait(false);
         }
@@ -508,6 +538,14 @@ namespace kirakira.WPF.Services
             }, "POST " + url, ct).ConfigureAwait(false);
         }
 
+        private static void CheckUploadResponse(HttpResponseMessage response,string text)
+        {
+            if ((int)response.StatusCode is 401 or 403 or 404 or 410 ||
+                text.IndexOf("NoSuchUpload",StringComparison.OrdinalIgnoreCase) >= 0)
+                throw new ExpiredUploadException();
+            response.EnsureSuccessStatusCode();
+        }
+
         private async Task<string> PutChunkAsync(string url, string auth, byte[] buffer, int length, CancellationToken ct)
         {
             for (var attempt = 1; ; attempt++)
@@ -520,10 +558,12 @@ namespace kirakira.WPF.Services
                     req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
                     using var resp = await this.client.SendAsync(req, ct).ConfigureAwait(false);
                     var text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    CheckUploadResponse(resp,text);
                     if (text.Contains("MULTIPART_PUT_SUCCESS"))
                         return (resp.Headers.ETag?.Tag ?? string.Empty).Trim('"');
                     throw new Exception("分片上传失败: " + text);
                 }
+                catch (ExpiredUploadException) { throw; }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) when (attempt < MaxAttempts)
                 {
@@ -534,60 +574,70 @@ namespace kirakira.WPF.Services
         }
     }
 
-    /// <summary>断点续传状态存储（侧车 JSON）。</summary>
+    // Checkpoints contain temporary upload credentials. Keep them out of the media folder.
     internal static class ResumeStore
     {
-        private static readonly object WriteGate = new object();
-        private static string StatePath(string filePath) => File.Exists(filePath + ".gekota.upload.json") ? filePath + ".gekota.upload.json" : filePath + ".kirakira.upload.json";
+        private static readonly object Gate = new object();
+        private static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            kirakiraVersion.ProfileName, "upload-progress");
+        internal static string Key(string account, string identity) =>
+            CompressionCheckpoint.Fingerprint(account + "|" + identity);
 
-        public static UploadContext? Load(string filePath)
+        public static UploadContext? Load(string key)
         {
-            try
+            lock (Gate)
             {
-                var p = StatePath(filePath);
-                lock (WriteGate)
+                var path = Path.Combine(Root,key + ".state");
+                if (!File.Exists(path)) return null;
+                try
                 {
-                    if (!File.Exists(p)) return null;
-                    return JsonConvert.DeserializeObject<UploadContext>(File.ReadAllText(p));
+                    var bytes = ProtectedData.Unprotect(File.ReadAllBytes(path), Encoding.UTF8.GetBytes(key), DataProtectionScope.CurrentUser);
+                    return JsonConvert.DeserializeObject<UploadContext>(Encoding.UTF8.GetString(bytes));
                 }
-            }
-            catch (Exception ex)
-            {
-                Log.ForContext(typeof(ResumeStore)).Debug(ex, "[上传] 读取续传状态失败");
-                return null;
+                catch (Exception ex) { Log.Warning(ex, "[上传] 断点不可用"); return null; }
             }
         }
 
-        public static void Save(string filePath, UploadContext ctx)
+        public static void Save(string key, UploadContext ctx)
         {
-            lock (WriteGate)
+            lock (Gate)
             {
-                var p = StatePath(filePath);
-                var json = JsonConvert.SerializeObject(ctx, Formatting.Indented);
-                for (var attempt = 0; attempt < 8; attempt++)
+                Directory.CreateDirectory(Root);
+                var path = Path.Combine(Root,key + ".state");
+                var tmp = path + "." + Guid.NewGuid().ToString("N");
+                byte[] data;
+                try
                 {
-                    try
-                    {
-                        File.WriteAllText(p, json);
-                        return;
-                    }
-                    catch (IOException) when (attempt < 7)
-                    {
-                        System.Threading.Thread.Sleep(120);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.ForContext(typeof(ResumeStore)).Debug(ex, "[上传] 保存续传状态失败");
-                        return;
-                    }
+                    data = ProtectedData.Protect(Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(ctx)),
+                        Encoding.UTF8.GetBytes(key), DataProtectionScope.CurrentUser);
                 }
+                catch (CryptographicException ex)
+                {
+                    // Do not persist credentials in plaintext if the Windows profile is unavailable.
+                    Log.Warning(ex,"[上传] Windows 无法保护断点，本次继续上传但不保存新进度");
+                    return;
+                }
+                try
+                {
+                    using (var file = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        file.Write(data,0,data.Length);
+                        file.Flush(true);
+                    }
+                    if (File.Exists(path)) File.Replace(tmp,path,null);
+                    else File.Move(tmp,path);
+                }
+                finally { if (File.Exists(tmp)) File.Delete(tmp); }
             }
         }
 
-        public static void Delete(string filePath)
+        public static void Delete(string key)
         {
-            try { var p = StatePath(filePath); if (File.Exists(p)) File.Delete(p); }
-            catch { }
+            lock (Gate)
+            {
+                try { File.Delete(Path.Combine(Root,key + ".state")); }
+                catch (Exception ex) { Log.Warning(ex, "[上传] 清理断点失败"); }
+            }
         }
     }
 }

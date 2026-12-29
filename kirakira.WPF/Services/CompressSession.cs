@@ -238,7 +238,7 @@ namespace kirakira.WPF.Services
                 // A manually staged queue was never started by the user.
                 if(!state.Active && Items.Count>0)return;
             }
-            var pending = CompressResumeStore.Load().Where(x=>SongCut.Performance(x.Input,x.Subtitle) ? VideoCompressSettings.Current.AutoPerformances : VideoCompressSettings.Current.AutoCompressEnabled).ToList();
+            var pending = CompressResumeStore.Load(forStartup: true);
             SongCut.RestoreJobs(this);
             if (pending.Count == 0 && this.Items.Count == 0) return;
             foreach (var (input, subtitle) in pending)
@@ -284,6 +284,7 @@ namespace kirakira.WPF.Services
                 if (!running || !Items.Contains(item) || item.Stopped || item.Committed ||
                     item.StatusText == "完成" || item.StatusText == "失败") return false;
                 item.Stopped = true;
+                CompressResumeStore.Remember(item.FilePath,item.SubtitlePath,true);
                 if (encoders.TryGetValue(item, out var worker)) worker.Cancel();
                 total = Math.Max(done, total - 1);
                 if (activeItem == item) currentPercent = 0;
@@ -476,6 +477,7 @@ namespace kirakira.WPF.Services
             if (restartStopped)
                 foreach (var stopped in Items.Where(x => x.Stopped).ToArray())
                 {
+                    CompressResumeStore.Remember(stopped.FilePath,stopped.SubtitlePath,false);
                     stopped.Stopped = false;
                     SetStatus(stopped, "等待", true);
                 }
@@ -489,6 +491,8 @@ namespace kirakira.WPF.Services
                 SortQueue();
                 if (this.Items.All(x => x.Stopped || x.StatusText == "完成" || x.StatusText == "失败")) return;
 
+                if (restartStopped)
+                    CompressResumeStore.RecordManualBatch(Items.Where(x=>!x.Stopped && x.StatusText!="完成" && x.StatusText!="失败"));
                 running = true;
                 paused = false;
                 progress = new CompressProgress();
@@ -589,8 +593,9 @@ namespace kirakira.WPF.Services
                             !File.ReadLines(item.SubtitlePath!).Any(x=>x.StartsWith("Dialogue:"))))
                             throw new InvalidDataException("歌词文件缺失或无有效字幕");
                         var songCard=SongCut.Performance(item.FilePath,item.SubtitlePath)?SongCut.CardFor(item.FilePath):null;
+                        var checkpoint = new CompressionCheckpoint();
                         var encoding = VideoCompressService.RunAsync(
-                            options, item.FilePath, partial, item.SubtitlePath,
+                            options, item.FilePath, partial, item.SubtitlePath, checkpoint,
                             p =>
                             {
                                 lock (sync) { if(activeItem!=item)return; progress = p; currentPercent = p.Percent; }
@@ -642,6 +647,7 @@ namespace kirakira.WPF.Services
                                 item.Committed=true;
                             }
                         }
+                        if (code == 0) checkpoint.Committed();
                     }
                     catch (Exception) when (token.IsCancellationRequested)
                     {

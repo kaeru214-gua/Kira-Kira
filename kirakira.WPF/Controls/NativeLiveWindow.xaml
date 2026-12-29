@@ -112,7 +112,7 @@
 <DockPanel><TextBlock Width="74" Text="时长（秒）"/><TextBlock DockPanel.Dock="Right" Width="30" Text="{Binding Value, ElementName=DmTime}"/><Slider x:Name="DmTime" Minimum="3" Maximum="12" Value="9" IsSnapToTickEnabled="True"/></DockPanel>
 <ComboBox x:Name="Area" SelectedIndex="0" HorizontalAlignment="Stretch" Margin="0,4"><ComboBoxItem Content="上半屏"/><ComboBoxItem Content="全屏"/><ComboBoxItem Content="下半屏"/></ComboBox>
 <ComboBox x:Name="Ink" SelectedIndex="0" HorizontalAlignment="Stretch" Margin="0,4"><ComboBoxItem Content="白色"/><ComboBoxItem Content="黄色"/><ComboBoxItem Content="青色"/><ComboBoxItem Content="粉色"/><ComboBoxItem Content="绿色"/></ComboBox></StackPanel></ScrollViewer>
-<ScrollViewer x:Name="ScPane" VerticalAlignment="Bottom" MaxHeight="235" Panel.ZIndex="3" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Background="Transparent"><StackPanel Margin="12"><CheckBox x:Name="ScOn" Content="显示醒目留言" IsChecked="True" Unchecked="ClearSc"/>
+<ScrollViewer x:Name="ScPane" VerticalAlignment="Bottom" MaxHeight="235" Panel.ZIndex="3" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Background="Transparent"><StackPanel Margin="12"><CheckBox x:Name="ScOn" Content="在画面上显示醒目留言" IsChecked="True" Unchecked="ClearSc"/>
 <CheckBox x:Name="ScRight" Content="靠右显示" Checked="MoveSc" Unchecked="MoveSc"/>
 <TextBlock Text="SC 不透明度"/><Slider Minimum="10" Maximum="100" TickFrequency="10" Value="90" IsSnapToTickEnabled="True" x:Name="ScOpacity" ValueChanged="FadeSc"/></StackPanel></ScrollViewer>
 
@@ -188,17 +188,46 @@
                 <ListBox x:Name="ChatList" PreviewMouseDown="DismissTools" Grid.Row="1" Margin="6"
                          Background="Transparent" BorderThickness="0"
                          Foreground="{DynamicResource MacTextPrimaryBrush}" FontSize="12.5" ScrollViewer.ScrollChanged="ChatScroll" HorizontalContentAlignment="Stretch"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                    <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem">
-                        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter Margin="3,2"/></ControlTemplate></Setter.Value></Setter>
-                    </Style></ListBox.ItemContainerStyle>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
+                         VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.Resources>
+                        <DataTemplate x:Key="OrdinaryMessage">
                             <Border Background="{Binding Tint}" CornerRadius="5" Padding="5" Margin="0,2">
-                            <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource MacTextPrimaryBrush}" emoji:EmojiText.Chat="{Binding}"/>
+                                <TextBlock TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource MacTextPrimaryBrush}" emoji:EmojiText.Chat="{Binding}"/>
                             </Border>
                         </DataTemplate>
-                    </ListBox.ItemTemplate>
+                        <DataTemplate x:Key="PaidMessage">
+                            <Border Background="{Binding ScBrush}" CornerRadius="7">
+                                <StackPanel>
+                                    <DockPanel Margin="10,6">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding AmountText}" Margin="8,0,0,0"
+                                                   FontSize="13" FontWeight="Bold" Foreground="White"/>
+                                        <TextBlock Text="{Binding User}" ToolTip="{Binding User}" FontSize="13"
+                                                   FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                    <Border Background="#2A000000" CornerRadius="0,0,7,7" Padding="10,6,10,8">
+                                        <TextBlock TextWrapping="Wrap" Foreground="White" FontSize="13" emoji:EmojiText.Chat="{Binding}"/>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.Resources>
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="ContentTemplate" Value="{StaticResource OrdinaryMessage}"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <ContentPresenter Margin="3,2" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsSuperChat}" Value="True">
+                                    <Setter Property="ContentTemplate" Value="{StaticResource PaidMessage}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
                 </ListBox>
 
                 <Button x:Name="CatchUp" Grid.Row="1" Content="回到最新消息 ↓" HorizontalAlignment="Center" VerticalAlignment="Bottom" Visibility="Collapsed" Click="CatchUpClick"/>

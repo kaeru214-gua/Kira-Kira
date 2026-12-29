@@ -5,7 +5,7 @@ using System.Windows.Media;
 namespace kirakira.WPF.Controls
 {
     // The lettering and ornament are separate layers so no accessory replaces a letter.
-    internal sealed class AnniversaryArt
+    internal sealed partial class AnniversaryArt
     {
         private static readonly Dictionary<(int,int,bool,bool),DrawingImage> Cache=new();
         // 60 is the wordmark and 61 is the chat tool.
@@ -22,12 +22,15 @@ namespace kirakira.WPF.Controls
             using(var dc=group.Open()){
                 var art=new AnniversaryArt(dc,theme,dark);
                 bool logo=icon==60;
-                var box=IsTransport(icon)||IsNavigation(icon)
+                var box=icon==3 ? new Rect(0,0,ProfileSize,ProfileSize) :
+                    IsUtility(icon) ? new Rect(0,0,BodySize,BodySize) : IsTransport(icon)||IsNavigation(icon)
                     ? new Rect(-12,-12,CanvasSize,CanvasSize)
                     : new Rect(0,0,logo?216:48,logo?88:48);
                 dc.DrawRectangle(Brushes.Transparent,null,box);
                 group.ClipGeometry=new RectangleGeometry(box);
                 if(logo)art.Word();
+                else if(icon==3)art.Profile(dark);
+                else if(IsUtility(icon))art.Utility(icon,dark);
                 else if(IsTransport(icon))art.PlayerLayers(icon,active);
                 else if(icon>=100)art.Fabric(icon-100,active);
                 else art.Ornament(icon,active);
@@ -61,6 +64,119 @@ namespace kirakira.WPF.Controls
             dc.PushTransform(new ScaleTransform(scale,scale));
         }
         void Back(){dc.Pop();dc.Pop();dc.Pop();}
+        // These three icons have their own fills. Keep the 34-unit drawing coordinates
+        // and the optical sizes used in the sidebar preview inside the shared body.
+        internal static bool IsUtility(int icon) => icon is 6 or 13 or 14;
+
+        void Utility(int icon, bool dark)
+        {
+            var size = icon switch { 14 => 26d, 13 => 29d, _ => 27d };
+            dc.PushTransform(new TranslateTransform((BodySize - size) / 2, (BodySize - size) / 2));
+            dc.PushTransform(new ScaleTransform(size / 34, size / 34));
+
+            Brush Shade(string hex)
+            {
+                if (style == 0) return Paint(dark ? "#E1E4EF" : "#525563");
+                var brush = (SolidColorBrush)Paint(hex);
+                if (!dark) return brush;
+                byte Lighten(byte channel) => (byte)(channel + (255 - channel) * .376);
+                var c = brush.Color;
+                return new SolidColorBrush(Color.FromRgb(Lighten(c.R), Lighten(c.G), Lighten(c.B)));
+            }
+
+            var body = Shade(style == 1 ? "#624482" : style == 2 ? "#E46687" : "#394676");
+            var coat = Shade(style == 1 ? "#D94872" : style == 2 ? "#B93F62" : "#BA4266");
+            var teal = Shade(style == 1 ? "#39BEB4" : style == 2 ? "#51B6AE" : "#35A7B5");
+            var sea = Shade(style == 1 ? "#159F9B" : style == 2 ? "#2A9384" : "#438FAE");
+            var trim = Shade("#EBB553");
+            var center = new Point(17, 17);
+            if (icon == 14)
+            {
+                var moon = Geometry.Parse("M18.2 4.9 C15.7 12.5 21.6 19.8 29.05 18.3 C30.3 18.06 31.05 18.83 30.73 20.15 C29.32 26.44 23.61 31 17 31 A14 14 0 0 1 16.4 3.01 C17.8 2.94 18.65 3.57 18.2 4.9 Z");
+                dc.DrawGeometry(body, null, moon);
+                if (style != 0)
+                {
+                    dc.PushClip(moon);
+                    Path("M0 0H23L21 12Q10 15 3 22L0 22Z", coat);
+                    Stroke("M2 22Q10 15 21 12", trim, 1.45);
+                    Path("M6 33Q25 29 25 15H34V33Z", teal);
+                    Stroke("M6 33Q25 29 25 15", trim, 1.4);
+                    dc.Pop();
+                }
+            }
+            else if (icon == 13)
+            {
+                var ray = Geometry.Parse("M16.22 3Q15.15 3 15.34 4.06L15.86 7.01Q16 7.8 16.69 7.8H17.31Q18 7.8 18.14 7.01L18.66 4.06Q18.85 3 17.78 3Z");
+                for (int n = 0; n < 8; n++)
+                {
+                    var fill = n switch { 0 => coat, 4 => teal, 2 or 6 => body, _ => trim };
+                    dc.PushTransform(new RotateTransform(n * 45, 17, 17));
+                    dc.DrawGeometry(fill, null, ray);
+                    dc.Pop();
+                }
+                Dot(17, 17, 7.45, body);
+                if (style != 0)
+                {
+                    dc.PushClip(new EllipseGeometry(center, 7.45, 7.45));
+                    Path("M7 8H28V16Q17 11.8 7 18Z", coat);
+                    Path("M7 16Q17 22 28 16V26H7Z", sea);
+                    dc.Pop();
+                    Dot(17, 17, 5.42, trim);
+                    Dot(17, 17, 3.42, Paint("#FFF9EA"));
+                }
+            }
+            else
+            {
+                var gear = SettingsGear();
+                dc.DrawGeometry(body, null, gear);
+                if (style != 0)
+                {
+                    dc.PushClip(gear);
+                    Path("M0 0H34V7L0 22Z", coat);
+                    Stroke("M0 22L34 7", trim, 1.28);
+                    Path("M0 32L34 17V34H0Z", sea);
+                    Stroke("M0 32L34 17", trim, 1.28);
+                    Dot(17, 17, 8.45, Shade(style == 1 ? "#583465" : style == 2 ? "#AD455F" : "#354675"));
+                    Dot(17, 17, 6.67, trim);
+                    dc.Pop();
+                }
+            }
+            dc.Pop();
+            dc.Pop();
+        }
+
+        static Geometry SettingsGear()
+        {
+            Point Polar(double degrees, double r)
+            {
+                double a = degrees * Math.PI / 180;
+                return new Point(17 + r * Math.Cos(a), 17 + r * Math.Sin(a));
+            }
+            var gear = new StreamGeometry();
+            using (var g = gear.Open())
+            {
+                g.BeginFigure(Polar(-22.5, 10.75), true, true);
+                for (int n = 0; n < 8; n++)
+                {
+                    double a = n * 45;
+                    void Line(double delta, double r) => g.LineTo(Polar(a + delta, r), true, true);
+                    void Curve(double q, double r, double t, double z) =>
+                        g.QuadraticBezierTo(Polar(a + q, r), Polar(a + t, z), true, true);
+                    Line(-18, 10.75);
+                    Curve(-14, 10.75, -12.4, 12.45);
+                    Line(-10.5, 13.08);
+                    Curve(-9.3, 14, -5, 14);
+                    Line(5, 14);
+                    Curve(9.3, 14, 10.5, 13.08);
+                    Line(12.4, 12.45);
+                    Curve(14, 10.75, 18, 10.75);
+                    Line(22.5, 10.75);
+                }
+            }
+            var hole = new EllipseGeometry(new Point(17, 17), 4.58, 4.58);
+            return Geometry.Combine(gear, hole, GeometryCombineMode.Exclude, null, .005, ToleranceType.Absolute);
+        }
+
         void Spark(double x,double y,double size,Brush color)
         {
             At(x,y,size);
@@ -276,15 +392,11 @@ namespace kirakira.WPF.Controls
             if(IsNavigation(icon) && icon!=3){
                 var deep=style==1?Paint("#583465"):style==2?Paint("#AD455F"):Paint("#354675");
                 var sea=style==1?Paint("#159F9B"):style==2?Paint("#2A9384"):Paint("#438FAE");
-                var light=style==1?Paint("#FF88A3"):style==2?Paint("#FFB786"):Paint("#8DA3D5");
                 dc.DrawRectangle(deep,null,new Rect(0,0,48,48));
                 if(icon==4){Path("M0 0H48V17H0Z",Coat);Stroke("M0 17H48",gold,2.4);Stroke("M6 43H42",sea,4);}
                 if(icon==5){Path("M0 0H48V24H0Z",sea);Path("M0 0H48V11H0Z",Coat);Stroke("M0 24H48",gold,2.5);}
-                if(icon==6){
-                    for(int j=0;j<3;j++){At(24,24,1,120*j);Path("M0 0L-28 -29H9Z",j==1?sea:Coat);Stroke("M0 0L-28 -29",gold,2.3);Back();}}
                 if(icon==7){Path("M0 0H48V30H0Z",Coat);Stroke("M0 30H48",gold,3);Stroke("M10 45H38",sea,5);}
                 if(icon==12){Path("M0 0H48L24 30Z",Coat);Path("M0 48L24 21 48 48Z",sea);Stroke("M0 2L24 24 48 2",gold,2);}
-                if(icon==13||icon==14){Path("M-1 13Q13 49 48 33V48H0Z",light);Stroke("M-1 11Q11 44 48 32",gold,2.5);}
                 if(icon==61){Path("M0 0H48V25H0Z",Coat);Path("M0 24H48V39H0Z",sea);Stroke("M0 23H48",gold,2.4);}
                 return;
             }
@@ -329,7 +441,10 @@ namespace kirakira.WPF.Controls
 
             }
             At(24,seam,1);
-            Path("M-18 -3L-6 0L0 6L-10 4L-10 7L-15 4ZM18 -3L6 0L0 6L10 4L10 7L15 4Z",lace,ink,1);
+            // Tuck both inner collar tips behind the centred pocket-watch bow.
+            Path(style == 1
+                ? "M-18 -3L-6 0L0 6L-9 4L-9 7L-15 4ZM18 -3L6 0L0 6L9 4L9 7L15 4Z"
+                : "M-18 -3L-6 0L0 6L-10 4L-10 7L-15 4ZM18 -3L6 0L0 6L10 4L10 7L15 4Z",lace,ink,1);
             if(style==2)Path("M-7 2L0 4L7 2L4 14H-4Z",paper);
             if(style==3)Path("M-16 -2L-1 4L-9 9ZM16 -2L1 4L9 9Z",coal,gold,1);
             Back();
@@ -532,11 +647,6 @@ namespace kirakira.WPF.Controls
                     if(style==3){Path("M-9 -4H-4L2 0 -4 5H-9L-3 0ZM0 -4H5L11 0 5 5H0L6 0Z",ribbon,paper,1);}
                     Back();break;
                 case 2: Dot(24,24,4.3,gold,ink);Dot(24,24,2.1,paper);break;
-                case 3:
-                    if(style==1){At(25,39,.67,0);Bow(0,0,1.32,Coat,Coat);Watch(0,0,.82);Back();}
-                    if(style==2){At(26,38,.87,0);Path("M-12 -3L-1 0 12 -3 10 6L0 1 -10 6Z",paper,ink,1.5);Stroke("M-9 -2L-8 5M9 -2L8 5",ink,2.8);Dot(0,1,4,accent,gold);Back();}
-                    if(style==3){At(25,38,.84);Path("M-15 -5L0 0 15 -5 13 7 0 2 -13 7Z",ribbon,ink);Bow(0,0,1.25,Coat,Coat);Spark(0,0,.96,gold);Back();}
-                    break;
                 case 4:
                     Path("M29 42L42 29V42Z",gold,dark,1.3);Path("M28 40L39 29H28Z",Lace,dark,1.3);
                     if(style==1)Stroke("M13 27L17 31 24 23",accent,3);
@@ -546,9 +656,6 @@ namespace kirakira.WPF.Controls
                     if(style==1){Path("M18 20H30V34L24 38 18 34Z",gold,ink);Dot(24,26,2.7,ink);Stroke("M24 27V32",ink,2.2);}
                     if(style==2){Stroke("M33 23L43 13",dark,4.5);Dot(42,14,4.6,accent,ink);}
                     if(style==3){At(36,28,1,-27);Stroke("M0 -1V12H4M0 7H4",ink,5);Stroke("M0 -1V12H4M0 7H4",gold,3);Dot(0,-4,6,gold,ink);Dot(0,-4,2.7,dark);Back();}
-                    break;
-                case 6:
-                    for(int i=0;i<3;i++){At(24,24,1,i*120+(style-1)*30);Dot(0,-16,2.4,style==3?gold:Lace,dark,1);Back();}
                     break;
                 case 7:
                     if(style==1)Stroke("M15 17V25M33 12V20",gold,2.5);
@@ -560,11 +667,6 @@ namespace kirakira.WPF.Controls
                     if(style==2){Path("M24 31Q10 21 20 19L24 22L28 19Q38 21 24 31",accent,dark,1.3);}
                     if(style==3){At(24,25,1);Path("M-7 -2L-3 -6H3L7 -2 0 6Z",gold,ink);Path("M-4 -2H4L0 4Z",Coat);Back();}
                     break;
-                case 14:
-                    if(style==1){Spark(32,14,1,ribbon);Spark(41,8,.68,gold);}
-                    if(style==2){Dot(32,13,4,gold,ink);Stroke("M31 8L34 3",secondary,2.3);}
-                    if(style==3)Stroke("M1 34Q27 43 47 20",gold,2.2);break;
-                case 13:Dot(24,24,5.8,gold,ink);break;
                 case 61:
                     At(23,12,.9);
                     if(style==1){Path("M-8 0L-6 -7H6L8 0Z",gold,ink);Stroke("M-4 -4H4",ink,1.9);}

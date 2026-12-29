@@ -94,6 +94,7 @@
     <None Include="Assets\NcmFingerprint\*"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
     <Compile Include="Controls\ThemeGlyph.cs" />
     <Compile Include="Controls\AnniversaryArt.cs" />
+    <Compile Include="Controls\AnniversaryArt.Profile.cs" />
 
     <Compile Include="Services\EmojiText.cs" />
     <EmbeddedResource Include="Assets\EmojiFallback.zip">
@@ -105,6 +106,7 @@
     <Compile Include="Services\DanmakuConvertOptions.cs" />
     <Compile Include="Services\VideoCompressOptions.cs" />
     <Compile Include="Services\VideoCompressService.cs" />
+    <Compile Include="Services\CompressionCheckpoint.cs" />
     <Compile Include="Services\BilibiliUploadService.cs" />
     <Compile Include="Services\VideoCoverExtractor.cs" />
     <Compile Include="Services\StreamerTagPresetStore.cs" />
@@ -181,6 +183,9 @@
     </Compile>
     <Compile Include="Controls\AutoFixProgressDialog.xaml.cs">
       <DependentUpon>AutoFixProgressDialog.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\UpdateProgressDialog.xaml.cs">
+      <DependentUpon>UpdateProgressDialog.xaml</DependentUpon>
     </Compile>
     <Compile Include="Controls\CloseWindowConfirmDialog.xaml.cs">
       <DependentUpon>CloseWindowConfirmDialog.xaml</DependentUpon>
@@ -269,6 +274,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Controls\AutoFixProgressDialog.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Controls\UpdateProgressDialog.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
@@ -688,5 +697,17 @@
     </ItemGroup>
     <Error Condition="'@(NonPublicStyle)' != ''" Text="Only the common lyric template belongs in this build." />
     <Error Condition="Exists('Services\SurfacePower.cs') or Exists('Services\SurfaceMeter.cs')" Text="Machine-specific controls found in the public project." />
+  </Target>
+  <!-- A small independent .NET Framework process can wait for WPF to release its own files. -->
+  <Target Name="BuildUpdateHost" BeforeTargets="AssignTargetPaths">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Csc Sources="Services\UpdateHost.cs" OutputAssembly="$(IntermediateOutputPath)KiraKira.UpdateHost.exe"
+         TargetType="winexe" Platform="x64" Optimize="true" Deterministic="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)KiraKira.UpdateHost.exe">
+        <LogicalName>KiraKira.UpdateHost.exe</LogicalName>
+        <WithCulture>false</WithCulture>
+      </EmbeddedResource>
+    </ItemGroup>
   </Target>
 </Project>

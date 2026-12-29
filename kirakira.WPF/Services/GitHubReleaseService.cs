@@ -14,6 +14,7 @@ namespace kirakira.WPF.Services
         public string Body { get; set; } = "";
         public string HtmlUrl { get; set; } = "";
         public string Digest { get; set; } = "";
+        public long DownloadSize { get; set; }
         public string DownloadUrl { get; set; } = "";
     }
 
@@ -58,6 +59,8 @@ namespace kirakira.WPF.Services
                         if (name == "kirakira-Setup-"+NormalizeTag(info.TagName)+".exe")
                         {
                             info.Digest = a["digest"]?.ToString() ?? "";
+                            if (long.TryParse(a["size"]?.ToString(), out var bytes) && bytes > 0)
+                                info.DownloadSize = bytes;
                             info.DownloadUrl = a["browser_download_url"]?.ToString() ?? "";
                             break;
                         }

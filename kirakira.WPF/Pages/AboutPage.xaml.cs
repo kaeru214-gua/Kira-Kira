@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using kirakira.WPF.Services;
+using kirakira.WPF.Controls;
 
 namespace kirakira.WPF.Pages
 {
@@ -54,14 +55,7 @@ namespace kirakira.WPF.Pages
                         var question=$"检测到新版本 {info.TagName}，当前版本为 {kirakiraVersion.FullSemVer}。\n\n确认后将下载安装并重启。当前文件压制完成后安装，重启后继续队列并恢复工作页。\n\n现在更新吗？";
                         if(MessageBox.Show(host,question,"Kira Kira 更新",MessageBoxButton.OKCancel,MessageBoxImage.Information)!=MessageBoxResult.OK)return;
                         if(BusyNow()){MessageBox.Show(host,"请先结束录制、导出、上传，或继续已暂停的压制任务。");return;}
-                        var title=host.Title;
-                        try
-                        {
-                            var progress=new Progress<int>(p=>{if(downloading)host.Title=p<0?"正在等待当前文件压制完成":$"Kira Kira · 下载更新 {p}%";});
-                            if(!await SelfUpdater.DownloadAndApplyAsync(info,progress,BusyNow))
-                                MessageBox.Show(host,SelfUpdater.Failure);
-                        }
-                        finally{if(host.IsLoaded)host.Title=title;}
+                        await new UpdateProgressDialog().RunAsync(info,BusyNow);
                     }
                     catch(Exception ex){Serilog.Log.Warning(ex,"启动更新失败");}
                     finally{downloading=false;}
@@ -77,7 +71,13 @@ namespace kirakira.WPF.Pages
         {
             if(downloading)return;
             downloading=true;
-            try{await CheckCore(sender,e);}finally{downloading=false;}
+            try { await CheckCore(sender,e); }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "手动更新失败");
+                UpdateStatusText.Text = "未能打开更新窗口，请稍后重试";
+            }
+            finally { downloading=false; }
         }
         private async Task CheckCore(object sender, RoutedEventArgs e)
         {
@@ -115,7 +115,7 @@ namespace kirakira.WPF.Pages
 
             this.UpdateStatusText.Text = "正在下载更新，请稍候...";
             if(Busy()){UpdateStatusText.Text="请先结束录制、导出、上传，或继续已暂停的压制任务";return;}
-            var ok = await SelfUpdater.DownloadAndApplyAsync(info,new Progress<int>(p=>UpdateStatusText.Text=p<0?"等待当前文件压制完成后安装":"下载安装包 "+p+"%"),Busy);
+            var ok = await new UpdateProgressDialog().RunAsync(info,Busy);
             if (!ok)
                 this.UpdateStatusText.Text = SelfUpdater.Failure;
             // 成功时 SelfUpdater 已调用 Application.Shutdown，程序会直接退出

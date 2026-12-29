@@ -118,12 +118,12 @@
                 </StackPanel>
 
                 <WrapPanel><TextBlock Text="管理语音与摘要组件，请打开设置中的「模型管理」。"/></WrapPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
-                    <Button Style="{StaticResource MacAccentButtonStyle}" Content="检查更新" Click="CheckUpdate_Click" Padding="12,5"/>
+                <DockPanel Margin="0,18,0,0">
+                    <Button Style="{StaticResource MacAccentButtonStyle}" Content="检查更新" Click="CheckUpdate_Click" Padding="12,5" VerticalAlignment="Center"/>
                     <TextBlock x:Name="UpdateStatusText" VerticalAlignment="Center" Margin="14,0,0,0"
                                Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap" MaxWidth="620"
                                Cursor="Hand" MouseLeftButtonUp="UpdateStatusText_MouseLeftButtonUp"/>
-                </StackPanel>
+                </DockPanel>
 
                 <!-- ============ 特别鸣谢 ============ -->
                 <TextBlock Text="特别鸣谢" FontSize="26" FontWeight="Bold" FontFamily="{DynamicResource MacFontFamily}"

@@ -67,7 +67,7 @@
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="首次导入只列出能确认属于虚拟区的关注。取消全选后点头像挑选，也可以跳过，在首页「添加房间」粘贴房间号或直播链接。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="02   直播间画质和弹幕"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点房间卡片进入直播间。右下角的画质按钮显示实际播放档位。点它可选杜比、4K、2K、原画、蓝光或超清。默认先尝试最高档，所选画质不可用时自动向下降档。例如选杜比，但最高只能播原画，按钮就显示「原画」。观看画质不会改变录制设置。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点弹幕开关可快速显示或隐藏弹幕。旁边的弹幕设置可调整字号、密度和显示区域。左侧圆箭头用于重连，喇叭调节音量。右侧相机用于截图，点 SC 可设置醒目留言的位置和透明度。留言框随内容伸缩，最宽为画面的三分之一。点右下角的窗口全屏键可收起聊天栏，再点一次或按 Esc 恢复。面板从按钮上方展开，点画面空白处收起。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点弹幕开关可快速显示或隐藏弹幕。旁边的弹幕设置可调整字号、密度和显示区域。左侧圆箭头用于重连，喇叭调节音量。右侧相机用于截图，点 SC 可设置醒目留言的位置和透明度。留言框随内容伸缩，最宽为画面的三分之一。右栏按收到的顺序穿插显示 SC，标明金额并分色，画面上的留言消失后仍可在本次直播间内向上翻看。点右下角的窗口全屏键可收起聊天栏，再点一次或按 Esc 恢复。面板从按钮上方展开，点画面空白处收起。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="监控室最多同时显示九路直播。拖动画面换位，单击进入房间。推荐页可浏览已添加主播的投稿，刷新可换一批。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="03   录制和回看"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在设置中切换到录制模式，选择保存目录和录制画质。首次启用会准备离线环境，请等准备完成。房间卡片显示「监控中」表示等待开播，显示「录制中」才开始保存视频。日程表可跳过指定场次。"/>
@@ -93,7 +93,7 @@
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在常规设置的「图标主题」中，点击普通、贝拉、嘉然或乃琳的图标即可切换。播放进度条和交互按钮跟随主题，工具和信息页面使用对应配色。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在常规设置开启「按时间切换深浅色」，每天 07:00 切换浅色，19:00 切换深色。手动切换会保留至下一时段。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「设置 → 常规设置」按分类或关键词查找选项。「直播间备份与恢复」可导出房间号或导入列表。恢复只补入缺少的房间。「设置 → 日志」可以搜索房间号、筛选和复制错误。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="应用内更新会先在本机备份配置。安装失败时会尝试回退程序，并询问是否恢复设置。启动时自动检查更新，也可到「关于」手动检查。从 2.0.6 起，在应用内更新会等当前文件压制完再安装。重启后继续剩余队列，恢复上次工作页和录播合并用的素材、预览位置。录制、导出或上传时请先等任务结束。暂停的压制请先继续或停止。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="应用内更新会先在本机备份配置。安装失败时会尝试回退程序，并询问是否恢复设置。启动时自动检查更新，也可到「关于」手动检查。确认更新后，弹窗会显示下载和校验进度，更新期间暂时无法操作主界面。从 2.0.6 起，在应用内更新会等当前文件压制完再安装。重启后继续剩余队列，恢复上次工作页和录播合并用的素材、预览位置。录制、导出或上传时请先等任务结束。暂停的压制请先继续或停止。"/>
 <Border Background="{DynamicResource MacFieldBrush}" CornerRadius="8" Padding="14,10" Margin="0,8,0,4"><TextBlock Style="{StaticResource TutorialText}" Foreground="{DynamicResource MacTextPrimaryBrush}" Text="你已经读到这里了。首次使用时，关闭教程后将提示选择模式。想重看某一步，打开「设置 → 声明 → 打开使用教程」。"/></Border></StackPanel>
 </ScrollViewer>
             </DockPanel>

@@ -55,7 +55,7 @@
                     <ControlTemplate TargetType="TextBox">
                         <Border Background="{DynamicResource MacFieldBrush}" BorderBrush="{DynamicResource MacBorderBrush}"
                                 BorderThickness="1" CornerRadius="8">
-                            <ScrollViewer x:Name="PART_ContentHost" Margin="8,0" />
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="8,0" VerticalAlignment="Center" />
                         </Border>
                     </ControlTemplate>
                 </Setter.Value>
@@ -81,7 +81,7 @@
         </Style>
 
     </ui:Page.Resources>
-    <Grid Margin="32,16,32,18">
+    <Grid Margin="24,16,24,18" UseLayoutRounding="True" SnapsToDevicePixels="True">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -89,8 +89,8 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <DockPanel Margin="0,0,0,14">
-            <Button DockPanel.Dock="Right" Style="{StaticResource MacQuietButtonStyle}" Content="刷新日程" Click="RefreshButton_Click"/>
-            <Button DockPanel.Dock="Right" Style="{StaticResource MacQuietButtonStyle}" Content="订阅设置" Click="ToggleCalendar"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource MacQuietButtonStyle}" Content="刷新日程" Margin="8,0,0,0" Click="RefreshButton_Click"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource MacQuietButtonStyle}" Content="订阅设置" Margin="8,0,0,0" Click="ToggleCalendar"/>
             <Button DockPanel.Dock="Right" Style="{StaticResource MacQuietButtonStyle}" Content="枝江原表 ↗" ToolTip="在浏览器中查看枝江站最新日程" Click="OpenCalendarPage"/>
             <TextBlock Text="本周日程" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
             <TextBlock x:Name="WeekRange" VerticalAlignment="Center" Margin="16,0,0,0" Foreground="{DynamicResource MacTextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
@@ -181,7 +181,7 @@
         <!-- 周日程表 -->
         <!-- 日历链接 -->
         <Border x:Name="CalendarBar" Grid.Row="2" Margin="0,10,0,0" Padding="12,10"
-                Background="{DynamicResource MacCardBrush}" CornerRadius="8"
+                Background="{DynamicResource MacCardBrush}" CornerRadius="10"
                 BorderBrush="{DynamicResource MacSeparatorBrush}" BorderThickness="1">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -190,10 +190,10 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="ICS 订阅" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
-                <TextBox x:Name="CalendarUrlBox" Grid.Column="1" Margin="10,0,10,0"
+                <TextBox x:Name="CalendarUrlBox" Grid.Column="1" Margin="10,0" VerticalAlignment="Center"
                          Style="{StaticResource CalendarInputStyle}"
                          ToolTip="留空恢复枝江站默认订阅" />
-                <Button Grid.Column="2" Content="保存并刷新" Click="ImportCalendar_Click" Style="{StaticResource MacAccentButtonStyle}" />
+                <Button Grid.Column="2" Content="保存并刷新" Click="ImportCalendar_Click" Style="{StaticResource CalendarButtonStyle}" />
             </Grid>
         </Border>
 
@@ -218,7 +218,7 @@
                 Grid.RowSpan="4"
                 Panel.ZIndex="100"
                 Background="{DynamicResource MacCardBrush}"
-                CornerRadius="8">
+                CornerRadius="10">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                 <ProgressBar IsIndeterminate="True" Width="180" Height="4" />
                 <TextBlock Text="正在加载..."

@@ -169,7 +169,7 @@ namespace kirakira.WPF.Services
             finally { KillCurrent(); }
         }
 
-        public static Task<int> RunAsync(VideoCompressOptions opts, string input, string output, string? subtitle,
+        internal static Task<int> RunAsync(VideoCompressOptions opts, string input, string output, string? subtitle, CompressionCheckpoint checkpoint,
             Action<CompressProgress>? onProgress, CancellationToken ct = default)        {
             return Task.Run(() =>
             {
@@ -184,10 +184,46 @@ namespace kirakira.WPF.Services
                 var srcW = probe?.Width ?? 0;
                 var srcH = probe?.Height ?? 0;
 
+                var options = opts.ForInput(probe,!string.IsNullOrWhiteSpace(subtitle) && !SongCut.IsLyricTask(subtitle));
+                var args = options.BuildArguments(input, output, subtitle, srcW, srcH);
+                if (probe == null || probe.DurationSec <= CompressionCheckpoint.Seconds)
+                    return RunProcess(args, input, output, onProgress, ct);
+
+                checkpoint.Open(input,output,subtitle,args,probe,ct);
+                double start = checkpoint.Count * CompressionCheckpoint.Seconds;
+                var total = probe.DurationSec;
+                if (checkpoint.Count > 0)
+                    logger.Information("[压制] 从已验证的断点 {Start} 秒继续 {Input}",start,input);
+                if (!checkpoint.Finished)
+                {
+                    void Report(CompressProgress p)
+                    {
+                        p.OutTimeSec += start;
+                        p.TotalSizeBytes = Math.Max(0,p.TotalSizeBytes) + checkpoint.Bytes;
+                        p.TotalDurationSec = total;
+                        p.Percent = Math.Min(99, 100 * p.OutTimeSec / total);
+                        onProgress?.Invoke(p);
+                    }
+                    Report(new CompressProgress());
+                    var encode = options.BuildArguments(input,checkpoint.Pattern,subtitle,srcW,srcH,checkpoint.Count);
+                    int code = RunProcess(encode,input,output,Report,ct);
+                    ct.ThrowIfCancellationRequested();
+                    if (code != 0) return code;
+                }
+                checkpoint.PrepareJoin();
+                onProgress?.Invoke(new CompressProgress { Percent=99, OutTimeSec=total, TotalDurationSec=total });
+                var join = "-hide_banner -y -f concat -safe 1 -i \"" + checkpoint.ListPath +
+                    "\" -map 0:v:0 -map 0:a:0? -c copy -map_metadata -1 -nostats -progress pipe:1 \"" + output + "\"";
+                return RunProcess(join,input,output,null,ct);
+            }, ct);
+        }
+
+        private static int RunProcess(string args, string input, string output, Action<CompressProgress>? onProgress, CancellationToken ct)
+        {
                 var psi = new ProcessStartInfo
                 {
                     FileName = FfmpegPath,
-                    Arguments = opts.ForInput(probe,!string.IsNullOrWhiteSpace(subtitle) && !SongCut.IsLyricTask(subtitle)).BuildArguments(input, output, subtitle, srcW, srcH),
+                    Arguments = args,
                     UseShellExecute = false,
                     CreateNoWindow = true,
                     RedirectStandardOutput = true,
@@ -285,11 +321,8 @@ namespace kirakira.WPF.Services
                     }
                 }
 
-                proc.CancelOutputRead();
-                proc.CancelErrorRead();
-
+                proc.WaitForExit();
                 return proc.ExitCode;
-            }, ct);
         }
 
         private static double ParseDuration(string line)

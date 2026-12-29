@@ -19,18 +19,19 @@ namespace kirakira.WPF.Services
         {
             public string Input { get; set; } = "";
             public string? Subtitle { get; set; }
+            public bool StartedManually { get; set; }
         }
 
         private static readonly string FilePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             kirakiraVersion.ProfileName, "compress_pending.json");
 
-        public static IReadOnlyList<(string Input, string? Subtitle)> Load()
+        public static IReadOnlyList<(string Input, string? Subtitle)> Load(bool forStartup = false)
         {
-            lock (Gate) return LoadLocked();
+            lock (Gate) return LoadLocked(forStartup);
         }
 
-        private static IReadOnlyList<(string Input, string? Subtitle)> LoadLocked()
+        private static IReadOnlyList<(string Input, string? Subtitle)> LoadLocked(bool forStartup)
         {
             try
             {
@@ -55,7 +56,9 @@ namespace kirakira.WPF.Services
                     WriteRaw(list);
                 }
                 // 同一录制可能同时记录了 flv 和转封装后的 mp4，优先保留 mp4，避免重复压制。
-                return list.Where(x => File.Exists(x.Input))
+                var options = VideoCompressSettings.Current;
+                return list.Where(x => File.Exists(x.Input) && (!forStartup || x.StartedManually ||
+                    (SongCut.Performance(x.Input,x.Subtitle) ? options.AutoPerformances : options.AutoCompressEnabled)))
                     .Select(x => new Entry
                     {
                         Input = PreferMp4(x.Input),
@@ -121,6 +124,26 @@ namespace kirakira.WPF.Services
                 Directory.CreateDirectory(Path.GetDirectoryName(CancelPath)!);
                 kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(CancelPath,JsonConvert.SerializeObject(records));
                 if(cancel)Remove(input,subtitle);
+            }
+        }
+
+        internal static void RecordManualBatch(IEnumerable<CompressFileItem> batch)
+        {
+            lock (Gate)
+            {
+                var list = ReadRaw();
+                foreach (var item in batch)
+                {
+                    var entry = list.FirstOrDefault(x => string.Equals(x.Input,item.FilePath,StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(x.Subtitle,item.SubtitlePath,StringComparison.OrdinalIgnoreCase));
+                    if (entry == null)
+                    {
+                        entry = new Entry { Input=item.FilePath, Subtitle=item.SubtitlePath };
+                        list.Add(entry);
+                    }
+                    entry.StartedManually = true;
+                }
+                WriteRaw(list);
             }
         }
 

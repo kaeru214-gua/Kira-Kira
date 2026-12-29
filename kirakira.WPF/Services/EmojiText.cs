@@ -31,6 +31,8 @@ namespace kirakira.WPF.Services
             var block=(TextBlock)owner;
             block.Inlines.Clear();
             if(e.NewValue is not Controls.NativeLiveWindow.ChatEntry entry)return;
+            // Inline SC cards have a separate sender and amount header.
+            if(entry.IsSuperChat){Append(block,entry.Text);return;}
             if(entry.UserLevel>0)
                 AddBadge(block,"UL " + entry.UserLevel,"直播用户等级",Color.FromRgb(56,95,153));
             if(entry.MedalName.Length>0)

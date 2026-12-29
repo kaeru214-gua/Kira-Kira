@@ -32,7 +32,6 @@ namespace kirakira.WPF.Services
 
                 ApplyDarkMode(hwnd, dark);
                 RemoveWindowBorder(hwnd);
-                RemoveWindowBorder(hwnd);
 
                 if (!acrylic)
                 {

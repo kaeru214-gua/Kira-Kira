@@ -198,7 +198,7 @@ namespace kirakira.WPF.Services
         }
 
         private List<string> BuildTokens(string input, string output, string? subtitlePath,
-            int sourceWidth, int sourceHeight)
+            int sourceWidth, int sourceHeight, int segmentStart)
         {
             var vf = new List<string>();
 
@@ -219,7 +219,12 @@ namespace kirakira.WPF.Services
             // 注：标准 FFmpeg 无 shanatonemap 滤镜；B 站源为 SDR，无需色调映射
 
             if (!string.IsNullOrWhiteSpace(subtitlePath))
+            {
+                // Input seeking resets frame PTS. Render ASS/SRT at the original media time.
+                if (segmentStart > 0) vf.Add("setpts=PTS+" + Num(segmentStart * CompressionCheckpoint.Seconds) + "/TB");
                 vf.Add("subtitles='" + Esc(subtitlePath!) + "'");
+                if (segmentStart > 0) vf.Add("setpts=PTS-" + Num(segmentStart * CompressionCheckpoint.Seconds) + "/TB");
+            }
 
             vf.Add("setsar=1/1");
 
@@ -231,6 +236,8 @@ namespace kirakira.WPF.Services
                 "-vf", string.Join(",", vf),
                 "-af", "aresample=" + Num(SampleRate) + ":resampler=soxr",
             };
+            if (segmentStart > 0)
+                a.InsertRange(a.IndexOf("-i"), new[] { "-ss", Num(segmentStart * CompressionCheckpoint.Seconds) });
             AddVideoEncoder(a);
             if (Fps > 0) { a.Add("-r:v"); a.Add(Num(Fps)); }
             if (!string.IsNullOrWhiteSpace(FpsMode)) { a.Add("-fps_mode"); a.Add(FpsMode); }
@@ -248,7 +255,14 @@ namespace kirakira.WPF.Services
             a.Add("-b:a"); a.Add(Num(AudioBitrateKbps) + "k");
             a.Add("-ar"); a.Add(Num(SampleRate));
 
-            a.Add("-f"); a.Add(string.IsNullOrWhiteSpace(Container) ? "mp4" : Container);
+            if (segmentStart >= 0)
+            {
+                var seconds = Num(CompressionCheckpoint.Seconds);
+                a.AddRange(new[] { "-map", "0:V:0", "-map", "0:a:0?", "-force_key_frames", "expr:gte(t,n_forced*" + seconds + ")",
+                    "-avoid_negative_ts", "disabled", "-f", "segment", "-segment_format", "mp4", "-segment_time", seconds,
+                    "-segment_start_number", Num(segmentStart), "-reset_timestamps", "1" });
+            }
+            else { a.Add("-f"); a.Add(string.IsNullOrWhiteSpace(Container) ? "mp4" : Container); }
             a.Add("-sn"); a.Add("-map_metadata"); a.Add("-1"); a.Add("-map_chapters"); a.Add("-1");
             a.Add("-progress"); a.Add("pipe:1");
             a.Add("-nostats");
@@ -257,9 +271,9 @@ namespace kirakira.WPF.Services
         }
 
         public string BuildArguments(string input, string output, string? subtitlePath,
-            int sourceWidth = 0, int sourceHeight = 0)
+            int sourceWidth = 0, int sourceHeight = 0, int segmentStart = -1)
         {
-            var tokens = BuildTokens(input, output, subtitlePath, sourceWidth, sourceHeight);
+            var tokens = BuildTokens(input, output, subtitlePath, sourceWidth, sourceHeight, segmentStart);
             var sb = new StringBuilder();
             foreach (var t in tokens)
             {

@@ -149,12 +149,30 @@ namespace kirakira.WPF
             }
         }
 
+        internal bool IsMovingOrSizing { get; private set; }
+        internal event EventHandler? MoveSizeChanged;
+        private void SetMoveSize(bool moving)
+        {
+            if (IsMovingOrSizing == moving) return;
+            IsMovingOrSizing = moving;
+            // Keep native drag, snap and DPI handling. Avoid recompositing the desktop
+            // through Acrylic and repositioning the video popup for each cursor move.
+            if (AppearanceManager.Current.UseAcrylic) MacTheme.ApplyWindowMaterial();
+            MoveSizeChanged?.Invoke(this, EventArgs.Empty);
+        }
+
         // 无边框 + AllowsTransparency 的窗口最大化时会盖住任务栏，
         // 通过 WM_GETMINMAXINFO 把最大化尺寸限制在当前显示器的工作区。
         private IntPtr WindowProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             const int WM_GETMINMAXINFO = 0x0024;
             const int WM_NCHITTEST = 0x0084;
+            const int WM_ENTERSIZEMOVE = 0x0231, WM_EXITSIZEMOVE = 0x0232;
+            if (msg == WM_ENTERSIZEMOVE || msg == WM_EXITSIZEMOVE)
+            {
+                SetMoveSize(msg == WM_ENTERSIZEMOVE);
+                return IntPtr.Zero;
+            }
             const int HTLEFT = 10;
             const int HTRIGHT = 11;
             const int HTTOP = 12;

@@ -28,6 +28,8 @@ namespace kirakira.WPF.Controls
         private readonly LiveStreamProvider provider;
         private readonly DanmakuSender sender = new();
         private readonly ObservableCollection<ChatEntry> chat = new();
+        // Only ordinary messages age out. SC stays in arrival order until this room is closed.
+        private readonly Queue<ChatEntry> ordinaryChat = new();
         private readonly CancellationTokenSource cts = new();
 
         // Limit concurrent native initializations when the wall opens with nine streams.
@@ -147,6 +149,7 @@ namespace kirakira.WPF.Controls
                 };
             }
             this.ChatList.ItemsSource = this.chat;
+
             this.Loaded += this.Window_Loaded;
         }
 
@@ -494,6 +497,14 @@ namespace kirakira.WPF.Controls
             }));
         }
 
+        private void AddChat(ChatEntry entry)
+        {
+            chat.Add(entry);
+            if (entry.IsSuperChat) return;
+            ordinaryChat.Enqueue(entry);
+            if (ordinaryChat.Count > 120) chat.Remove(ordinaryChat.Dequeue());
+        }
+
         private void FlushChat(object? sender, EventArgs args)
         {
             if (compactPreview)
@@ -539,8 +550,7 @@ namespace kirakira.WPF.Controls
                 if (!isPreview)
                 {
                     updated = true;
-                    chat.Add(new ChatEntry(e.IsSuperChat ? $"SC ¥{e.Price} · {e.UserName}" : e.UserName, e.Text, e.ImageUrl, e.IsSuperChat ? (double)e.Price : 0, e));
-                    if (chat.Count > 120) chat.RemoveAt(0);
+                    AddChat(new ChatEntry(e.UserName, e.Text, e.ImageUrl, e));
                     if (e.IsSuperChat) { _ = DisplaySc(e); continue; }
                 }
                 if (DmOn.IsChecked == true) FlyDanmaku(e.Text, LiveEmoticon.LiveImage(e.ImageUrl));
@@ -674,7 +684,7 @@ namespace kirakira.WPF.Controls
                     {
                         this.ChatInput.Text = "";
                         pendingEmoji = null;
-                        this.chat.Add(new ChatEntry("我", text, emoji?.Url));
+                        AddChat(new ChatEntry("我", text, emoji?.Url));
                         this.FlyDanmaku(text, emoji?.Preview);
                         this.SendState.Text = "已发送 ✓";
                     }
@@ -1108,6 +1118,7 @@ namespace kirakira.WPF.Controls
             previewExpiry.Stop();
             DanmakuCanvas.Children.Clear();
             chat.Clear();
+            ordinaryChat.Clear();
             lock (pendingChat) pendingChat.Clear();
             try { this.cts.Cancel(); } catch { }
             this.Video.MediaPlayer = null;
@@ -1134,13 +1145,20 @@ namespace kirakira.WPF.Controls
 
         public sealed class ChatEntry
         {
-            private readonly Brush? highlight;
-            public Brush Tint => highlight ?? (Picture == null ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(35,32,158,191)));
+            public bool IsSuperChat => ScBrush != null;
+            public Brush? ScBrush { get; }
+            public string AmountText { get; } = "";
+            public Brush Tint => Picture == null ? Brushes.Transparent : new SolidColorBrush(Color.FromArgb(35,32,158,191));
             public Uri? Picture { get; }
             public Visibility HasPicture => Picture == null ? Visibility.Collapsed : Visibility.Visible;
-            public ChatEntry(string user, string text, string? url = null,double amount=0, RoomDanmakuEventArgs? message=null)
+            public ChatEntry(string user, string text, string? url = null, RoomDanmakuEventArgs? message=null)
             {
-                if(amount>0) { var tint=SuperColor(amount); tint.A=75; highlight=new SolidColorBrush(tint); }
+                if (message?.IsSuperChat == true)
+                {
+                    ScBrush = new SolidColorBrush(SuperColor(message.Price));
+                    ScBrush.Freeze();
+                    AmountText = $"SC  ¥{message.Price:0.##}";
+                }
                 MedalName = message?.MedalName ?? "";
                 MedalLevel = message?.MedalLevel ?? 0;
                 UserLevel = message?.UserLevel ?? 0;

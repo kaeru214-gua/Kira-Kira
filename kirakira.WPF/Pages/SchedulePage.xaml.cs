@@ -29,8 +29,7 @@ namespace kirakira.WPF.Pages
         private static readonly HttpClient http = CreateHttpClient();
         private static string buvidCookie = "";
 
-        private readonly Dictionary<int, Grid> dayPanels = new();
-        private readonly Dictionary<int, ScrollViewer> dayScrolls = new();
+        private readonly Dictionary<int, StackPanel> dayPanels = new();
         private readonly List<ReservationItem> reservations = new();
         private readonly Dictionary<string, Color> themeByRoom = new(StringComparer.Ordinal);
         private readonly HashSet<string> skippedKeys = new(StringComparer.Ordinal);
@@ -43,6 +42,7 @@ namespace kirakira.WPF.Pages
         private bool initialized;
         private bool reloadQueued;
         private bool spacious;
+        private bool narrowColumns;
         private bool forceCalendarRefresh;
 
         private void ToggleCalendar(object sender, RoutedEventArgs e)
@@ -103,11 +103,15 @@ namespace kirakira.WPF.Pages
             };
             this.Loaded += this.SchedulePage_Loaded;
             this.SizeChanged += (s, e) => {
-                this.UpdateDayScrollHeights();
                 var roomy = e.NewSize.Height >= 760 && e.NewSize.Width >= 1080;
-                if (roomy != spacious) { spacious = roomy; RenderReservations(); }
+                var narrow = e.NewSize.Width < 1020;
+                if (roomy != spacious || narrow != narrowColumns)
+                {
+                    spacious = roomy;
+                    narrowColumns = narrow;
+                    RenderReservations();
+                }
             };
-            this.WeekGrid.SizeChanged += (s, e) => this.UpdateDayScrollHeights();
 
             this.DataContextChanged += async (s, e) =>
             {
@@ -160,7 +164,6 @@ namespace kirakira.WPF.Pages
             
             this.initialized = true;
             this.BuildWeekGrid();
-            this.UpdateDayScrollHeights();
             this.SubscribeRooms();
             await this.BuildStreamerTilesAsync();
             if (this.StreamerBar.SelectedIndex < 0 && this.StreamerTiles.Count > 0)
@@ -168,20 +171,6 @@ namespace kirakira.WPF.Pages
             await this.LoadReservationsAsync();
             this.refreshTimer.Start();
             this.statusTimer.Start();
-        }
-
-        private void UpdateDayScrollHeights()
-        {
-            var height = this.WeekGrid.ActualHeight;
-            if (height <= 80)
-            {
-                var window = Window.GetWindow(this);
-                if (window == null || window.ActualHeight <= 0) return;
-                height = window.ActualHeight - 420;
-            }
-            height = Math.Max(220, height - 4);
-            foreach (var scroll in this.dayScrolls.Values)
-                scroll.Height = height;
         }
 
         private async Task<bool> WaitForRecorderAsync()
@@ -400,7 +389,6 @@ namespace kirakira.WPF.Pages
             this.WeekGrid.ColumnDefinitions.Clear();
             this.WeekGrid.RowDefinitions.Clear();
             this.dayPanels.Clear();
-            this.dayScrolls.Clear();
             for (var i = 0; i < 7; i++)
                 this.WeekGrid.ColumnDefinitions.Add(new ColumnDefinition());
             // 每天的内容按自然高度排列，超出列高时由滚轮滚动。
@@ -408,14 +396,16 @@ namespace kirakira.WPF.Pages
 
             for (var day = 0; day < 7; day++)
             {
-                var content = new Grid
+                var content = new StackPanel
                 {
-                    Margin = new Thickness(5, 4, 5, 12),
+                    Margin = new Thickness(0, 0, 0, 8),
                     VerticalAlignment = VerticalAlignment.Top,
                 };
                 var scroll = new ScrollViewer
                 {
                     Tag="OwnTopButton",
+                    Padding = new Thickness(0),
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                     VerticalContentAlignment = VerticalAlignment.Top,
@@ -429,11 +419,12 @@ namespace kirakira.WPF.Pages
                     Background = Brushes.Transparent,
                 };
                 
+                host.SizeChanged += (_, e) =>
+                    host.Clip = new RectangleGeometry(new Rect(e.NewSize), 10, 10);
                 host.Children.Add(scroll);
                 Grid.SetColumn(host, day);
                 this.WeekGrid.Children.Add(host);
                 this.dayPanels[day] = content;
-                this.dayScrolls[day] = scroll;
             }
             this.weekStartBuilt = monday.Date;
             this.dayBuilt = DateTime.Today;
@@ -546,12 +537,7 @@ namespace kirakira.WPF.Pages
         {
             var previousReservations = this.reservations.ToList();
             this.reservations.Clear();
-            foreach (var panel in this.dayPanels.Values)
-            {
-                panel.Children.Clear();
-                panel.RowDefinitions.Clear();
-                
-            }
+            foreach (var panel in this.dayPanels.Values) panel.Children.Clear();
             if (this.StreamerBar.SelectedIndex < 0 && this.StreamerTiles.Count > 0)
                 this.StreamerBar.SelectedIndex = 0;
 
@@ -1053,12 +1039,7 @@ namespace kirakira.WPF.Pages
         private void RenderReservations()
         {
             this.EnsureWeekGridCurrent();
-            foreach (var panel in this.dayPanels.Values)
-            {
-                panel.Children.Clear();
-                panel.RowDefinitions.Clear();
-                
-            }
+            foreach (var panel in this.dayPanels.Values) panel.Children.Clear();
 
             var filtered = this.reservations
                 .Where(r => string.IsNullOrEmpty(this.selectedRoomName)
@@ -1083,13 +1064,11 @@ namespace kirakira.WPF.Pages
                     empty.SetResourceReference(TextBlock.ForegroundProperty, "MacTextTertiaryBrush");
                     panel.Children.Add(empty);
                 }
-                for (var row = 0; row < items.Count; row++)
+                foreach (var item in items)
                 {
-                    panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                    var block = this.CreateEventBlock(items[row], !spacious && items.Count >= 3, !spacious && items.Count >= 5);
-                    if (spacious) { block.Margin = new Thickness(0,4,0,12); block.MinHeight = 100; }
+                    var block = this.CreateEventBlock(item, !spacious && items.Count >= 3, !spacious && items.Count >= 5);
                     block.HorizontalAlignment = HorizontalAlignment.Stretch;
-                    Grid.SetRow(block, row);
+                    block.Margin = new Thickness(0, 0, 0, spacious ? 10 : 6);
                     panel.Children.Add(block);
                 }
             }
@@ -1169,22 +1148,31 @@ namespace kirakira.WPF.Pages
 
             var top = new Grid
             {
-                Margin = dense ? new Thickness(7, 4, 7, 4)
+                Margin = narrowColumns ? new Thickness(4, 6, 4, 6) : dense ? new Thickness(7, 4, 7, 4)
                     : compact ? new Thickness(9, 6, 9, 6) : new Thickness(10, 9, 10, 8),
             };
-            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             top.ColumnDefinitions.Add(new ColumnDefinition());
+            if (narrowColumns)
+            {
+                top.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                top.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
+            else top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             if (!string.IsNullOrWhiteSpace(category))
             {
                 var tag = new Border
                 {
                     Background = new SolidColorBrush(tagColor),
                     CornerRadius = new CornerRadius(7),
-                    Padding = dense ? new Thickness(7, 3, 7, 3) : new Thickness(9, 4, 9, 4),
-                    VerticalAlignment = VerticalAlignment.Top,
+                    Padding = new Thickness(6, 3, 6, 3),
+                    Margin = narrowColumns ? new Thickness(0,0,0,4) : new Thickness(0,0,4,0),
+                    HorizontalAlignment = narrowColumns ? HorizontalAlignment.Center : HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Center,
                     Child = new TextBlock
                     {
                         Text = category,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        ToolTip = category,
                         FontSize = dense ? 10 : compact ? 11 : 12,
                         FontWeight = FontWeights.SemiBold,
                         Foreground = Brushes.White,
@@ -1193,25 +1181,29 @@ namespace kirakira.WPF.Pages
                 top.Children.Add(tag);
             }
 
-            var right = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right };
+            var align = narrowColumns ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+            var right = new StackPanel { HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center };
             right.Children.Add(new TextBlock
             {
                 Text = reservation.Start.ToString("HH:mm"),
-                FontSize = dense ? 15 : compact ? 17 : 19,
+                FontSize = narrowColumns || dense ? 15 : compact ? 17 : 19,
                 FontWeight = FontWeights.Bold,
                 Foreground = topText,
-                HorizontalAlignment = HorizontalAlignment.Right,
+                HorizontalAlignment = align,
             });
             right.Children.Add(new TextBlock
             {
                 Text = displayName,
-                FontSize = dense ? 11 : compact ? 12 : 13,
+                FontSize = narrowColumns || dense ? 11 : compact ? 12 : 13,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = topText,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                TextAlignment = TextAlignment.Right,
+                HorizontalAlignment = align,
+                TextAlignment = narrowColumns ? TextAlignment.Center : TextAlignment.Right,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                MaxWidth = 70,
+                ToolTip = displayName,
             });
-            Grid.SetColumn(right, 1);
+            if (narrowColumns) Grid.SetRow(right, 1); else Grid.SetColumn(right, 1);
             top.Children.Add(right);
 
             var bottom = new StackPanel
@@ -1242,16 +1234,18 @@ namespace kirakira.WPF.Pages
             }
 
             var content = new Grid();
+            // 标题换行和状态文字只增加当前卡片的高度。
+            const double radius = 10;
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var topHost = new Border { Background = new SolidColorBrush(topColor), CornerRadius = new CornerRadius(14, 14, 0, 0), Child = top };
-            var bottomHost = new Border { Background = new SolidColorBrush(bottomColor), CornerRadius = new CornerRadius(0, 0, 14, 14), Child = bottom };
+            var topHost = new Border { Background = new SolidColorBrush(topColor), Child = top };
+            var bottomHost = new Border { Background = new SolidColorBrush(bottomColor), Child = bottom };
             Grid.SetRow(bottomHost, 1);
             content.Children.Add(topHost);
             content.Children.Add(bottomHost);
 
             var root = new Grid { UseLayoutRounding=true, SnapsToDevicePixels=true };
-            root.SizeChanged+=(_,args)=>root.Clip=new System.Windows.Media.RectangleGeometry(new Rect(args.NewSize),14,14);
+            root.SizeChanged+=(_,args)=>root.Clip=new System.Windows.Media.RectangleGeometry(new Rect(args.NewSize), radius, radius);
             root.Children.Add(content);
             var toggle = this.CreateSkipButton(reservation);
             if (!muted)
@@ -1264,9 +1258,8 @@ namespace kirakira.WPF.Pages
 
             var block = new Border
             {
-                Background = new SolidColorBrush(topColor),
-                CornerRadius = new CornerRadius(14),
-                Margin = new Thickness(0, 0, 0, dense ? 3 : compact ? 4 : 8),
+                CornerRadius = new CornerRadius(radius),
+
                 ToolTip = reservation.Title,
                 Child = root,
                 Effect = new System.Windows.Media.Effects.DropShadowEffect

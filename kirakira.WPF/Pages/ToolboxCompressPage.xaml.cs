@@ -171,7 +171,7 @@ namespace kirakira.WPF.Pages
         private void CancelItem_Click(object sender,RoutedEventArgs e)
         {
             if (ProgressFileList.SelectedItem is not CompressFileItem item) return;
-            if(MessageBox.Show($"取消「{item.Name}」的{item.Edition}任务？其他任务会继续，源文件和字幕会保留。","取消单个压制任务",
+            if(MessageBox.Show($"取消「{item.Name}」的{item.Edition}任务？其他任务会继续，源文件、字幕和完整断点都会保留。","取消单个压制任务",
                 MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             try{
                 if(!Session.CancelItem(item))MessageBox.Show("此任务已经结束或移出队列。","取消任务");
@@ -311,7 +311,7 @@ namespace kirakira.WPF.Pages
 
         private void Stop_Click(object sender, RoutedEventArgs e)
         {
-            if (MessageBox.Show("停止所有压制任务并保留队列？再次开始压制时，未完成的任务会从头压制。", "全部停止",
+            if (MessageBox.Show("停止所有压制任务并保留队列？再次开始时将从最近的完整分段继续，未满一段的部分会重压。", "全部停止",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes)
                 Session.StopAll();
         }

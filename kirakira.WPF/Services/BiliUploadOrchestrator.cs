@@ -174,6 +174,7 @@ namespace kirakira.WPF.Services
                 CloseDanmu = overrides?.CloseDanmu ?? false,
                 CloseReply = overrides?.CloseReply ?? false,
             };
+            ct.ThrowIfCancellationRequested();
             committing();
             var (aid, bvid) = await this.SubmitWithCaptchaAsync(svc, payload, cookie).ConfigureAwait(false);
             logger.Information("[上传] 投稿成功 aid={Aid} bvid={Bvid}", aid, bvid);
@@ -245,11 +246,14 @@ namespace kirakira.WPF.Services
 
         private async Task<(long aid, string bvid)> SubmitWithCaptchaAsync(BiliUploadService svc, BiliArchivePayload payload, string cookie)
         {
+            var transfer = svc;
             while (true)
             {
                 try
                 {
-                    return await svc.SubmitArchiveAsync(payload).ConfigureAwait(false);
+                    var result = await svc.SubmitArchiveAsync(payload).ConfigureAwait(false);
+                    if (svc != transfer) transfer.ClearCompleted();
+                    return result;
                 }
                 catch (BiliCaptchaRequiredException ex)
                 {
@@ -391,7 +395,9 @@ namespace kirakira.WPF.Services
 
                         var title = label + "Part" + (i + 1);
                         status?.Report("上传【" + title + "】");
-                        var (fn, cid) = await svc.UploadVideoAsync(partPath, progress, ct).ConfigureAwait(false);
+                        // Temporary split paths change on every retry. Identify the exact source and cut instead.
+                        var identity = CompressionCheckpoint.Identity(path) + "|split-v1|" + splitAttempt + "|" + count + "|" + i;
+                        var (fn, cid) = await svc.UploadFileAsync(partPath, progress, ct, identity).ConfigureAwait(false);
                         result.Add(new UploadedVideoPart { Filename = fn, Cid = cid, Title = title, Desc = string.Empty });
                         try { File.Delete(partPath); } catch { }
                     }

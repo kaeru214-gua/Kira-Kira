@@ -169,6 +169,17 @@ namespace kirakira.WPF.Controls
         {
             if(Icon<7 && FindDock() is DockIcon dock)
                 Icon=dock.Name switch{"DockPlayback"=>1,"DockDynamics"=>2,"DockUser"=>3,"DockSchedule"=>4,"DockToolbox"=>5,"DockSettings"=>6,_=>0};
+            if (Icon == 3 && Child != null)
+            {
+                int theme = AnniversaryTheme.Index;
+                Child.Clip = theme == 0 ? null : AnniversaryArt.ProfileClip(theme);
+                // Reserve room for the feather above and the ribbon above the label.
+                if (FindDock() is DockIcon profile)
+                {
+                    Margin = theme == 0 ? default : new Thickness(0, 9, 0, 4);
+                    profile.Height = 60 + Margin.Top + Margin.Bottom;
+                }
+            }
             if(Child!=null && AnniversaryArt.IsTransport(Icon))Child.Opacity=0;
             if(Child!=null && Icon==53)Child.Opacity=AnniversaryTheme.Index==0?1:0;
             if(Icon==60 && AnniversaryTheme.Index==0)Clip=null;
@@ -184,6 +195,8 @@ namespace kirakira.WPF.Controls
         {
             base.OnRender(dc);
             using var top=ornament.RenderOpen();
+            // 日月与设置的模板已包含完整主题图案，无需再叠加装饰。
+            if (AnniversaryArt.IsUtility(Icon)) return;
             int theme=AnniversaryTheme.Index;
             if(theme==0 && Icon!=60 && !AnniversaryArt.IsTransport(Icon))return;
             bool active=Active || (Icon!=54 && IsMouseOver);
@@ -225,15 +238,23 @@ namespace kirakira.WPF.Controls
                 var bounds=new Rect(Child.RenderSize);
                 var mask=new VisualBrush(Child) { ViewboxUnits=BrushMappingMode.Absolute,
                     Viewbox=bounds, Stretch=Stretch.Fill, AutoLayoutContent=false };
+                if (Icon == 3)
+                {
+                    // The fabric extends beyond the host. Keep its cutout on the original face.
+                    mask.ViewportUnits = BrushMappingMode.Absolute;
+                    mask.Viewport = bounds;
+                }
                 top.PushOpacityMask(mask);
-                top.DrawImage(AnniversaryArt.Get(theme,Icon+100,MacTheme.IsDark,active),bounds);
+                top.DrawImage(AnniversaryArt.Get(theme,Icon+100,MacTheme.IsDark,active),
+                    Icon == 3 ? AnniversaryArt.ProfileFabric : bounds);
                 if(AnniversaryArt.IsNavigation(Icon) && MacTheme.IsDark)
                     top.DrawRectangle(new SolidColorBrush(Color.FromArgb(96,255,255,255)),null,bounds);
                 top.Pop();
             }
-            if(AnniversaryArt.IsNavigation(Icon))
+            if(AnniversaryArt.IsNavigation(Icon) && Icon != 3)
                 width=height=(Icon==61?36:34)*AnniversaryArt.CanvasSize/48;
-            top.DrawImage(art,new Rect((ActualWidth-width)/2,(ActualHeight-height)/2,width,height));
+            top.DrawImage(art, Icon == 3 ? AnniversaryArt.ProfileBounds(theme)
+                : new Rect((ActualWidth-width)/2,(ActualHeight-height)/2,width,height));
             if(!IsEnabled)top.Pop();
         }
     }
