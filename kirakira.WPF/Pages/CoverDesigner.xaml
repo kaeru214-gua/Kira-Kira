@@ -9,28 +9,36 @@
  <Expander Header="自动投稿封面" Expanded="Open" Collapsed="Close" Margin="0,9,0,3">
   <StackPanel MaxWidth="620" HorizontalAlignment="Left" Margin="0,9,0,0" TextBlock.Foreground="{DynamicResource MacTextPrimaryBrush}">
    <WrapPanel>
-    <ComboBox Name="Scope" Width="128" SelectionChanged="ChangeScope" Margin="0,0,6,6"><ComboBoxItem>直播录播</ComboBoxItem><ComboBoxItem>歌舞切片</ComboBoxItem></ComboBox>
+    <ComboBox Name="Scope" Width="128" SelectionChanged="ChangeScope" Margin="0,0,6,6"><ComboBoxItem>单播录播</ComboBoxItem><ComboBoxItem>歌舞切片</ComboBoxItem><ComboBoxItem>双播录播</ComboBoxItem><ComboBoxItem>团播录播</ComboBoxItem><ComboBoxItem>日常切片</ComboBoxItem></ComboBox>
     <ComboBox Name="Mode" Width="156" SelectionChanged="Change" Margin="0,0,6,6"/>
-    <Button Name="Pick" Click="PickArt" Content="导入模板图"/>
+    <Button Name="Pick" Click="PickArt" Content="导入模板"/>
+    <Button Name="TryFrame" Content="用本地视频试做" Click="PickVideo" ToolTip="读取场次标签并匹配模板"/>
    </WrapPanel>
+   <TextBlock Text="支持 PNG、JPG、BMP 及兼容的 PSD / PSB / PSDT。PR 请先导出静帧。保存后应用于同类投稿。" TextWrapping="Wrap" FontSize="12" Margin="0,3,0,5"/>
    <TextBlock Name="Tip" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,0,0,7"/>
+   <StackPanel Name="Layers" MaxHeight="160"/>
    <StackPanel Name="Form">
     <Border Background="Black" CornerRadius="6" MaxWidth="480" HorizontalAlignment="Left"><Image Name="Preview" Stretch="Uniform" MaxHeight="270"/></Border>
     <WrapPanel Margin="0,5">
-     <Button Name="TryFrame" Content="用本地视频试做" Click="PickVideo"/>
+
      <ComboBox Name="Align" Width="92" VerticalAlignment="Center" Margin="0,0,6,0" SelectionChanged="Change">
       <ComboBoxItem>左下</ComboBoxItem><ComboBoxItem>右下</ComboBoxItem><ComboBoxItem>左上</ComboBoxItem><ComboBoxItem>右上</ComboBoxItem>
      </ComboBox>
      <ComboBox Name="ColorBox" Width="96" VerticalAlignment="Center" SelectionChanged="Change">
-      <ComboBoxItem>琥珀黄</ComboBoxItem><ComboBoxItem>樱花粉</ComboBoxItem><ComboBoxItem>薄荷青</ComboBoxItem><ComboBoxItem>白色</ComboBoxItem>
+      <ComboBoxItem>琥珀黄</ComboBoxItem><ComboBoxItem>樱花粉</ComboBoxItem><ComboBoxItem>薄荷青</ComboBoxItem><ComboBoxItem>白色</ComboBoxItem><ComboBoxItem>团体橙</ComboBoxItem>
      </ComboBox>
+     <CheckBox Name="Fan" VerticalAlignment="Center" Content="主播名用内置应援色" ToolTip="未收录时使用左侧选定颜色" Margin="10,0" Click="ColorChanged"/>
     </WrapPanel>
-    <TextBlock Text="主标题和副标题可直接改。支持 {标题}、{主播}、{日期}、{房间号}，留空就不显示。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+    <TextBlock Name="Swatch" FontSize="12" Margin="0,0,0,5" TextWrapping="Wrap"/>
+    <TextBlock Text="主标题和副标题可直接改。支持 {标题}、{主播}、{成员}、{场次}、{日期}、{时间}、{房间号}。团播时 {主播} 是团名，{时间} 是开播时间。留空就不显示。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
     <TextBox Name="Head" Margin="0,6,0,4" MaxLength="120" TextChanged="Edit" ToolTip="主标题"/>
     <TextBox Name="Byline" MaxLength="100" TextChanged="Edit" ToolTip="副标题"/>
    </StackPanel>
    <WrapPanel Margin="0,5,0,0">
-    <Button Name="Apply" Content="保存并应用" Click="Save" Style="{StaticResource MacAccentButtonStyle}"/>
+    <TextBlock VerticalAlignment="Center" Text="自动投稿等候 "/>
+    <ComboBox Name="WaitBox" Width="83" Margin="0,4,8,4"><ComboBoxItem>30 秒</ComboBoxItem><ComboBoxItem>1 分钟</ComboBoxItem><ComboBoxItem>3 分钟</ComboBoxItem></ComboBox>
+   </WrapPanel>
+   <WrapPanel><Button Name="Apply" Content="保存并应用" Click="Save" Style="{StaticResource MacAccentButtonStyle}"/>
     <Button Content="恢复默认" Click="Reset" Margin="6,0,0,0"/>
    </WrapPanel>
    <TextBlock Name="Hint" FontSize="12" TextWrapping="Wrap" Margin="0,5" Foreground="{DynamicResource MacTextSecondaryBrush}"/>

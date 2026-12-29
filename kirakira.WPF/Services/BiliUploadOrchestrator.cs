@@ -50,6 +50,7 @@ namespace kirakira.WPF.Services
 
         internal Action? RetryUpload { get; set; }
         internal bool AutomaticCover { get; set; }
+        internal CoverMatch? ManualMatch {get;set;}
 
         public async Task<string> UploadAsync(RecordingInfo info,string cookie,IProgress<string>? status,CancellationToken ct,UploadOverrides? overrides=null,IProgress<double>? fileProgress=null)
         {
@@ -133,22 +134,38 @@ namespace kirakira.WPF.Services
             string? coverScratch=null;
             try
             {
-            if (!string.IsNullOrWhiteSpace(overrides?.CoverPath) && File.Exists(overrides!.CoverPath))
+            if (!string.IsNullOrWhiteSpace(overrides?.CoverPath))
             {
+                if(!File.Exists(overrides!.CoverPath))throw new IOException("所选封面已不存在，请重新选择。");
                 coverLocal = overrides.CoverPath;
             }
             else
             {
                 var coverSource = cleanExists ? cleanPath! : (danmakuExists ? danmakuPath! : fangzhuangPath!);
-                var plan=AutomaticCover?CoverPlan.Load(false):null;
-                if(plan!=null && plan.Mode!=0){
-                    status?.Report("生成模板封面");
+                var match=AutomaticCover?CoverMatch.For(info.FlvPath,Path.GetFileName(dir),info.StreamerName??"",info.Date,info.RoomId.ToString()):ManualMatch;
+                var plan=match==null?null:CoverPlan.Load(match.Scope);
+                if(plan!=null && match!=null && plan.Mode!=0){
+                    plan.Bind(match);
+                    status?.Report("生成"+match.Kind+"封面 · "+match.Name);
                     coverScratch=CoverPlan.Scratch();
-                    coverLocal=await Task.Run(()=>plan.Make(coverSource,coverScratch,info.LiveTitle??"",info.StreamerName??"",
-                        info.Date.ToString("yyyy.MM.dd"),info.RoomId.ToString(),ct),ct).ConfigureAwait(false);
-                }else coverLocal = await VideoCoverExtractor.ExtractKeyframeAsync(coverSource,dir,info.StreamerName+" · "+info.Date.ToString("yyyy.MM.dd HH:mm"),info.LiveTitle,info.RoomId.ToString(),token:ct).ConfigureAwait(false);
+                    coverLocal=await Task.Run(()=>plan.Make(coverSource,coverScratch,match.Title,match.Name,
+                        match.Date,match.Room,ct),ct).ConfigureAwait(false);
+                }else coverLocal = await VideoCoverExtractor.ExtractKeyframeAsync(coverSource,dir,(match?.Name??info.StreamerName)+" · "+info.Date.ToString("yyyy.MM.dd HH:mm"),match?.Title??info.LiveTitle,info.RoomId.ToString(),token:ct).ConfigureAwait(false);
+                if(plan!=null && match!=null){
+                    coverScratch??=CoverPlan.Scratch();
+                    status?.Report("等待封面确认 · "+match.Name);
+                    coverLocal=await CoverReview.Choose(title,coverLocal??"",coverScratch,
+                        AutomaticCover?Math.Max(30,Math.Min(180,plan.WaitSeconds)):0,ct).ConfigureAwait(false);
+                    CheckUpload();
+                }
             }
 
+            void CheckUpload(){
+                ct.ThrowIfCancellationRequested();
+                if(AutomaticCover&&!BiliUploadSettings.AutoUploadEnabled)throw new OperationCanceledException("自动上传已关闭。");
+                if((AutomaticCover||ManualMatch!=null)&&UserSessionStore.Load()?.Cookie!=cookie)
+                    throw new OperationCanceledException("登录信息已改变，请重新确认投稿。");
+            }
             logger.Information("[上传] 待上传：纯净版={Clean} | 弹幕版={Danmaku} | 防撞={Fangzhuang}",
                 cleanPath ?? "(无)", danmakuPath ?? "(无)", fangzhuangPath ?? "(无)");
 
@@ -185,7 +202,7 @@ namespace kirakira.WPF.Services
                 CloseDanmu = overrides?.CloseDanmu ?? false,
                 CloseReply = overrides?.CloseReply ?? false,
             };
-            ct.ThrowIfCancellationRequested();
+            CheckUpload();
             committing();
             var (aid, bvid) = await this.SubmitWithCaptchaAsync(svc, payload, cookie).ConfigureAwait(false);
             logger.Information("[上传] 投稿成功 aid={Aid} bvid={Bvid}", aid, bvid);
@@ -238,6 +255,7 @@ namespace kirakira.WPF.Services
             }
             ct.ThrowIfCancellationRequested();
             var frame = metadata.CoverPath;
+            if(!string.IsNullOrEmpty(frame)&&!File.Exists(frame))throw new IOException("已确认的封面已丢失，请重新选择。");
             if (!File.Exists(frame)) {
                 status.Report("正在提取封面…");
                 frame=await VideoCoverExtractor.ExtractKeyframeAsync(paths[0],null,"直播切片",metadata.Title,metadata.Source?.TrimEnd('/').Split('/').Last(),true,ct).ConfigureAwait(false);

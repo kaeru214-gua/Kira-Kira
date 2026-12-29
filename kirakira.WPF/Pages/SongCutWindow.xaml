@@ -99,7 +99,7 @@
        </StackPanel>
       </Expander>
       <UniformGrid Columns="2" Margin="0,6"><TextBox Name="Begin" Margin="0,0,5,0" ToolTip="片段开始时间"/><TextBox Name="Finish" ToolTip="片段结束时间"/></UniformGrid>
-      <WrapPanel><Button Click="Recheck">重新识别</Button><Button Click="ImportAss">导入字幕</Button><Button Click="TemplateMenu" ToolTip="套用 ASS 样式及首行特效，保留本曲歌词和时间">字幕模板</Button><Button Click="SeeAss" Name="Ass">打开字幕文件</Button><Button Click="LocalExport">另存片段</Button></WrapPanel>
+      <WrapPanel><Button Click="Recheck">重新识别</Button><Button Click="ImportAss">导入字幕</Button><Button Click="TemplateMenu" ToolTip="套用 ASS 样式及首行特效，保留本曲歌词和时间">字幕模板</Button><Button Click="EditSongCover">封面模板</Button><Button Click="SeeAss" Name="Ass">打开字幕文件</Button><Button Click="LocalExport">另存片段</Button></WrapPanel>
       <TextBlock Name="Summary" TextWrapping="Wrap" Margin="0,7" FontSize="12"/>
       <WrapPanel>
        <Button Name="Send" Click="Confirm" Background="{DynamicResource MacAccentBrush}" Foreground="{DynamicResource MacOnAccentBrush}">检查投稿信息</Button>

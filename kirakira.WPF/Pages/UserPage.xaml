@@ -188,6 +188,7 @@
             <Border Width="120" Height="75" Background="{DynamicResource MacTrackBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1">
                 <Image x:Name="CoverPreview" Stretch="UniformToFill"/>
             </Border>
+            <Button Style="{StaticResource MacQuietButtonStyle}" Content="编辑录播封面模板" HorizontalAlignment="Left" Click="EditRecordingCover"/>
             <Button Style="{StaticResource MacQuietButtonStyle}" Content="选择封面" HorizontalAlignment="Left" Margin="0,6,0,0" Click="PickCover_Click"/>
         </StackPanel>
         <StackPanel Grid.Column="1" Margin="12,0,0,0">

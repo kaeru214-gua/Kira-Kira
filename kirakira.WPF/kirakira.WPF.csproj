@@ -110,6 +110,8 @@
     <Compile Include="Services\BilibiliUploadService.cs" />
     <Compile Include="Services\VideoCoverExtractor.cs" />
     <Compile Include="Services\CoverPlan.cs" />
+    <Compile Include="Services\PhotoshopCover.cs" />
+    <Compile Include="Services\CoverReview.cs" />
     <Compile Include="Pages\CoverDesigner.xaml.cs"><DependentUpon>CoverDesigner.xaml</DependentUpon></Compile>
     <Page Include="Pages\CoverDesigner.xaml"><Generator>MSBuild:Compile</Generator><SubType>Designer</SubType></Page>
     <Compile Include="Services\StreamerTagPresetStore.cs" />

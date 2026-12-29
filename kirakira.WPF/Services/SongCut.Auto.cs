@@ -315,7 +315,9 @@ namespace kirakira.WPF.Services
                     return;
                 }
                 var performer=string.IsNullOrWhiteSpace(job.Cast)?Anchor(job.Source):job.Cast;
-                var plan=CoverPlan.Load(true);
+                var plan=CoverPlan.Load(CoverScope.Song);
+                var context=CoverMatch.Song(job.Source,job.Track,performer);
+                plan.Bind(context);
                 string cover;
                 if(plan.Mode==0)
                     cover=MakeCover(output,Path.GetDirectoryName(input),performer+" · "+job.Kind,job.Track,Room(job.Source),true,CancellationToken.None);
@@ -335,8 +337,17 @@ namespace kirakira.WPF.Services
                 if(!job.Upload){File.Delete(manifest);return;}
                 if(!job.Manual && (!config.AutoPerformances || !config.PublishPerformances)){card?.Mark("已压制 · 自动投稿已关闭");return;}
                 bool reserved=false;
+                var reviewDir=CoverPlan.Scratch();
                 try
                 {
+                    card?.Mark("等待封面确认");
+                    try{
+                        meta.CoverPath=await CoverReview.Choose(performer+" · "+job.Track,cover,reviewDir,
+                            job.Manual?0:Math.Max(30,Math.Min(180,plan.WaitSeconds)),CancellationToken.None);
+                    }catch(OperationCanceledException){card?.Mark("已取消本次投稿");File.Delete(manifest);return;}
+                    if(!SameOwner(job.OwnerUid)||(!job.Manual&&(!VideoCompressSettings.Current.PublishPerformances||!VideoCompressSettings.Current.AutoPerformances))){
+                        card?.Mark("账号或自动投稿设置已变化，已暂停");return;
+                    }
                     var stage=new ClipReport<string>(msg=>{
                         Log.Information("歌切 {Message}",msg);
                         if(!msg.StartsWith("上传片段",StringComparison.Ordinal))card?.ShowTransfer(msg);
@@ -365,7 +376,7 @@ namespace kirakira.WPF.Services
                     if(reserved)CanResumeSubmission(receipt);
                     throw;
                 }
-                finally { card?.ShowTransfer(); }
+                finally { CoverPlan.Clean(reviewDir);card?.ShowTransfer(); }
             });
         }
     }

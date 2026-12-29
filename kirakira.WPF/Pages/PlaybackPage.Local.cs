@@ -83,16 +83,45 @@ namespace kirakira.WPF.Pages
         }
         void CleanOptions(){
             ResetLayers();
-            cover=null;CoverPreview.Source=null;
+            ClipSource.Clear();UseClipPlan.IsChecked=true;cover=null;CoverPreview.Source=null;
             SaveMode.IsChecked=true;ExactFrames.IsChecked=false;AuthorizePost.IsChecked=RetryPost.IsChecked=WithComments.IsChecked=false;
             RetryPost.Visibility=Visibility.Collapsed;
             ClearComments();ModeClick(this,new RoutedEventArgs());
         }
         void ModeClick(object sender,RoutedEventArgs e){
             bool post=SendMode.IsChecked==true;
+            ClipOrigin.Visibility=string.IsNullOrWhiteSpace(selectedFile?.Room??_selectedRoom?.RoomConfig.RoomId.ToString())?Visibility.Visible:Visibility.Collapsed;
             PostFields.Visibility=PublishClip.Visibility=post?Visibility.Visible:Visibility.Collapsed;
             Export.Visibility=post?Visibility.Collapsed:Visibility.Visible;
             if(!post)AuthorizePost.IsChecked=false;
+        }
+        CoverMatch ClipContext(string title){
+            string room=selectedFile?.Room??_selectedRoom?.RoomConfig.RoomId.ToString()??"";
+            var match=CoverMatch.For(source.Path,title,selectedFile?.Anchor??_selectedRoom?.Name??"",selectedFile?.Date??DateTime.Now,room);
+            match.Title=title;match.Scope=CoverScope.Clip;
+            return match;
+        }
+        void ChangeClipCover(object sender,RoutedEventArgs e){
+            CoverPreview.Visibility=UseClipPlan.IsChecked==true?Visibility.Collapsed:Visibility.Visible;
+        }
+        async void EditClipCover(object sender,RoutedEventArgs e){
+            if(editSession==null||source.Duration<=0)return;
+            var ct=editSession.Token;var req=revision;var video=source.Path;var pos=cursor;
+            var dir=CoverPlan.Scratch();
+            try{
+                var frame=await Task.Run(()=>ClipFrame(video,pos,ct,1280,720),ct);
+                if(req!=revision||ct.IsCancellationRequested||frame==null)return;
+                Directory.CreateDirectory(dir);
+                var path=System.IO.Path.Combine(dir,"preview.jpg");
+                var encoder=new JpegBitmapEncoder{QualityLevel=92};
+                encoder.Frames.Add(BitmapFrame.Create(frame));
+                using(var fs=File.Create(path))encoder.Save(fs);
+                if(CoverDesigner.ShowEditor(this,ClipContext(ClipTitle.Text.Trim()),video,path)){
+                    UseClipPlan.IsChecked=true;ChangeClipCover(this,e);
+                    ClipHint.Text="已保存。导出后按成片选帧，投稿前可确认或更换。";
+                }
+            }catch(Exception ex){if(!ct.IsCancellationRequested)ClipHint.Text=ex.Message;}
+            finally{CoverPlan.Clean(dir);}
         }
         void SetCover(BitmapSource frame){
             Directory.CreateDirectory(EditFolder);
@@ -100,7 +129,7 @@ namespace kirakira.WPF.Pages
             var encoder=new JpegBitmapEncoder{QualityLevel=92};
             encoder.Frames.Add(BitmapFrame.Create(frame));
             using(var stream=File.Create(path))encoder.Save(stream);
-            cover=path;CoverPreview.Source=frame;
+            UseClipPlan.IsChecked=false;CoverPreview.Visibility=Visibility.Visible;cover=path;CoverPreview.Source=frame;
         }
         async void FrameCover(object sender,RoutedEventArgs e){
             if(editSession==null||source.Duration<=0)return;

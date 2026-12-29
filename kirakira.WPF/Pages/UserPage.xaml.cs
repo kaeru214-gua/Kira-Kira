@@ -682,18 +682,27 @@ namespace kirakira.WPF.Pages
             }
         }
 
+        private int coverVersion;
+        private void EditRecordingCover(object sender,RoutedEventArgs e){
+            string video=PickedFileText.Text;
+            if(!System.IO.File.Exists(video)){MessageBox.Show("请先选择录播文件");return;}
+            try{
+                if(CoverDesigner.ShowEditor(this,CoverMatch.Preview(video),video))_=LoadCoverPreviewAsync(video);
+            }catch(Exception ex){MessageBox.Show(ex.Message);}
+        }
         private async Task LoadCoverPreviewAsync(string videoPath)
         {
-            try
-            {
-                var cover = await VideoCoverExtractor.ExtractKeyframeAsync(videoPath).ConfigureAwait(true);
-                if (cover != null)
-                {
-                    this._coverPath = null; // 自动抽帧
-                    this.ShowCoverPreview(cover);
-                }
-            }
-            catch (Exception ex) { logger.Debug(ex, "[上传] 封面预览失败"); }
+            int id=++coverVersion;
+            _coverPath=null;CoverPreview.Source=null;
+            var scratch=CoverPlan.Scratch();
+            try{
+                var match=CoverMatch.Preview(videoPath);
+                var plan=CoverPlan.Load(match.Scope);
+                var preview=plan.Mode==0?await VideoCoverExtractor.ExtractKeyframeAsync(videoPath):
+                    await Task.Run(()=>plan.Generate(videoPath,scratch,match,CancellationToken.None));
+                if(id==coverVersion && preview!=null)ShowCoverPreview(preview);
+            }catch(Exception ex){logger.Debug(ex,"封面预览失败");}
+            finally{CoverPlan.Clean(scratch);}
         }
 
         private void PickCover_Click(object sender, RoutedEventArgs e)
@@ -701,14 +710,15 @@ namespace kirakira.WPF.Pages
             var d = new Microsoft.Win32.OpenFileDialog { Title = "选择封面", Filter = "图片|*.jpg;*.jpeg;*.png;*.webp" };
             if (d.ShowDialog() == true)
             {
-                this._coverPath = d.FileName;
+                coverVersion++;this._coverPath = d.FileName;
                 this.ShowCoverPreview(d.FileName);
             }
         }
 
         private void ShowCoverPreview(string path)
         {
-            try { this.CoverPreview.Source = new BitmapImage(new Uri(path)); }
+            try { var image=new BitmapImage();image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;
+                image.UriSource=new Uri(path);image.EndInit();image.Freeze();this.CoverPreview.Source=image; }
             catch { this.CoverPreview.Source = null; }
         }
 
@@ -888,7 +898,7 @@ namespace kirakira.WPF.Pages
             var progress = new Progress<string>(s => this.UploadStatusText.Text = s);
             try
             {
-                var sender=new BiliUploadOrchestrator();
+                var sender=new BiliUploadOrchestrator{ManualMatch=overrides?.CoverPath==null?CoverMatch.Preview(info.FlvPath):null};
                 sender.RetryUpload=()=>{
                     if(TaskBoard.Busy || BiliUploadQueue.Instance.IsRunning){MessageBox.Show("请等待当前任务结束");return;}
                     var dir=System.IO.Path.GetDirectoryName(info.FlvPath)??"";

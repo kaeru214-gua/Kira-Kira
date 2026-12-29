@@ -153,11 +153,17 @@
                         <TextBox x:Name="ClipDescription" AcceptsReturn="True" TextWrapping="Wrap" Height="62" MaxLength="2000" VerticalScrollBarVisibility="Auto"/>
                         <TextBlock Text="标签（逗号分隔）" Margin="0,10,0,5"/>
                         <TextBox x:Name="ClipTags" TextAlignment="Left"/>
+                        <CheckBox Name="UseClipPlan" Content="导出后自动生成封面" IsChecked="True" Click="ChangeClipCover" Margin="0,10,0,4"/>
+                        <Button Content="编辑日常切片封面模板" Click="EditClipCover" Style="{StaticResource MacQuietButtonStyle}"/>
                         <Image Name="CoverPreview" MaxHeight="108" Margin="0,8" Stretch="Uniform"/>
                         <WrapPanel>
                             <Button Content="当前帧作封面" Click="FrameCover" Style="{StaticResource MacQuietButtonStyle}"/>
                             <Button Content="选图片" Click="PickCover" Style="{StaticResource MacQuietButtonStyle}"/>
                         </WrapPanel>
+                        <StackPanel Name="ClipOrigin" Visibility="Collapsed">
+                            <TextBlock Text="转载来源（本地视频）" Margin="0,8,0,4"/>
+                            <TextBox Name="ClipSource" MaxLength="200" ToolTip="请填写实际来源或链接"/>
+                        </StackPanel>
                         <CheckBox Name="AuthorizePost" Margin="0,8"><TextBlock Text="已确认有权转载并公开投稿" TextWrapping="Wrap"/></CheckBox>
                         <CheckBox Name="RetryPost" Visibility="Collapsed"><TextBlock Text="已核对创作中心，确认上次未投稿" TextWrapping="Wrap"/></CheckBox>
                         </StackPanel>
@@ -185,7 +191,7 @@
                         </DockPanel>
                         <Button x:Name="Export" Content="导出到本地" Click="ExportClips" HorizontalAlignment="Stretch" Style="{StaticResource MacQuietButtonStyle}" Margin="0,4"/>
                         <Button x:Name="CancelExport" Content="取消导出" Click="CancelClipExport" HorizontalAlignment="Stretch" Visibility="Collapsed" Style="{StaticResource MacQuietButtonStyle}"/>
-                        <Button x:Name="PublishClip" Visibility="Collapsed" Content="确认上传" Click="ExportClips" HorizontalAlignment="Stretch" Style="{StaticResource MacAccentButtonStyle}" Margin="0,4"/>
+                        <Button x:Name="PublishClip" Visibility="Collapsed" Content="导出并确认投稿" Click="ExportClips" HorizontalAlignment="Stretch" Style="{StaticResource MacAccentButtonStyle}" Margin="0,4"/>
                         <TextBlock x:Name="ClipHint" Margin="0,8" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
                     </StackPanel>
                 </ScrollViewer>

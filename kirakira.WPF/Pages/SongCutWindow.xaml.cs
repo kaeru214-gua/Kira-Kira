@@ -305,6 +305,15 @@ namespace kirakira.WPF.Pages
                 selected.Track=Track.Text.Trim();selected.Kind=Type;Bind();PreviewLyrics();
             }catch(Exception ex){Status.Text=ex.Message;}
         }
+        void EditSongCover(object sender,RoutedEventArgs e){
+            var c=selected;
+            if(c==null){Status.Text="请先选择一个片段";return;}
+            try{
+                var context=CoverMatch.Song(c.Source,Track.Text.Trim(),SongCut.NormalizeCast(Performers.Text));
+                if(CoverDesigner.ShowEditor(this,context,File.Exists(c.Rendered)?c.Rendered:c.Saved))
+                    Status.Text="歌舞切片模板已保存";
+            }catch(Exception ex){Status.Text=ex.Message;}
+        }
         void TemplateMenu(object sender,RoutedEventArgs e){
             if(selected==null || !Effects.IsEnabled || !File.Exists(selected.PreparedAss)){
                 Status.Text="请先导入字幕或识别歌词，再套用模板。";return;

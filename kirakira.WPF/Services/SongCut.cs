@@ -127,7 +127,7 @@ namespace kirakira.WPF.Services
             return cuts;
         }
 
-        static readonly Dictionary<string,string> Themes=new Dictionary<string,string>{
+        internal static readonly Dictionary<string,string> Themes=new Dictionary<string,string>{
             {"22632424","DB7D74"},{"22637261","E799B0"},{"22625027","576690"},
             {"30849777","C93773"},{"30858592","7252C0"}};
         public static string Room(string path)

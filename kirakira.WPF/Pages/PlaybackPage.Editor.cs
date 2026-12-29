@@ -1026,14 +1026,19 @@ namespace kirakira.WPF.Pages
                 ranges.Add(new Segment{Start=left,End=right});
             }
             bool publish=sender==PublishClip;
-            if(publish && (SendMode.IsChecked!=true || !File.Exists(cover) || AuthorizePost.IsChecked!=true)){
+            bool template=publish&&UseClipPlan.IsChecked==true;
+            if(publish && (SendMode.IsChecked!=true || (!template&&!File.Exists(cover)) || AuthorizePost.IsChecked!=true)){
                 ClipHint.Text="请选择封面并确认转载授权";return;
             }
             var title=ClipTitle.Text.Trim();
             if(!publish && title.Length==0)title="时间轴切片";
             if (title.Length==0) { ClipHint.Text="请填写视频标题"; return; }
-            var options=new UploadOverrides { CoverPath=cover,Title=title, Desc=ClipDescription.Text, Tags=ClipTags.Text,
-                Source="https://live.bilibili.com/"+(selectedFile?.Room??_selectedRoom?.RoomConfig.RoomId.ToString()) };
+            string? room=selectedFile?.Room??_selectedRoom?.RoomConfig.RoomId.ToString();
+            string origin=string.IsNullOrWhiteSpace(room)?ClipSource.Text.Trim():"https://live.bilibili.com/"+room;
+            if(publish&&origin.Length==0){ClipOrigin.Visibility=Visibility.Visible;ClipHint.Text="请填写转载来源";return;}
+            var reviewFolder=CoverPlan.Scratch();
+            var options=new UploadOverrides { CoverPath=template?null:cover,Title=title, Desc=ClipDescription.Text, Tags=ClipTags.Text,
+                Source=origin };
             var cookie=publish ? UserSessionStore.Load()?.Cookie : null;
             if (publish && string.IsNullOrWhiteSpace(cookie)) { ClipHint.Text="请先登录后投稿"; return; }
             string receiptPath;
@@ -1141,6 +1146,15 @@ namespace kirakira.WPF.Pages
                 }
                 ct.ThrowIfCancellationRequested();
                 if(cancelled) throw new OperationCanceledException("已取消导出");
+                if(template){
+                    ClipMeter("正在生成切片封面",null);
+                    var match=ClipContext(title);
+                    var plan=CoverPlan.Load(CoverScope.Clip);
+                    var generated=await Task.Run(()=>plan.Generate(files[0],reviewFolder,match,ct),ct);
+                    ClipMeter("等待封面确认",null);
+                    options.CoverPath=await CoverReview.Choose(title,generated,reviewFolder,0,ct);
+                }
+                if(UserSessionStore.Load()?.Cookie!=cookie)throw new InvalidOperationException("账号已变化，请重新确认。");
                 CancelExport.Visibility=Visibility.Collapsed;
                 string uploading="正在上传";
                 ClipMeter(uploading,0);
@@ -1157,6 +1171,7 @@ namespace kirakira.WPF.Pages
                         ClipMeter(uploading,Math.Max(ClipProgress.Value,value));
                 });
                 var bv=await new BiliUploadOrchestrator().PublishClipsAsync(files,cookie!,options,status,ct,()=>{
+                    if(UserSessionStore.Load()?.Cookie!=cookie)throw new InvalidOperationException("登录账号已变化，已停止投稿。");
                     receipt.Pending=true;
                     Remember(receiptPath,receipt);
                 },bytes);
@@ -1169,6 +1184,7 @@ namespace kirakira.WPF.Pages
             }
             catch(Exception ex) { if (!ct.IsCancellationRequested) ClipHint.Text=ex.Message; }
             finally {
+                CoverPlan.Clean(reviewFolder);
                 Submitting.Remove(receiptPath);
                 if(exportCancel==scope){
                     exportCancel=null;
