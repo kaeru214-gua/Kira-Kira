@@ -71,10 +71,12 @@
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="监控室最多同时显示九路直播。拖动画面换位，单击进入房间。推荐页可浏览已添加主播的投稿，刷新可换一批。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="03   录制和回看"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在设置中切换到录制模式，选择保存目录和录制画质。首次启用会准备离线环境，请等准备完成。房间卡片显示「监控中」表示等待开播，显示「录制中」才开始保存视频。日程表可跳过指定场次。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="要继续后台录制，关闭窗口时选「最小化到托盘」。退出软件或关机会中断任务。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="需要后台录制时选「最小化到托盘」。重开后会检查录制目录内的历史场次，不限天数。取消只在本次运行有效。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「设置 → 保留素材」选择独立目录。软件按主播和开播时间、标题分场保存直播录像.mp4 和直播弹幕.ass。时间轴剪辑也能打开归档。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="自动压制完成后清理当场文件和空文件夹，开启自动上传时等投稿成功。开启保留素材但未选目录或校验失败时保留原文件。保留素材和自动上传都关闭时，清理后不会留下录像或成片。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="04   剪出带弹幕的片段"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="从已添加的直播间点「更多 → 直播剪辑」进入时间轴。临时打开的房间请先添加到首页。剪已有录播可在工具箱选择文件。拖动时间轴，标好起点和终点，再试听选段。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="要把弹幕压进视频，在剪辑页勾选「显示并压制弹幕」。仅使用直播回放缓存时，请在精彩片段开始前勾选。程序只收集从勾选起收到的弹幕，无法补回之前的内容。直播间的显示开关只管观看。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「更多 → 直播剪辑」勾选「显示并压制弹幕」。正在录制时会读取已有 XML 并继续收集。只用回放缓存时，请提前勾选，之前的弹幕无法补回。拖动预览可核对时间，切入时尚未滚完的弹幕会延续到片头。导出得到带弹幕的 MP4 和同名 ASS。直播间的弹幕开关只管观看。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="使用录播文件时，把同名 ASS 或 XML 放在视频旁边。选段没有弹幕时，请调整范围或取消勾选。带弹幕导出会重新编码，另存同名 ASS。纯净版默认按关键帧剪切，需要更准的边界可勾选「精确剪切」。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点「导出到本地」选择文件夹。勾选「下次仍导出至此文件夹」可记住位置，未勾选则下次重新选择。投稿前请核对账号、标题、封面和选段。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="05   精华标签和歌舞切片"/>

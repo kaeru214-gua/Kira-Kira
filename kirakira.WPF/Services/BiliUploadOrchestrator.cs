@@ -179,7 +179,8 @@ namespace kirakira.WPF.Services
             var (aid, bvid) = await this.SubmitWithCaptchaAsync(svc, payload, cookie).ConfigureAwait(false);
             logger.Information("[上传] 投稿成功 aid={Aid} bvid={Bvid}", aid, bvid);
 
-            DeleteRecordingFiles(dir, baseName);
+            if (RecordingArchive.Room(streamerFolder, out var roomId))
+                UploadHistoryStore.Mark(roomId,dir,baseName);
             return bvid;
         }
 
@@ -538,30 +539,5 @@ namespace kirakira.WPF.Services
             return null;
         }
 
-        private static void DeleteRecordingFiles(string dir, string baseName)
-        {
-            bool keep = MaterialSettings.Enabled;
-            var files = new[]
-            {
-                keep && !File.Exists(Path.Combine(dir,baseName+".mp4")) ? "" : Path.Combine(dir, baseName + ".flv"),
-                Path.Combine(dir, baseName + ".xml"),
-                keep ? "" : Path.Combine(dir, baseName + ".ass"),
-                keep ? "" : Path.Combine(dir, baseName + ".mp4"),
-                Path.Combine(dir, baseName + "【纯净版】.mp4"),
-                Path.Combine(dir, baseName + "【弹幕版】.mp4"),
-            };
-            foreach (var f in files)
-            {
-                try
-                {
-                    if (!string.IsNullOrWhiteSpace(f) && File.Exists(f))
-                    {
-                        File.Delete(f);
-                        logger.Information("[上传] 已删除 {File}", f);
-                    }
-                }
-                catch (Exception ex) { logger.Warning(ex, "[上传] 删除失败 {File}", f); }
-            }
-        }
     }
 }

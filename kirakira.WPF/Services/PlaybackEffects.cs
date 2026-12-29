@@ -81,6 +81,8 @@ namespace kirakira.WPF.Services
                 foreach (var ext in new[] { ".srt", ".ass", ".ssa" })
                 {
                     var path = Path.ChangeExtension(file, ext);
+                    if (ext==".ass" && !File.Exists(path) && Path.GetFileName(file)=="直播录像.mp4")
+                        path=Path.Combine(Path.GetDirectoryName(file)!,"直播弹幕.ass");
                     if (!File.Exists(path)) continue;
                     media.AddOption(":sub-file=" + Path.GetFullPath(path));
                     return;

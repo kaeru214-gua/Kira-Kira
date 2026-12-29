@@ -1,0 +1,138 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using Serilog;
+
+namespace kirakira.WPF.Services
+{
+    internal static class RecordingArchive
+    {
+        private static readonly SemaphoreSlim Gate = new SemaphoreSlim(1, 1);
+        private static bool Plain(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0;
+        internal static bool Room(string dir, out long id)
+        {
+            var parts = Path.GetFileName(dir).Split(new[] {'-'}, 2);
+            return long.TryParse(parts[0],out id) && id > 0 && parts.Length == 2 && parts[1].Trim(' ','.').Length > 0 && Plain(dir);
+        }
+        internal static bool Session(string dir)
+        {
+            var name = Path.GetFileName(dir);
+            return name != "时间轴切片" && name != "歌舞切片" && !name.StartsWith(".") && Plain(dir);
+        }
+        internal static bool IsComplete(string source)
+        {
+            var dir = Path.GetDirectoryName(source)!;
+            var stem = Path.GetFileNameWithoutExtension(source);
+            return CompressRecoveryService.HasVariant(source, dir, stem, "【纯净版】") &&
+                (!File.Exists(Path.ChangeExtension(source,".ass")) ||
+                    CompressRecoveryService.HasVariant(source,dir,stem,"【弹幕版】"));
+        }
+        // Never overwrite a pre-existing archive or expose a partially copied session.
+        static bool Same(string a, string b)
+        {
+            if (!File.Exists(b) || !Plain(b) || new FileInfo(a).Length != new FileInfo(b).Length) return false;
+            using var hash = SHA256.Create();
+            using var x = File.OpenRead(a);
+            using var y = File.OpenRead(b);
+            return hash.ComputeHash(x).SequenceEqual(hash.ComputeHash(y));
+        }
+
+        private static void Store(string root, string anchor, string title, string video, string ass)
+        {
+            var parent = Directory.CreateDirectory(Path.Combine(root,anchor)).FullName;
+            if (!Plain(parent)) throw new IOException("素材目录包含链接");
+            var date = UploadPendingService.RecordingStart(video,video).LocalDateTime;
+            var name = date.ToString("yyyy-MM-dd HH-mm-ss",System.Globalization.CultureInfo.InvariantCulture)+" "+title;
+            var target = Path.Combine(parent,name);
+            bool Matches(string dir) => Plain(dir) && Same(ass,Path.Combine(dir,"直播弹幕.ass")) &&
+                Same(video,Path.Combine(dir,"直播录像.mp4"));
+            for(int n=2; Directory.Exists(target); ++n)
+            {
+                if (Matches(target)) return;
+                target = Path.Combine(parent,name+" ("+n+")");
+            }
+            var stage = Path.Combine(parent,".saving-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(stage);
+            try
+            {
+                File.Copy(video,Path.Combine(stage,"直播录像.mp4"));
+                File.Copy(ass,Path.Combine(stage,"直播弹幕.ass"));
+                if (!Matches(stage)) throw new IOException("素材副本校验失败");
+                Directory.Move(stage,target);
+                Log.Information("[素材] 归档完成 {Folder}",target);
+            }
+            finally
+            {
+                if (Directory.Exists(stage) && Plain(stage))
+                {
+                    File.Delete(Path.Combine(stage,"直播录像.mp4"));
+                    File.Delete(Path.Combine(stage,"直播弹幕.ass"));
+                    Directory.Delete(stage,false);
+                }
+            }
+        }
+
+        internal static async Task Finish(string work, string input, Func<long,bool> busy)
+        {
+            await Gate.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                await Task.Run(() => {
+                    if (string.IsNullOrWhiteSpace(work) || !File.Exists(input) || !CompressRecoveryService.IsRecording(input)) return;
+                    var folder = new FileInfo(input).Directory!;
+                    var room = folder.Parent;
+                    if (room?.Parent == null || !string.Equals(room.Parent.FullName,Path.GetFullPath(work).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase) ||
+                        !Room(room.FullName,out var id) || !Session(folder.FullName) || !Plain(work)) return;
+                    var stem = Path.GetFileNameWithoutExtension(input);
+                    if (!Regex.IsMatch(stem,@"(?<!\d)20\d{6}[-_]\d{6}(?!\d)")) return;
+                    var dir = folder.FullName;
+                    var flv = Path.ChangeExtension(input,".flv");
+                    var video = Path.ChangeExtension(input,".mp4");
+                    var ass = Path.ChangeExtension(input,".ass");
+                    var xml = Path.ChangeExtension(input,".xml");
+                    var source = File.Exists(video) ? video : flv;
+                    var keep = MaterialSettings.Enabled;
+                    var root = MaterialSettings.ArchiveRoot;
+                    var uploaded = UploadHistoryStore.Contains(id,dir,stem);
+                    bool Blocked() => busy(id) || (BiliUploadSettings.AutoUploadEnabled && !uploaded) ||
+                        (!uploaded && !VideoCompressSettings.Current.AutoCompressEnabled) ||
+                        MaterialSettings.Enabled != keep || MaterialSettings.ArchiveRoot != root;
+                    if (Blocked() || !IsComplete(source)) return;
+                    if (File.Exists(xml) && !File.Exists(ass)) return;
+                    if (File.Exists(flv) && File.Exists(video) && !CompressRecoveryService.IsFullVideo(flv,video)) return;
+                    var suffixes = new[] {"【纯净版】","【弹幕版】"};
+                    var paths = new[] {flv, video, xml, ass}.Concat(suffixes.SelectMany(s =>
+                        new[]{".mp4",".mkv",".ts",".flv"}.Select(ext=>Path.Combine(dir,stem+s+ext))))
+                        .Where(File.Exists).Select(p=>new FileInfo(p)).ToArray();
+                    if (paths.Any(f=>!Plain(f.FullName))) return;
+                    var snapshot = paths.Select(f=>(f.FullName,f.Length,f.LastWriteTimeUtc)).ToArray();
+                    if (keep)
+                    {
+                        if (!MaterialSettings.Separate(root,work) || !File.Exists(video) || !File.Exists(ass) ||
+                            !File.ReadLines(ass).Any(l=>l.Trim()=="[Events]")) return;
+                        Store(root!,room.Name.Split(new[]{'-'},2)[1],folder.Name,video,ass);
+                    }
+                    if (Blocked() || snapshot.Any(f => !File.Exists(f.FullName) || !Plain(f.FullName) ||
+                        new FileInfo(f.FullName).Length!=f.Length || File.GetLastWriteTimeUtc(f.FullName)!=f.LastWriteTimeUtc)) return;
+                    // Check all handles before removing any file. Never recursively delete a shared title folder.
+                    foreach(var f in snapshot)
+                        using(File.Open(f.FullName,FileMode.Open,FileAccess.Read,FileShare.None)) { }
+                    if (Blocked()) return;
+                    foreach(var f in snapshot) File.Delete(f.FullName);
+                    var remaining = Directory.GetFileSystemEntries(dir);
+                    if (remaining.Length == 1 && Path.GetFileName(remaining[0])=="group_tag.json" && Plain(remaining[0]))
+                        File.Delete(remaining[0]);
+                    if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir,false);
+                    Log.Information("[录播] 已清理本场文件 {File}",input);
+                }).ConfigureAwait(false);
+            }
+            catch(Exception ex) { Log.Warning(ex,"[素材] 归档或清理未完成，请检查路径和空间 {File}", input); }
+            finally { Gate.Release(); }
+        }
+    }
+}

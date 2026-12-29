@@ -378,7 +378,9 @@
                                      OffContent="保留素材"
                                      Toggled="SaveMaterialToggle_Toggled" />
                     <TextBlock Margin="0,5,0,0" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap"
-                               Text="投稿成功后，在原录播文件夹保留同名 MP4 和 ASS 弹幕，不额外复制。纯净版和弹幕版分别记录压制完成状态，避免重复自动压制。" />
+                               Text="按主播、场次另存原画 MP4 和 ASS 弹幕。自动压制完成后清理当场文件，开启自动上传时等投稿成功。开启保留素材但未选路径或保存失败时保留原文件。保留素材和自动上传都关闭时，清理后不会留下录像或成片。"/>
+                    <TextBlock x:Name="MaterialDirectory" TextWrapping="Wrap" Margin="0,6,0,4" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                    <Button x:Name="PickMaterial" Content="选择素材保存目录" HorizontalAlignment="Left" Click="PickMaterial_Click"/>
                 </StackPanel>
             </GroupBox>
 

@@ -149,8 +149,7 @@ namespace kirakira.WPF.Services
             var mp4 = Path.ChangeExtension(videoPath, ".mp4");
             if (videoPath.EndsWith(".flv", StringComparison.OrdinalIgnoreCase) && CompressRecoveryService.IsFullVideo(videoPath, mp4))
                 videoPath = mp4;
-            if (CompressResumeStore.IsCancelled(videoPath, subtitlePath) ||
-                CompressResumeStore.Completed(videoPath, subtitlePath)) return;
+            if (CompressResumeStore.IsCancelled(videoPath, subtitlePath)) return;
             var key = ItemKey(videoPath, subtitlePath);
             if (this.Items.Any(x => string.Equals(ItemKey(x.FilePath, x.SubtitlePath), key,
                                                 StringComparison.OrdinalIgnoreCase)))
@@ -254,7 +253,7 @@ namespace kirakira.WPF.Services
             var skipped = 0;
             var before = this.Items.Count;
             foreach (var (input, subtitle) in CompressRecoveryService.FindUnfinished(
-                         workDirectory, TimeSpan.FromDays(7), ready))
+                         workDirectory, TimeSpan.MaxValue, ready))
             {
                 if (skip?.Invoke(input) == true) continue;
                 if (CompressResumeStore.IsCancelled(input, subtitle)) { skipped++; continue; }
@@ -462,7 +461,6 @@ namespace kirakira.WPF.Services
                     if (CompressRecoveryService.IsFullVideo(item.FilePath, output) && (!SongCut.IsLyricTask(item.SubtitlePath) || File.GetLastWriteTimeUtc(output)>=File.GetLastWriteTimeUtc(item.SubtitlePath)))
                     {
                         this.SetStatus(item, "完成", true);
-                        CompressResumeStore.MarkCompleted(item.FilePath, item.SubtitlePath);
                         SongCut.Encoded(item.FilePath,item.SubtitlePath,output);
                         CompressResumeStore.Remove(item.FilePath, item.SubtitlePath);
                     }
@@ -655,11 +653,7 @@ namespace kirakira.WPF.Services
                                 item.Committed=true;
                             }
                         }
-                        if (code == 0)
-                        {
-                            CompressResumeStore.MarkCompleted(item.FilePath, item.SubtitlePath);
-                            checkpoint.Committed();
-                        }
+                        if (code == 0) checkpoint.Committed();
                     }
                     catch (Exception) when (token.IsCancellationRequested)
                     {

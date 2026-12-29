@@ -302,7 +302,7 @@ namespace kirakira.WPF.Pages
                 ClipHint.Text=(editingLocal?"本地录播":source.Dvr ? "回放缓存" : "当前录制文件")+"  ·  "+Stamp(source.Duration)+"\n拖动手柄调整选段，拖动画面条定位。拖动时静音，松开后恢复。";
                 WithComments.IsEnabled=PublishClip.IsEnabled=Export.IsEnabled=true;
                 if(WithComments.IsChecked==true){
-                    if(source.Dvr && keep)CommentState.Text="继续收集实时弹幕";
+                    if(keep && LiveComments)CommentState.Text="继续收集实时弹幕";
                     else CommentsClick(this,new RoutedEventArgs());
                 }
             }
@@ -336,10 +336,8 @@ namespace kirakira.WPF.Pages
             var p=previewPlayer;
             if (p==null || source.Duration<=0) return;
             UpdateLiveHeat();
-            if(source.Dvr && WithComments.IsChecked==true){
-                double now=p.Time/1000.0;
-                lock(liveMessages)LiveCommentPreview.Text=string.Join("\n",liveMessages.AsEnumerable().Reverse().Take(500).Where(m=>m.Time<=now&&now-m.Time<6).Take(6).Select(m=>m.Text));
-            }
+            if(LiveComments && WithComments.IsChecked==true)
+                LiveCommentPreview.Text=CommentsAt(p.Time/1000.0);
             if (!exporting && grip==0 && source.Dvr && DateTime.UtcNow>=nextRangeCheck)
             {
                 nextRangeCheck=DateTime.UtcNow.AddSeconds(6);
@@ -676,7 +674,7 @@ namespace kirakira.WPF.Pages
             ScanButton.Content="停止分析";HeatHint.Text="正在比较各时段的弹幕密度和观众反应…";
             try{
                 bool live=heatRoom!=null;
-                var found=await Task.Run(()=>FindMoments(input.Dvr?DvrRows():File.ReadLines(TimelineClip.LoadComments(input.Path,folder,ct)),input.Duration,ct),ct);
+                var found=await Task.Run(()=>FindMoments(LiveComments?DvrRows():File.ReadLines(TimelineClip.LoadComments(input.Path,folder,ct)),input.Duration,ct),ct);
                 if(ct.IsCancellationRequested||version!=heatVersion)return;
                 if(live){
                     foreach(var old in moments.Where(x=>!x.Manual))
@@ -1005,7 +1003,7 @@ namespace kirakira.WPF.Pages
             var server=_playbackServer;
             if(editSession==null || exporting || source.Duration<=0)return;
             bool withDm=WithComments.IsChecked==true;
-            if(withDm && (loadingComments || (!source.Dvr && !File.Exists(commentFile)))){
+            if(withDm && (loadingComments || (!LiveComments && !File.Exists(commentFile)))){
                 ClipHint.Text=loadingComments?"正在加载弹幕，请稍候":"没有匹配的弹幕，请重试或关闭弹幕";return;
             }
             if (Segments.SelectedIndex>=0 && !ValidRange()) {ClipHint.Text="请检查选中片段起止时间";return;}
@@ -1098,7 +1096,7 @@ namespace kirakira.WPF.Pages
                         IEnumerable<string>? rows=null;
                         if(withDm){
                             ClipHint.Text=$"截取弹幕并压制 · {files.Count+1}/{ranges.Count}";
-                            rows=input.Dvr?DvrRows():File.ReadLines(commentFile!);
+                            rows=LiveComments?DvrRows().ToArray():File.ReadLines(commentFile!);
                         }
                         int index=exportedCount;
                         string stage=(withDm?"正在导出 · 弹幕压制":ExactFrames.IsChecked==true?"正在导出 · 精确压制":"正在导出")+$"  {index+1}/{exportTotal}";

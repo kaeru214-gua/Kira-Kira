@@ -900,6 +900,7 @@ namespace kirakira.WPF.Pages
                     new Progress<double>(p=>UploadProgress.Value=p));
                 this.UploadProgress.Value = 100;
                 this.UploadStatusText.Text = "投稿成功: " + bvid;
+                if (RootPage.Current != null) await RootPage.Current.FinishRecordingAsync(info.FlvPath);
                 MessageBox.Show("投稿成功: " + bvid, "B站上传", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (BiliCaptchaRequiredException)

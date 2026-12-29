@@ -76,7 +76,9 @@
                     </StackPanel>
                     <vlc:VideoView x:Name="EditSurface" Background="Black" SnapsToDevicePixels="True">
                         <Grid Background="#02000000" MouseLeftButtonUp="TogglePreview">
-                            <TextBlock Name="LiveCommentPreview" Foreground="White" Margin="20" FontSize="18" TextWrapping="Wrap" VerticalAlignment="Top" IsHitTestVisible="False"/>
+                            <TextBlock Name="LiveCommentPreview" Foreground="White" Margin="20" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Top" IsHitTestVisible="False">
+                                <TextBlock.Effect><DropShadowEffect Color="Black" BlurRadius="4" ShadowDepth="1" Opacity="0.95"/></TextBlock.Effect>
+                            </TextBlock>
                             <Border x:Name="ScrubBadge" Visibility="Collapsed" Background="#C51B1B21" Padding="12,5" CornerRadius="7" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,12">
                                 <TextBlock x:Name="ScrubTime" FontFamily="Consolas" Foreground="White" FontSize="16"/>
                             </Border>

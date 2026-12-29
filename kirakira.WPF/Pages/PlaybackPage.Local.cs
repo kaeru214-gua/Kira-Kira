@@ -24,6 +24,23 @@ namespace kirakira.WPF.Pages
         int commentRevision;
         readonly List<(double Time,string Text)> liveMessages=new();
         DateTime dvrOrigin;
+        kirakira.Core.IRoom? commentRoom;
+        bool LiveComments => !editingLocal && commentRoom!=null;
+        string CommentsAt(double time)
+        {
+            lock(liveMessages)
+            {
+                int low=0, high=liveMessages.Count;
+                while(low<high){
+                    int mid=low+(high-low)/2;
+                    if(liveMessages[mid].Time<=time)low=mid+1;else high=mid;
+                }
+                var visible=new List<string>();
+                for(int i=low-1;i>=0 && visible.Count<6 && time-liveMessages[i].Time<8;i--)
+                    visible.Add(liveMessages[i].Text);
+                return string.Join("\n",visible);
+            }
+        }
         string EditFolder=>System.IO.Path.Combine(System.IO.Path.GetTempPath(),"kirakira-edit-"+editSessionId);
 
         async Task OpenTimeline(int? room)
@@ -45,7 +62,10 @@ namespace kirakira.WPF.Pages
             try{
                 string root=RecordingModeSettings.RecordingDirectory??Recorder?.Config.Global.WorkDirectory??"";
                 var active=Recorder?.Rooms.Where(r=>r.Recording).Select(r=>r.CurrentRecordFilePath).ToArray()??Array.Empty<string>();
-                var list=await Task.Run(()=>TimelineClip.Sessions(root,room),ct);
+                string? anchor=Recorder?.Rooms.FirstOrDefault(r=>r.RoomConfig.RoomId==room)?.Name;
+                var list=await Task.Run(()=>TimelineClip.Sessions(root,room)
+                    .Concat(TimelineClip.Archived(MaterialSettings.ArchiveRoot,anchor,room))
+                    .OrderByDescending(c=>c.Date).ToList(),ct);
                 if(ct.IsCancellationRequested)return;
                 Sessions.ItemsSource=list.Where(c=>!active.Contains(c.PathName,StringComparer.OrdinalIgnoreCase)).ToArray();
                 ClipHint.Text=Sessions.Items.Count==0?"录制目录里没有已完成的录播。":"请在上方选择一场录播。";
@@ -99,7 +119,8 @@ namespace kirakira.WPF.Pages
         }
         void ClearComments(){
             commentRevision++;loadingComments=false;commentFile=null;
-            if(_selectedRoom!=null)_selectedRoom.DanmakuReceived-=LiveComment;
+            if(commentRoom!=null)commentRoom.DanmakuReceived-=LiveComment;
+            commentRoom=null;
             lock(liveMessages)liveMessages.Clear();
             previewPlayer?.SetSpu(-1);
             CommentState.Text="弹幕已关闭 · 默认直接剪切";
@@ -107,7 +128,12 @@ namespace kirakira.WPF.Pages
         }
         void LiveComment(object? sender,kirakira.Core.RoomDanmakuEventArgs e){
             if(string.IsNullOrWhiteSpace(e.Text))return;
-            lock(liveMessages)liveMessages.Add(((DateTime.UtcNow-dvrOrigin).TotalSeconds,e.Text));
+            lock(liveMessages)
+            {
+                if(commentRoom==null || sender!=commentRoom)return;
+                var t=(DateTime.UtcNow-dvrOrigin).TotalSeconds;
+                if(t>=0) liveMessages.Add((t,e.Text));
+            }
         }
         IEnumerable<string> DvrRows(){
             yield return "[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Chat,Microsoft YaHei,40,&H00FFFFFF,&H00FFFFFF,&H00202020,&H00000000,-1,0,0,0,100,100,0,0,1,2,0,7,0,0,0,1\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text";
@@ -123,10 +149,32 @@ namespace kirakira.WPF.Pages
         async void CommentsClick(object sender,RoutedEventArgs e){
             ClearComments();
             if(WithComments.IsChecked!=true||editSession==null)return;
-            if(source.Dvr && _selectedRoom!=null){
-                dvrOrigin=DateTime.UtcNow.AddSeconds(-source.Duration);
-                _selectedRoom.DanmakuReceived+=LiveComment;
-                CommentState.Text="纯回放缓存 · 只收集从现在起的弹幕";
+            if(!editingLocal && _selectedRoom!=null){
+                var token=editSession.Token;
+                var generation=commentRevision;
+                var filePath=source.Path;
+                var edge=_selectedRoom.Stats?.FileMaxTimestamp.TotalSeconds??0;
+                dvrOrigin=source.Dvr ? _playbackServer!.EditorOrigin(filePath,loadedDuration) :
+                    DateTime.UtcNow.AddSeconds(-(edge>0 ? edge : source.Duration));
+                commentRoom=_selectedRoom;
+                commentRoom.DanmakuReceived+=LiveComment;
+                if(source.Dvr){
+                    CommentState.Text="回放缓存 · 从勾选时开始收集，按视频时间显示";
+                    return;
+                }
+                loadingComments=true;
+                CommentState.Text="正在读取录制中的弹幕…";
+                try{
+                    var history=await Task.Run(()=>TimelineClip.RecordedChat(filePath,token),token);
+                    if(generation!=commentRevision || token.IsCancellationRequested)return;
+                    lock(liveMessages){
+                        var boundary=liveMessages.Count==0?double.PositiveInfinity:liveMessages[0].Time;
+                        liveMessages.InsertRange(0,history.Where(m=>m.Time<boundary).OrderBy(m=>m.Time));
+                    }
+                    CommentState.Text="录制弹幕 · 跟随预览时间，按选段压制";
+                }catch(Exception ex){
+                    if(generation==commentRevision)CommentState.Text="历史弹幕读取失败，继续收集实时弹幕。"+ex.Message;
+                }finally{if(generation==commentRevision)loadingComments=false;}
                 return;
             }
             var ct=editSession.Token;int seq=commentRevision;

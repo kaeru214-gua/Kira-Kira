@@ -113,62 +113,6 @@ namespace kirakira.WPF.Services
             }
         }
 
-        // Successful uploads can remove both encodes while preserving the recording.
-        // Remember the two editions separately, including source and subtitle revisions.
-        private static readonly string HistoryPath = Path.Combine(Path.GetDirectoryName(FilePath)!, "compressed_history.json");
-        private static Dictionary<string, string>? history;
-        private static Dictionary<string, string> History => history ??= File.Exists(HistoryPath)
-            ? JsonConvert.DeserializeObject<Dictionary<string, string>>(File.ReadAllText(HistoryPath))
-                ?? new Dictionary<string, string>()
-            : new Dictionary<string, string>();
-
-        private static string Stamp(string path)
-        {
-            var f = new FileInfo(path);
-            return f.Length + "|" + f.LastWriteTimeUtc.Ticks;
-        }
-
-        private static string Revision(string input, string? subtitle) => Stamp(input) +
-            (string.IsNullOrWhiteSpace(subtitle) ? "" : "|" + Path.GetFullPath(subtitle).ToLowerInvariant() + "|" + Stamp(subtitle));
-
-        internal static bool Completed(string input, string? subtitle)
-        {
-            if (SongCut.Performance(input, subtitle)) return false;
-            try
-            {
-                lock (Gate)
-                {
-                    if (History.TryGetValue(NormalizedKey(input, subtitle), out var revision))
-                        return revision == Revision(input, subtitle);
-                }
-                // Compatibility with retained recordings from versions without compression tags.
-                var dir = Path.GetDirectoryName(input);
-                var parent = Path.GetFileName(Path.GetDirectoryName(dir));
-                return !string.IsNullOrEmpty(parent) && long.TryParse(parent.Split('-')[0], out var id) &&
-                    UploadHistoryStore.Contains(id, dir, Path.GetFileNameWithoutExtension(input));
-            }
-            catch (Exception ex) { Logger.Warning(ex, "[压制] 读取完成记录失败"); return false; }
-        }
-
-        internal static void MarkCompleted(string input, string? subtitle)
-        {
-            if (!MaterialSettings.Enabled || SongCut.Performance(input, subtitle)) return;
-            try
-            {
-                lock (Gate)
-                {
-                    var key = NormalizedKey(input, subtitle);
-                    var revision = Revision(input, subtitle);
-                    if (History.TryGetValue(key, out var old) && old == revision) return;
-                    var updated = new Dictionary<string, string>(History) { [key] = revision };
-                    Directory.CreateDirectory(Path.GetDirectoryName(HistoryPath)!);
-                    kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(HistoryPath, JsonConvert.SerializeObject(updated));
-                    history = updated;
-                }
-            }
-            catch (Exception ex) { Logger.Warning(ex, "[压制] 保存完成记录失败"); }
-        }
-
         internal static void RecordManualBatch(IEnumerable<CompressFileItem> batch)
         {
             lock (Gate)

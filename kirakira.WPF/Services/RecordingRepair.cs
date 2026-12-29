@@ -35,15 +35,17 @@ namespace kirakira.WPF.Services
             {
                 try
                 {
-                    if((File.GetAttributes(folder)&FileAttributes.ReparsePoint)!=0)continue;
-                    var files=Directory.GetFiles(folder,"*.flv").Where(p=>!CompressRecoveryService.IsTemporary(p)).ToArray();
+                    if(!RecordingArchive.Session(folder))continue;
+                    var files=Directory.GetFiles(folder,"*.flv").Where(CompressRecoveryService.IsRecording).ToArray();
                     var recordings = files.Where(p=>!IsFixedPart(p)).ToArray();
-                    var cutoff=DateTime.Now.AddDays(-7);
                     foreach(var path in files)
                     {
-                        if(!IsFixedPart(path) && Path.GetFileName(path).IndexOf("-merged-",StringComparison.OrdinalIgnoreCase)<0)continue;
+                        if(recordings.Length!=1 && !IsFixedPart(path) && Path.GetFileName(path).IndexOf("-merged-",StringComparison.OrdinalIgnoreCase)<0)continue;
+                        if(!IsFixedPart(path) && !File.Exists(Path.ChangeExtension(path,".xml")) &&
+                            Path.GetFileName(path).IndexOf("-merged-",StringComparison.OrdinalIgnoreCase)<0 &&
+                            !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path),@"20\d{6}-\d{6}"))continue;
                         var stamp=File.GetLastWriteTime(path);
-                        if(stamp<cutoff || stamp>DateTime.Now.AddMinutes(-1) || Present(Path.ChangeExtension(path,".mp4")))continue;
+                        if(stamp>DateTime.Now.AddMinutes(-1) || Present(Path.ChangeExtension(path,".mp4")))continue;
                         using(var video=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))
                             if(video.Length>0)await Repair(path).ConfigureAwait(false);
                     }
@@ -57,7 +59,7 @@ namespace kirakira.WPF.Services
                         var source=File.Exists(flv)?flv:mp4;
                         if(!File.Exists(source) || (Present(mp4) && (!subtitles || Present(Path.ChangeExtension(xml,".ass")))))continue;
                         var stamp=File.GetLastWriteTime(source);
-                        if(stamp<cutoff || stamp>DateTime.Now.AddMinutes(-1) || File.GetLastWriteTime(xml)>DateTime.Now.AddMinutes(-1))continue;
+                        if(stamp>DateTime.Now.AddMinutes(-1) || File.GetLastWriteTime(xml)>DateTime.Now.AddMinutes(-1))continue;
                         using(var video=File.Open(source,FileMode.Open,FileAccess.Read,FileShare.Read))
                         using(var chat=File.Open(xml,FileMode.Open,FileAccess.Read,FileShare.Read))
                         {

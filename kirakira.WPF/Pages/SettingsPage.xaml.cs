@@ -247,6 +247,8 @@ namespace kirakira.WPF.Pages
                 this.AutoUploadCheckBox.IsChecked = BiliUploadSettings.AutoUploadEnabled;
                 this.AutoUploadTitleTemplateBox.Text = BiliUploadSettings.VideoTitleTemplate;
                 this.SaveMaterialToggle.IsOn = MaterialSettings.Enabled;
+                PickMaterial.IsEnabled = MaterialSettings.Enabled;
+                MaterialDirectory.Text = MaterialSettings.Enabled ? MaterialSettings.ArchiveRoot ?? "未选择目录，暂不清理原文件" : "不另存素材";
             }
             finally
             {
@@ -375,7 +377,16 @@ namespace kirakira.WPF.Pages
         private void SaveMaterialToggle_Toggled(object sender, RoutedEventArgs e)
         {
             if (this.initializingAutomation) return;
-            MaterialSettings.SetEnabled(this.SaveMaterialToggle.IsOn);
+            if (!SaveMaterialToggle.IsOn) MaterialSettings.Save(false, MaterialSettings.ArchiveRoot);
+            else if (!MaterialSettings.Choose(RecordingModeSettings.RecordingDirectory))
+                MaterialSettings.Save(true, null);
+            InitializeAutomationUI();
+        }
+
+        private void PickMaterial_Click(object sender, RoutedEventArgs e)
+        {
+            MaterialSettings.Choose(RecordingModeSettings.RecordingDirectory);
+            InitializeAutomationUI();
         }
 
         // ==================== 录制画质 ====================

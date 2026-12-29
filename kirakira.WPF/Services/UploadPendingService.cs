@@ -31,19 +31,19 @@ namespace kirakira.WPF.Services
             if (string.IsNullOrWhiteSpace(workDirectory) || !Directory.Exists(workDirectory))
                 return result;
 
-            var cutoff = DateTime.Now - maxAge;
+            var cutoff = maxAge == TimeSpan.MaxValue ? DateTime.MinValue : DateTime.Now - maxAge;
             var youngest = minAge ?? TimeSpan.FromMinutes(10);
             foreach (var streamerDir in Directory.EnumerateDirectories(workDirectory))
             {
                 try
                 {
-                    if (Directory.GetLastWriteTime(streamerDir) < cutoff) continue;
+                    if (!RecordingArchive.Room(streamerDir, out _) || Directory.GetLastWriteTime(streamerDir) < cutoff) continue;
                     var folderName = Path.GetFileName(streamerDir);
                     if (!long.TryParse(folderName.Split('-')[0], out var roomId)) continue;
 
                     foreach (var titleDir in Directory.EnumerateDirectories(streamerDir))
                     {
-                        if (Path.GetFileName(titleDir) == "时间轴切片") continue;
+                        if (!RecordingArchive.Session(titleDir)) continue;
                         if (Directory.GetLastWriteTime(titleDir) < cutoff) continue;
                         var outputs = Directory.EnumerateFiles(titleDir)
                             .Select(path => new

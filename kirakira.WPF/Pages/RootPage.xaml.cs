@@ -94,8 +94,13 @@ namespace kirakira.WPF.Pages
             CompressSession.Instance.TaskCompleted += (s, e) =>
             {
                 if(SongCut.Performance(e.InputPath,e.SubtitlePath)) return;
-                if (!string.IsNullOrWhiteSpace(this.localUploadWork))
-                    _ = Task.Run(() => this.AutoUploadLocalAsync(this.localUploadWork, TimeSpan.Zero));
+                var work = RecordingModeSettings.RecordingDirectory ?? this.localUploadWork;
+                if (!string.IsNullOrWhiteSpace(work))
+                    _ = Task.Run(async () => {
+                        if (!BiliUploadSettings.AutoUploadEnabled)
+                            await FinishRecordingAsync(e.InputPath).ConfigureAwait(false);
+                        else await this.AutoUploadLocalAsync(work, TimeSpan.Zero).ConfigureAwait(false);
+                    });
             };
             CompressSession.Instance.PropertyChanged += (s, e) =>
             {
@@ -391,6 +396,9 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                         AnnouncementState.MarkTutorialShown();
                     }
                     RecordingModeSettings.ApplyTo(recorder);
+                    if (!CommandArgumentHide && RecordingModeSettings.AutoRecordEnabled && MaterialSettings.Enabled &&
+                        !MaterialSettings.Separate(MaterialSettings.ArchiveRoot, RecordingModeSettings.RecordingDirectory))
+                        MaterialSettings.Choose(RecordingModeSettings.RecordingDirectory);
                     ((System.Collections.Specialized.INotifyCollectionChanged)recorder.Rooms).CollectionChanged += (s, e) =>
                     {
                         if (e.NewItems == null) return;
@@ -1306,7 +1314,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
         private async Task AutoUploadLocalAsync(string work, TimeSpan minAge)
         {
             if (CompressSession.Instance.WaitingForUpdate || !BiliUploadSettings.AutoUploadEnabled) return;
-            var entries = UploadPendingService.Find(work, TimeSpan.FromDays(30), minAge);
+            var entries = UploadPendingService.Find(work, TimeSpan.MaxValue, minAge);
             if (entries.Count > 0)
                 logger.Information("[上传] 本地扫描发现 {Count} 个未上传录播", entries.Count);
             foreach (var entry in entries)
@@ -1317,6 +1325,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                     var recorder = this.Model.Recorder;
                     room = recorder?.Rooms.FirstOrDefault(r => r.RoomConfig.RoomId == entry.RoomId);
                 });
+                if (room?.Recording==true || room?.Streaming==true) continue;
                 var streamerFolder = Path.GetDirectoryName(Path.GetDirectoryName(entry.BasePath) ?? "")
                                      ?? "";
                 var streamerFolderName = Path.GetFileName(streamerFolder);
@@ -1337,7 +1346,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 var uploadKey = Path.GetFullPath(entry.BasePath).ToLowerInvariant();
                 BiliUploadQueue.Instance.Enqueue(uploadKey, open, () =>
                     this.AutoUploadAfterRecordingAsync(entry.BasePath, room, open, entry.Title,
-                        deleteFolder: false, fallbackRoomId: entry.RoomId,
+                        fallbackRoomId: entry.RoomId,
                         fallbackStreamerName: fallbackStreamerName));
             }
         }
@@ -1429,7 +1438,10 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 }
 
                 if (RecordingModeSettings.AutoRecordEnabled)
+                {
                     await RepairRecentAsync(work, recorder).ConfigureAwait(false);
+                    await FinishPendingAsync(work).ConfigureAwait(false);
+                }
                 await AutoUploadLocalAsync(work, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -1447,7 +1459,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
         {
             var active = await Dispatcher.InvokeAsync(() => recorder.Rooms
                 .Where(r => r.Recording || r.Streaming).Select(r => r.RoomConfig.RoomId.ToString()).ToArray());
-            var results = await RecordingSegmentMerger.MergeExistingRecentAsync(work, TimeSpan.FromDays(3),
+            var results = await RecordingSegmentMerger.MergeExistingRecentAsync(work, TimeSpan.MaxValue,
                     dir => active.Contains(Path.GetFileName(dir).Split('-')[0]))
                 .ConfigureAwait(false);
             foreach (var result in results)
@@ -1475,8 +1487,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             {
                 if (CompressSession.Instance.WaitingForUpdate || !RecordingModeSettings.AutoRecordEnabled ||
                     recorder.Config.Global.WorkDirectory != work) return;
-                var id = Path.GetFileName(dir).Split('-')[0];
-                if (!long.TryParse(id, out _) || active.Contains(id)) continue;
+                if (!RecordingArchive.Room(dir, out var id) || active.Contains(id.ToString())) continue;
                 try
                 {
                     if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) continue;
@@ -1533,7 +1544,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
         }
 
         private async Task AutoUploadAfterRecordingAsync(string flvPath, IRoom? room,
-            DateTimeOffset openTime, string eventTitle, bool deleteFolder = true,
+            DateTimeOffset openTime, string eventTitle,
             long fallbackRoomId = 0, string fallbackStreamerName = "")
         {
             if (!BiliUploadSettings.AutoUploadEnabled) return;
@@ -1600,7 +1611,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                     if(!BiliUploadSettings.AutoUploadEnabled){MessageBox.Show("自动上传已关闭，请在设置中开启后重试");return;}
                     BiliUploadQueue.Instance.Enqueue(Path.GetFullPath(flvPath),openTime,async ()=>{
                         if(!UploadHistoryStore.Contains(roomId,titleFolder,Path.GetFileNameWithoutExtension(flvPath)))
-                            await AutoUploadAfterRecordingAsync(flvPath,room,openTime,eventTitle,deleteFolder,fallbackRoomId,fallbackStreamerName);
+                            await AutoUploadAfterRecordingAsync(flvPath,room,openTime,eventTitle,fallbackRoomId,fallbackStreamerName);
                     });
                 };
                 var bvid = await sender
@@ -1610,8 +1621,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 ui.Complete(bvid);
                 UploadHistoryStore.Mark(roomId, titleFolder,
                     Path.GetFileNameWithoutExtension(flvPath));
-                if (deleteFolder && room != null && !MaterialSettings.Enabled)
-                    this.TryDeleteUploadedFolder(flvPath, room);
+                await FinishRecordingAsync(flvPath).ConfigureAwait(false);
                 logger.Information("[上传] 自动投稿成功 {Bvid}", bvid);
             }
             catch (VideoTooLargeException ex)
@@ -1631,34 +1641,37 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             }
         }
 
-        private void TryDeleteUploadedFolder(string flvPath, IRoom room)
+        internal Task FinishRecordingAsync(string path)
         {
-            try
-            {
-                var folder = Path.GetDirectoryName(flvPath);
-                if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return;
-                if (room.Recording) return;
-                var current = room.CurrentRecordFilePath;
-                if (!string.IsNullOrWhiteSpace(current) &&
-                    string.Equals(Path.GetDirectoryName(current), folder, StringComparison.OrdinalIgnoreCase))
-                    return;
+            var work = RecordingModeSettings.RecordingDirectory;
+            if (string.IsNullOrWhiteSpace(work)) return Task.CompletedTask;
+            return RecordingArchive.Finish(work!, path, id => Dispatcher.HasShutdownStarted ||
+                Dispatcher.Invoke(() => !RecordingModeSettings.AutoRecordEnabled ||
+                    RecordingModeSettings.RecordingDirectory != work || Model.Recorder == null ||
+                    Model.Recorder.Rooms.Any(r=>r.RoomConfig.RoomId==id && (r.Recording || r.Streaming)) ||
+                    IsCompressionInProgress(path)));
+        }
 
-                // 同一标题文件夹里如果还有其他场次的视频，只删当前场次文件，不删整个目录。
-                var baseName = Path.GetFileNameWithoutExtension(flvPath);
-                var hasOtherSession = Directory.EnumerateFiles(folder)
-                    .Where(p => new[] { ".flv", ".mp4", ".mkv", ".ts" }
-                        .Contains(Path.GetExtension(p), StringComparer.OrdinalIgnoreCase))
-                    .Any(p => !Path.GetFileName(p).StartsWith(baseName, StringComparison.OrdinalIgnoreCase));
-                if (hasOtherSession) return;
-
-                if (MaterialSettings.Enabled || File.Exists(Path.ChangeExtension(flvPath,".mp4")) ||
-                    File.Exists(Path.ChangeExtension(flvPath,".ass"))) return;
-                Directory.Delete(folder, true);
-                logger.Information("[上传] 已删除已投稿场次文件夹 {Folder}", folder);
-            }
-            catch (Exception ex)
+        // After a restart or a cancelled folder picker, retry only completed recordings.
+        private async Task FinishPendingAsync(string work)
+        {
+            if (MaterialSettings.Enabled && !MaterialSettings.Separate(MaterialSettings.ArchiveRoot,work)) return;
+            foreach (var room in Directory.GetDirectories(work))
             {
-                logger.Warning(ex, "[上传] 删除已投稿场次文件夹失败 {Folder}", flvPath);
+                if (!RecordingArchive.Room(room,out var id)) continue;
+                foreach (var dir in Directory.GetDirectories(room))
+                {
+                    if (!RecordingArchive.Session(dir)) continue;
+                    var files = Directory.GetFiles(dir);
+                    foreach (var output in files.Where(p=>Path.GetFileNameWithoutExtension(p).EndsWith("【纯净版】",StringComparison.Ordinal)))
+                    {
+                        var key = Path.GetFileNameWithoutExtension(output);
+                        key = key.Substring(0,key.Length-"【纯净版】".Length);
+                        if (!UploadHistoryStore.Contains(id,dir,key) && BiliUploadSettings.AutoUploadEnabled) continue;
+                        var input = Path.Combine(dir,key+".mp4");
+                        await FinishRecordingAsync(File.Exists(input)?input:Path.ChangeExtension(input,".flv")).ConfigureAwait(false);
+                    }
+                }
             }
         }
 

@@ -49,6 +49,11 @@ namespace kirakira.WPF.Services
             ct.ThrowIfCancellationRequested();
             string ass=Path.ChangeExtension(file,".ass"),xml=Path.ChangeExtension(file,".xml");
             if(File.Exists(ass) && new FileInfo(ass).Length>0)return ass;
+            if(Path.GetFileName(file)=="直播录像.mp4")
+            {
+                var retained=Path.Combine(Path.GetDirectoryName(file)!,"直播弹幕.ass");
+                if(File.Exists(retained))return retained;
+            }
             if(!File.Exists(xml))throw new FileNotFoundException("没有找到这场录播的同名 ASS 或 XML，可关闭弹幕导出。");
             Directory.CreateDirectory(folder);
             var path=Path.Combine(folder,Guid.NewGuid().ToString("N")+".ass");
@@ -56,8 +61,72 @@ namespace kirakira.WPF.Services
             return path;
         }
 
+        internal static IEnumerable<TimelineClip> Archived(string? root, string? roomName, int? room)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) yield break;
+            foreach (var anchor in Directory.GetDirectories(root!))
+            {
+                var name = Path.GetFileName(anchor);
+                if ((room.HasValue && name!=roomName) || (File.GetAttributes(anchor)&FileAttributes.ReparsePoint)!=0) continue;
+                foreach (var dir in Directory.GetDirectories(anchor))
+                {
+                    var session = Path.GetFileName(dir);
+                    var file = Path.Combine(dir,"直播录像.mp4");
+                    if (session.Length < 21 || !RecordingArchive.Session(dir) || !File.Exists(file) ||
+                        !DateTime.TryParseExact(session.Substring(0,19),"yyyy-MM-dd HH-mm-ss",CultureInfo.InvariantCulture,
+                            DateTimeStyles.None,out var date)) continue;
+                    yield return new TimelineClip { PathName=file, Room=room?.ToString()??"", Anchor=name,
+                        Title=session.Substring(20), Date=date };
+                }
+            }
+        }
+
+        // An active recording's XML is still open. Consume complete messages only.
+        internal static List<(double Time,string Text)> RecordedChat(string file,CancellationToken ct)
+        {
+            var messages=new List<(double Time,string Text)>();
+            var xml=Path.ChangeExtension(file,".xml");
+            if (!File.Exists(xml)) return messages;
+            using var stream=File.Open(xml,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+            using var reader=System.Xml.XmlReader.Create(stream,new System.Xml.XmlReaderSettings{
+                DtdProcessing=System.Xml.DtdProcessing.Prohibit, XmlResolver=null });
+            try
+            {
+                while(reader.Read())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if(reader.NodeType!=System.Xml.XmlNodeType.Element || reader.Name!="d")continue;
+                    var value=reader.GetAttribute("p")?.Split(',')[0];
+                    if(!double.TryParse(value,NumberStyles.Float,Inv,out double t) || !(t>=0 && t<86400))continue;
+                    var text=reader.ReadString();
+                    if(reader.NodeType==System.Xml.XmlNodeType.EndElement && !string.IsNullOrWhiteSpace(text))
+                        messages.Add((t,text));
+                }
+            }
+            catch(System.Xml.XmlException) when(stream.Position==stream.Length) { /* Open document or incomplete last tag. */ }
+            return messages;
+        }
+
         static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
         static string Stamp(double s)=>TimeSpan.FromMilliseconds(Math.Round(s*100)*10).ToString(@"h\:mm\:ss\.ff");
+
+        // Recompute the visible part of a moving comment, including one already on screen at the cut.
+        static string CropMotion(string text,double from,double to,double duration)
+        {
+            return System.Text.RegularExpressions.Regex.Replace(text,@"\\move\(([^()]*)\)",m=>{
+                var raw=m.Groups[1].Value.Split(',');
+                if(raw.Length!=4 && raw.Length!=6)return m.Value;
+                var v=new double[raw.Length];
+                for(int i=0;i<v.Length;i++)if(!double.TryParse(raw[i],NumberStyles.Float,Inv,out v[i]))return m.Value;
+                double first=v.Length==6?v[4]:0, last=v.Length==6?v[5]:duration;
+                if(last<=first){first=0;last=duration;}
+                string At(int axis,double time) => (v[axis]+(v[axis+2]-v[axis])*Math.Min(1,Math.Max(0,(time-first)/(last-first)))).ToString("0.###",Inv);
+                string Point(double time)=>At(0,time)+","+At(1,time);
+                if(to<=first || from>=last)return @"\pos("+Point(from)+")";
+                return @"\move("+Point(from)+","+Point(to)+","+
+                    Math.Round(Math.Max(0,first-from)).ToString(Inv)+","+Math.Round(Math.Min(to,last)-from).ToString(Inv)+")";
+            });
+        }
         internal static int Slice(IEnumerable<string> rows,string output,double start,double end,CancellationToken ct)
         {
             using var writer=new StreamWriter(output,false,new UTF8Encoding(true));
@@ -70,14 +139,13 @@ namespace kirakira.WPF.Services
                 }
                 var f=row.Split(new[]{','},10);
                 if(f.Length!=10 || !TimeSpan.TryParse(f[1],Inv,out var a)|| !TimeSpan.TryParse(f[2],Inv,out var b))continue;
-                if(a.TotalSeconds<start||a.TotalSeconds>=end||b<=a)continue;
-                f[1]=Stamp(a.TotalSeconds-start);
-                f[2]=Stamp(Math.Min(end,b.TotalSeconds)-start);
+                if(b.TotalSeconds<=start || a.TotalSeconds>=end || b<=a)continue;
+                double visibleStart=Math.Max(a.TotalSeconds,start), visibleEnd=Math.Min(b.TotalSeconds,end);
+                f[1]=Stamp(visibleStart-start);
+                f[2]=Stamp(visibleEnd-start);
                 if(f[1]==f[2])continue;
-                // Preserve the original scrolling speed when the clip ends mid-flight.
-                if(b.TotalSeconds>end)
-                    f[9]=System.Text.RegularExpressions.Regex.Replace(f[9],@"\\move\(([^,()]+,[^,()]+,[^,()]+,[^,()]+)\)",
-                        m=>@"\move("+m.Groups[1].Value+",0,"+(long)(b-a).TotalMilliseconds+")");
+                if(a.TotalSeconds<start || b.TotalSeconds>end)
+                    f[9]=CropMotion(f[9],(visibleStart-a.TotalSeconds)*1000,(visibleEnd-a.TotalSeconds)*1000,(b-a).TotalMilliseconds);
                 writer.WriteLine(string.Join(",",f));count++;
             }
             return count;
@@ -101,7 +169,7 @@ namespace kirakira.WPF.Services
                     throw new InvalidOperationException("选段内没有弹幕，请调整范围或关闭弹幕。");
                 var args=new List<string>{"-nostdin","-hide_banner","-loglevel","error","-progress","pipe:1","-nostats","-n","-ss",start.ToString("0.000",Inv),
                     "-i",input,"-t",(end-start).ToString("0.000",Inv),"-map","0:v:0","-map","0:a:0?","-sn"};
-                if(comments!=null)args.AddRange(new[]{"-vf","ass="+Path.GetFileName(ass)});
+                if(comments!=null)args.AddRange(new[]{"-vf","setpts=PTS-STARTPTS,ass="+Path.GetFileName(ass)});
                 if(comments!=null||exact)args.AddRange(new[]{"-c:v","libx264","-threads","4","-preset","veryfast","-crf","18","-c:a","aac","-b:a","192k"});
                 else args.AddRange(new[]{"-c","copy"});
                 args.AddRange(new[]{"-movflags","+faststart",video});

@@ -504,6 +504,22 @@ namespace kirakira.WPF.Services
             }
         }
 
+        // The completed HLS playlist trails the live edge. Its write time is the last
+        // segment boundary, not the moment the user clicked the checkbox.
+        internal DateTime EditorOrigin(string snapshot, double duration)
+        {
+            lock(dvrLock)
+            {
+                var last = File.Exists(snapshot) ? File.ReadLines(snapshot).LastOrDefault(l=>l.StartsWith("seg-",StringComparison.Ordinal)) : null;
+                if(last!=null && Path.GetFileName(last)==last)
+                {
+                    var path=Path.Combine(Path.GetDirectoryName(snapshot)!,last);
+                    if(File.Exists(path))return File.GetLastWriteTimeUtc(path).AddSeconds(-duration);
+                }
+                return dvrStartedAt.ToUniversalTime();
+            }
+        }
+
         internal (string Path, double Duration, bool Dvr) EditorSource()
         {
             var activeRoom = FindCurrentRoom();

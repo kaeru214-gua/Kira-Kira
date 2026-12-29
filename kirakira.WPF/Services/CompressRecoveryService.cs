@@ -16,14 +16,15 @@ namespace kirakira.WPF.Services
             if (string.IsNullOrWhiteSpace(workDirectory) || !Directory.Exists(workDirectory))
                 return result;
 
-            var cutoff = DateTime.Now - maxAge;
+            var cutoff = maxAge == TimeSpan.MaxValue ? DateTime.MinValue : DateTime.Now - maxAge;
             foreach (var streamerDir in Directory.EnumerateDirectories(workDirectory))
             {
                 try
                 {
+                    if (!RecordingArchive.Room(streamerDir, out var roomId)) continue;
                     foreach (var titleDir in Directory.EnumerateDirectories(streamerDir))
                     {
-                        if (Path.GetFileName(titleDir) == "时间轴切片") continue;
+                        if (!RecordingArchive.Session(titleDir)) continue;
                         var files = Directory.EnumerateFiles(titleDir).Where(IsRecording).ToArray();
                         var mp4s = files.Where(p => p.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase)).ToList();
                         var flvs = files.Except(mp4s).ToList();
@@ -46,13 +47,11 @@ namespace kirakira.WPF.Services
                                 if (written < cutoff || (written > DateTime.Now.AddMinutes(-1) && ready?.Contains(source) != true)
                                     || !IsComplete(source)) continue;
                                 var name = Path.GetFileNameWithoutExtension(source);
+                                if (UploadHistoryStore.Contains(roomId, titleDir, name)) continue;
                                 var ass = Path.ChangeExtension(source, ".ass");
                                 void CheckEdition(string? sub, string suffix)
                                 {
-                                    if (CompressResumeStore.Completed(source, sub)) return;
-                                    if (HasVariant(source, titleDir, name, suffix))
-                                        CompressResumeStore.MarkCompleted(source, sub);
-                                    else
+                                    if (!HasVariant(source, titleDir, name, suffix))
                                         result.Add((source, sub));
                                 }
                                 CheckEdition(null, "【纯净版】");
@@ -84,7 +83,7 @@ namespace kirakira.WPF.Services
             var ext = Path.GetExtension(path).ToLowerInvariant();
             var name = Path.GetFileNameWithoutExtension(path);
             return (ext == ".mp4" || ext == ".flv") && !IsTemporary(path) &&
-                !name.EndsWith(".kiracaption",StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".kiradance", StringComparison.OrdinalIgnoreCase) && !name.Equals("防撞", StringComparison.OrdinalIgnoreCase) &&
+                !name.Contains("-clip-") && !name.EndsWith(".kiracaption",StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".kiradance", StringComparison.OrdinalIgnoreCase) && !name.Equals("防撞", StringComparison.OrdinalIgnoreCase) &&
                 !new[] { "【纯净版】", "【弹幕版】", "【歌词版】", "【翻跳版】" }.Any(name.Contains);
         }
 

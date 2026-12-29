@@ -47,6 +47,9 @@ namespace kirakira.WPF.Services
         {
             if (recording)
             {
+                if (MaterialSettings.ArchiveRoot != null && Directory.Exists(MaterialSettings.ArchiveRoot) &&
+                    !MaterialSettings.Separate(MaterialSettings.ArchiveRoot, folder))
+                    throw new InvalidOperationException("录制目录与素材目录不能相同或互相包含。");
                 if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
                     throw new DirectoryNotFoundException("请选择有效的录制工作目录。");
                 using var probe = new FileStream(Path.Combine(folder, ".kirakira-" + Guid.NewGuid().ToString("N")),

@@ -457,6 +457,7 @@
     <Compile Include="Pages\PlaybackPage.Local.cs" />
     <Compile Include="Services\RecordingRepair.cs" />
     <Compile Include="Services\MaterialSettings.cs" />
+    <Compile Include="Services\RecordingArchive.cs" />
     <Compile Include="Services\UploadHistoryStore.cs" />
     <Compile Include="Services\UploadPendingService.cs" />
     <Compile Include="Services\RecordingGroupTagService.cs" />

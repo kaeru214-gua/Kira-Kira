@@ -57,15 +57,15 @@ namespace kirakira.WPF.Services
         {
             var results = new List<ExistingMergeResult>();
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return results;
-            var cutoff = DateTime.Now - maxAge;
+            var cutoff = maxAge == TimeSpan.MaxValue ? DateTime.MinValue : DateTime.Now - maxAge;
             foreach (var streamerDir in Directory.EnumerateDirectories(root))
             {
                 try
                 {
-                    if (skipRoom?.Invoke(streamerDir) == true || Directory.GetLastWriteTime(streamerDir) < cutoff) continue;
+                    if (!RecordingArchive.Room(streamerDir, out _) || skipRoom?.Invoke(streamerDir) == true || Directory.GetLastWriteTime(streamerDir) < cutoff) continue;
                     foreach (var titleDir in Directory.EnumerateDirectories(streamerDir))
                     {
-                        if (Directory.GetLastWriteTime(titleDir) < cutoff) continue;
+                        if (!RecordingArchive.Session(titleDir) || Directory.GetLastWriteTime(titleDir) < cutoff) continue;
                         var files = Directory.EnumerateFiles(titleDir, "*.flv", SearchOption.TopDirectoryOnly)
                             .Where(p => !RecordingRepair.IsFixedPart(p) && !CompressRecoveryService.IsTemporary(p))
                             .Where(p => Path.GetFileName(p).IndexOf("-merged-", StringComparison.OrdinalIgnoreCase) < 0)
@@ -79,21 +79,8 @@ namespace kirakira.WPF.Services
                             .Where(p => !RecordingRepair.IsFixedPart(p) && !CompressRecoveryService.IsTemporary(p))
                             .OrderByDescending(File.GetLastWriteTime)
                             .FirstOrDefault();
-                        if (existingMerged != null)
-                        {
-                            if (GetFlvDurationSeconds(existingMerged) > 0)
-                            {
-                                var existingSegments = files.Select(x => new Segment
-                                {
-                                    Path = x.Path,
-                                    Open = x.Open!.Value,
-                                    Close = x.Open!.Value,
-                                    Duration = GetFlvDurationSeconds(x.Path),
-                                }).ToList();
-                                DeleteOriginalSegments(existingSegments, existingMerged);
-                            }
-                            continue;
-                        }
+                        // Other sessions may share the same title. Their files are not redundant fragments.
+                        if (existingMerged != null) continue;
                         if (files.Count < 2) continue;
 
                         var segments = files.Select(x => new Segment
