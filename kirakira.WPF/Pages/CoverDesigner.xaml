@@ -1,0 +1,39 @@
+﻿<UserControl x:Class="kirakira.WPF.Pages.CoverDesigner"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <UserControl.Resources>
+  <Style TargetType="Button" BasedOn="{StaticResource MacQuietButtonStyle}">
+   <Setter Property="Margin" Value="0,3,5,3"/><Setter Property="Padding" Value="9,5"/>
+  </Style>
+ </UserControl.Resources>
+ <Expander Header="自动投稿封面" Expanded="Open" Collapsed="Close" Margin="0,9,0,3">
+  <StackPanel MaxWidth="620" HorizontalAlignment="Left" Margin="0,9,0,0" TextBlock.Foreground="{DynamicResource MacTextPrimaryBrush}">
+   <WrapPanel>
+    <ComboBox Name="Scope" Width="128" SelectionChanged="ChangeScope" Margin="0,0,6,6"><ComboBoxItem>直播录播</ComboBoxItem><ComboBoxItem>歌舞切片</ComboBoxItem></ComboBox>
+    <ComboBox Name="Mode" Width="156" SelectionChanged="Change" Margin="0,0,6,6"/>
+    <Button Name="Pick" Click="PickArt" Content="导入模板图"/>
+   </WrapPanel>
+   <TextBlock Name="Tip" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,0,0,7"/>
+   <StackPanel Name="Form">
+    <Border Background="Black" CornerRadius="6" MaxWidth="480" HorizontalAlignment="Left"><Image Name="Preview" Stretch="Uniform" MaxHeight="270"/></Border>
+    <WrapPanel Margin="0,5">
+     <Button Name="TryFrame" Content="用本地视频试做" Click="PickVideo"/>
+     <ComboBox Name="Align" Width="92" VerticalAlignment="Center" Margin="0,0,6,0" SelectionChanged="Change">
+      <ComboBoxItem>左下</ComboBoxItem><ComboBoxItem>右下</ComboBoxItem><ComboBoxItem>左上</ComboBoxItem><ComboBoxItem>右上</ComboBoxItem>
+     </ComboBox>
+     <ComboBox Name="ColorBox" Width="96" VerticalAlignment="Center" SelectionChanged="Change">
+      <ComboBoxItem>琥珀黄</ComboBoxItem><ComboBoxItem>樱花粉</ComboBoxItem><ComboBoxItem>薄荷青</ComboBoxItem><ComboBoxItem>白色</ComboBoxItem>
+     </ComboBox>
+    </WrapPanel>
+    <TextBlock Text="主标题和副标题可直接改。支持 {标题}、{主播}、{日期}、{房间号}，留空就不显示。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+    <TextBox Name="Head" Margin="0,6,0,4" MaxLength="120" TextChanged="Edit" ToolTip="主标题"/>
+    <TextBox Name="Byline" MaxLength="100" TextChanged="Edit" ToolTip="副标题"/>
+   </StackPanel>
+   <WrapPanel Margin="0,5,0,0">
+    <Button Name="Apply" Content="保存并应用" Click="Save" Style="{StaticResource MacAccentButtonStyle}"/>
+    <Button Content="恢复默认" Click="Reset" Margin="6,0,0,0"/>
+   </WrapPanel>
+   <TextBlock Name="Hint" FontSize="12" TextWrapping="Wrap" Margin="0,5" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+  </StackPanel>
+ </Expander>
+</UserControl>

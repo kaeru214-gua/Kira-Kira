@@ -49,6 +49,8 @@ namespace kirakira.WPF.Services
         private static readonly ILogger logger = Log.ForContext<BiliUploadOrchestrator>();
 
         internal Action? RetryUpload { get; set; }
+        internal bool AutomaticCover { get; set; }
+
         public async Task<string> UploadAsync(RecordingInfo info,string cookie,IProgress<string>? status,CancellationToken ct,UploadOverrides? overrides=null,IProgress<double>? fileProgress=null)
         {
             var board=new TaskBoard("上传",Path.GetFileName(info.FlvPath),info.FlvPath);
@@ -128,6 +130,9 @@ namespace kirakira.WPF.Services
 
             // 用户指定封面优先，否则使用带场次信息的人物帧。
             string? coverLocal;
+            string? coverScratch=null;
+            try
+            {
             if (!string.IsNullOrWhiteSpace(overrides?.CoverPath) && File.Exists(overrides!.CoverPath))
             {
                 coverLocal = overrides.CoverPath;
@@ -135,7 +140,13 @@ namespace kirakira.WPF.Services
             else
             {
                 var coverSource = cleanExists ? cleanPath! : (danmakuExists ? danmakuPath! : fangzhuangPath!);
-                coverLocal = await VideoCoverExtractor.ExtractKeyframeAsync(coverSource,dir,info.StreamerName+" · "+info.Date.ToString("yyyy.MM.dd HH:mm"),info.LiveTitle,info.RoomId.ToString()).ConfigureAwait(false);
+                var plan=AutomaticCover?CoverPlan.Load(false):null;
+                if(plan!=null && plan.Mode!=0){
+                    status?.Report("生成模板封面");
+                    coverScratch=CoverPlan.Scratch();
+                    coverLocal=await Task.Run(()=>plan.Make(coverSource,coverScratch,info.LiveTitle??"",info.StreamerName??"",
+                        info.Date.ToString("yyyy.MM.dd"),info.RoomId.ToString(),ct),ct).ConfigureAwait(false);
+                }else coverLocal = await VideoCoverExtractor.ExtractKeyframeAsync(coverSource,dir,info.StreamerName+" · "+info.Date.ToString("yyyy.MM.dd HH:mm"),info.LiveTitle,info.RoomId.ToString(),token:ct).ConfigureAwait(false);
             }
 
             logger.Information("[上传] 待上传：纯净版={Clean} | 弹幕版={Danmaku} | 防撞={Fangzhuang}",
@@ -182,6 +193,8 @@ namespace kirakira.WPF.Services
             if (RecordingArchive.Room(streamerFolder, out var roomId))
                 UploadHistoryStore.Mark(roomId,dir,baseName);
             return bvid;
+            }
+            finally { if(coverScratch!=null)CoverPlan.Clean(coverScratch); }
         }
 
         // Clips are independent exports. Never run the full-recording cleanup or append other files.

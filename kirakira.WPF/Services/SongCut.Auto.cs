@@ -217,7 +217,7 @@ namespace kirakira.WPF.Services
             Directory.CreateDirectory(Jobs);
             var job=new PerformanceJob { Cast=Cast, Direct=IsCaptioned(raw), Meta=meta, Input=raw, Subtitle=subtitle, Track=Track, Kind=Kind,
                 Source=source, OwnerUid=UserSessionStore.Load()?.Uid??0, Manual=manual, Upload=upload, Created=File.GetLastWriteTimeUtc(raw).Ticks };
-            Saved=raw;PreparedAss=subtitle;
+            Saved=raw;PreparedAss=subtitle;CaptionLayer=null;
             Mark(upload?"排队压制 · 完成后投稿":"排队压制");
             var manifest=JobPath(raw);
             kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(manifest,JsonConvert.SerializeObject(job));
@@ -314,7 +314,20 @@ namespace kirakira.WPF.Services
                     RequestReview(receipt,"无法确认原投稿账号，已暂停自动投稿。请核对账号及稿件。");
                     return;
                 }
-                var cover=MakeCover(output,Path.GetDirectoryName(input),(string.IsNullOrWhiteSpace(job.Cast)?Anchor(job.Source):job.Cast)+" · "+job.Kind,job.Track,Room(job.Source),true,CancellationToken.None);
+                var performer=string.IsNullOrWhiteSpace(job.Cast)?Anchor(job.Source):job.Cast;
+                var plan=CoverPlan.Load(true);
+                string cover;
+                if(plan.Mode==0)
+                    cover=MakeCover(output,Path.GetDirectoryName(input),performer+" · "+job.Kind,job.Track,Room(job.Source),true,CancellationToken.None);
+                else{
+                    string scratch=CoverPlan.Scratch();
+                    string jpg=Path.Combine(Path.GetDirectoryName(input),Guid.NewGuid().ToString("N")+".jpg");
+                    try{
+                        var temp=plan.Make(output,scratch,job.Track,performer,File.GetCreationTime(job.Source).ToString("yyyy.MM.dd"),Room(job.Source),CancellationToken.None);
+                        File.Copy(temp,jpg);
+                        cover=Core.FolderCover.PublishClip(jpg);
+                    }finally{CoverPlan.Clean(scratch);if(File.Exists(jpg))File.Delete(jpg);}
+                }
                 if(cover==null){RequestReview(receipt,"封面生成失败，请检查切片。");return;}
                 meta.CoverPath=cover;
                 var card=CardFor(input);

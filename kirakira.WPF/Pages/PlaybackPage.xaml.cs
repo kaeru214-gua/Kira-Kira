@@ -104,6 +104,7 @@ namespace kirakira.WPF.Pages
         }
         internal void ShowMonitor()
         {
+            ResetWall();
             ClearPlayer();
             ReleaseViewing();
             monitoring = true;
@@ -175,7 +176,8 @@ namespace kirakira.WPF.Pages
                 Add("歌舞切片",(_,__)=>Live?.OpenSongs(roomToFollow,_playbackServer,
                     ResolveCurrentRecordingFolder()??Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)));
             }
-            if (_selectedRoom != null && _selectedRoom != viewing) Add(_selectedRoom.Streaming?"直播剪辑":"本地录播剪辑",ShowClip);
+            if (_selectedRoom != null && _selectedRoom != viewing && _selectedRoom.Streaming) Add("直播剪辑",ShowClip);
+            else if (_selectedRoom != null && !_selectedRoom.Streaming) Add("本地视频剪辑",async (_,__)=>await OpenTimeline(_selectedRoom.RoomConfig.RoomId));
             if (Live is NativeLiveWindow live)
             {
                 var brightness = new MenuItem { Header = "播放亮度" };

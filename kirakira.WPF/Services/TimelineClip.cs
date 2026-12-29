@@ -151,8 +151,12 @@ namespace kirakira.WPF.Services
             return count;
         }
 
-        internal static async Task<string> Export(string input,string folder,string title,double start,double end,
+        internal static Task<string> Export(string input,string folder,string title,double start,double end,
             IEnumerable<string>? comments,CancellationToken ct,IProgress<double>? progress=null,bool exact=false)
+            => ExportLayers(input,folder,title,start,end,comments,ct,progress,exact,Array.Empty<ClipLayer>());
+
+        internal static async Task<string> ExportLayers(string input,string folder,string title,double start,double end,
+            IEnumerable<string>? comments,CancellationToken ct,IProgress<double>? progress,bool exact,ClipLayer[] layers)
         {
             Directory.CreateDirectory(folder);
             foreach(char c in Path.GetInvalidFileNameChars())title=title.Replace(c,'_');
@@ -164,13 +168,19 @@ namespace kirakira.WPF.Services
             for(int n=2;File.Exists(stem+".mp4")||File.Exists(stem+".ass");n++)stem=basename+"-"+n;
             string tmp=Path.Combine(folder,"clip-"+Guid.NewGuid().ToString("N")+".partial");
             string video=tmp+".mp4",ass=tmp+".ass";
+            var cleanup=new List<string>{video,ass};
             try{
                 if(comments!=null && Slice(comments,ass,start,end,ct)==0)
                     throw new InvalidOperationException("选段内没有弹幕，请调整范围或关闭弹幕。");
                 var args=new List<string>{"-nostdin","-hide_banner","-loglevel","error","-progress","pipe:1","-nostats","-n","-ss",start.ToString("0.000",Inv),
-                    "-i",input,"-t",(end-start).ToString("0.000",Inv),"-map","0:v:0","-map","0:a:0?","-sn"};
-                if(comments!=null)args.AddRange(new[]{"-vf","setpts=PTS-STARTPTS,ass="+Path.GetFileName(ass)});
-                if(comments!=null||exact)args.AddRange(new[]{"-c:v","libx264","-threads","4","-preset","veryfast","-crf","18","-c:a","aac","-b:a","192k"});
+                    "-i",input};
+                if(layers.Length>0)ClipLayer.Compose(args,layers,comments==null?null:ass,start,end,tmp,cleanup);
+                else {
+                    args.AddRange(new[]{"-map","0:v:0"});
+                    if(comments!=null)args.AddRange(new[]{"-vf","setpts=PTS-STARTPTS,ass="+Path.GetFileName(ass)});
+                }
+                args.AddRange(new[]{"-t",(end-start).ToString("0.000",Inv),"-map","0:a:0?","-sn"});
+                if(layers.Length>0||comments!=null||exact)args.AddRange(new[]{"-c:v","libx264","-threads","4","-preset","veryfast","-crf","18","-c:a","aac","-b:a","192k"});
                 else args.AddRange(new[]{"-c","copy"});
                 args.AddRange(new[]{"-movflags","+faststart",video});
                 var r=await Cli.Wrap(VideoCompressService.FfmpegPath).WithWorkingDirectory(folder).WithArguments(args)
@@ -186,7 +196,7 @@ namespace kirakira.WPF.Services
                 File.Move(video,stem+".mp4");
                 return stem+".mp4";
             }finally{
-                foreach(var p in new[]{video,ass})try{File.Delete(p);}catch(IOException){}
+                foreach(var p in cleanup)try{File.Delete(p);}catch(IOException){}
             }
         }
     }

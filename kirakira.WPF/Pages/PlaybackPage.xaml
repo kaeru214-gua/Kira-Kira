@@ -34,6 +34,22 @@
                         <Button DockPanel.Dock="Right" Content="更新范围" Click="RefreshClip" Style="{StaticResource MacQuietButtonStyle}" Margin="0,0,8,0"/>
                         <TextBlock x:Name="EditorTitle" Text="直播剪辑" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}" VerticalAlignment="Center"/>
                     </DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Margin="0,0,0,7" Name="LayerBar">
+                        <WrapPanel>
+                            <Button Name="PickVideo" Click="ImportVideo" Content="打开视频" Margin="0,0,6,3" Style="{StaticResource MacQuietButtonStyle}"/>
+                            <Button Click="ImportLayers" Content="＋ 图片 / GIF" Margin="0,0,6,3" Style="{StaticResource MacQuietButtonStyle}"/>
+                            <Button Click="ImportLayers" Tag="sub" Content="＋ 字幕" Margin="0,0,8,3" Style="{StaticResource MacQuietButtonStyle}"/>
+                            <TextBlock Name="LayerTip" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}" Text="在预览中拖动，滚轮缩放贴纸"/>
+                        </WrapPanel>
+                        <WrapPanel Name="LayerTools" Visibility="Collapsed" Margin="0,3,0,0">
+                            <ComboBox Name="LayerList" Width="152" Margin="0,0,5,0" SelectionChanged="SelectLayer"/>
+                            <Button Click="LayerAction" Content="仅选段" Tag="range" Name="OnlyRange" ToolTip="贴纸只在当前选段出现" Style="{StaticResource MacQuietButtonStyle}"/>
+                            <Button Click="LayerAction" Content="从入点" Tag="offset" Name="StartCaption" ToolTip="字幕的第 0 秒对应选段起点" Style="{StaticResource MacQuietButtonStyle}"/>
+                            <Button Click="LayerAction" Content="全程" Tag="all" ToolTip="从原视频第 0 秒起计算" Style="{StaticResource MacQuietButtonStyle}"/>
+                            <Button Click="LayerAction" Content="归位" Tag="reset" Style="{StaticResource MacQuietButtonStyle}"/>
+                            <Button Click="LayerAction" Content="移除" Tag="remove" Style="{StaticResource MacQuietButtonStyle}"/>
+                        </WrapPanel>
+                    </StackPanel>
                     <StackPanel DockPanel.Dock="Bottom">
                         <DockPanel Margin="0,10,0,4">
                             <Button x:Name="PreviewPlay" Content="播放" Click="TogglePreview" Style="{StaticResource MacQuietButtonStyle}"/>
@@ -79,7 +95,8 @@
                             <TextBlock Name="LiveCommentPreview" Foreground="White" Margin="20" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Top" IsHitTestVisible="False">
                                 <TextBlock.Effect><DropShadowEffect Color="Black" BlurRadius="4" ShadowDepth="1" Opacity="0.95"/></TextBlock.Effect>
                             </TextBlock>
-                            <Border x:Name="ScrubBadge" Visibility="Collapsed" Background="#C51B1B21" Padding="12,5" CornerRadius="7" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,12">
+                            <local:LayerCanvas x:Name="Layers"/>
+                            <Border x:Name="ScrubBadge" IsHitTestVisible="False" Visibility="Collapsed" Background="#C51B1B21" Padding="12,5" CornerRadius="7" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,12">
                                 <TextBlock x:Name="ScrubTime" FontFamily="Consolas" Foreground="White" FontSize="16"/>
                             </Border>
                         </Grid>
@@ -123,7 +140,7 @@
                             </UniformGrid>
                         </StackPanel>
                         <CheckBox Name="WithComments" Content="显示并压制弹幕" Click="CommentsClick" Margin="0,10,0,3"/>
-                        <CheckBox Name="ExactFrames" Content="精确剪切（无弹幕也重新编码）" Margin="0,4" ToolTip="默认无弹幕直接复制，可能受关键帧限制。需要精确边界时开启。"/>
+                        <CheckBox Name="ExactFrames" Content="精确剪切（无图层也重新编码）" Margin="0,4" ToolTip="默认无弹幕、字幕和贴纸时直接复制，可能受关键帧限制。需要精确边界时开启。"/>
                         <TextBlock Name="CommentState" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
                         <UniformGrid Columns="2" Margin="0,13,0,0">
                             <RadioButton Name="SaveMode" Content="导出" IsChecked="True" Click="ModeClick"/>

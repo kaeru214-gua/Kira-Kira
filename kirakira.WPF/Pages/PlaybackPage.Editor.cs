@@ -152,12 +152,13 @@ namespace kirakira.WPF.Pages
             if (Clips?.Visibility != Visibility.Visible) return;
             var w = Math.Min(340, Math.Max(238, ActualWidth * .275));
             DetailWidth.Width = EditWidth.Width = new GridLength(w);
-            DetailHeight.Height = MiniHeight.Height = new GridLength(editingLocal?0:Math.Min(w*9/16, ActualHeight*.32));
+            DetailHeight.Height = MiniHeight.Height = new GridLength(editingLocal && _playbackServer==null?0:Math.Min(w*9/16, ActualHeight*.32));
         }
         private async void ShowClip(object sender, RoutedEventArgs e)
         {
             if(_selectedRoom!=null && !_selectedRoom.Streaming){await OpenTimeline(_selectedRoom.RoomConfig.RoomId);return;}
             if (_selectedRoom == null || _playbackServer == null || editSession != null) return;
+            fromTools=false;
             EditorTitle.Text="直播剪辑";CloseEditor.Content="返回直播";
             CleanOptions();
             editSessionId=Guid.NewGuid().ToString("N");
@@ -220,6 +221,7 @@ namespace kirakira.WPF.Pages
             exportCancel?.Cancel();
             ClearComments();
             ClearMoments();
+            ResetLayers();
             editingLocal=false;selectedFile=null;
             Sessions.ItemsSource=null;Sessions.Visibility=Visibility.Collapsed;
             PlayerHost.Visibility=Visibility.Visible;
@@ -293,7 +295,9 @@ namespace kirakira.WPF.Pages
                 EditSurface.MediaPlayer=previewPlayer;
                 using var media=new Media(editEngine,source.Path,FromType.FromPath);
                 PlaybackEffects.Current.Configure(previewPlayer);
-                PlaybackEffects.Current.SetLocalSubtitle(media,editingLocal ? source.Path : null);
+                // The editor owns subtitle selection. Auto-detected tracks would not appear in the export.
+                media.AddOption(":no-sub-autodetect-file");
+                if(editingLocal)media.AddOption(":sub-track=9999");
                 media.AddOption(":start-time="+cursor.ToString(CultureInfo.InvariantCulture));
                 if (!previewPlayer.Play(media)) throw new InvalidOperationException("无法打开预览");
                 SetEditVolume(editVolume);
@@ -335,6 +339,7 @@ namespace kirakira.WPF.Pages
         {
             var p=previewPlayer;
             if (p==null || source.Duration<=0) return;
+            Layers.ShowTime(seekPending??(grip!=0 || (frameHold && !p.IsPlaying)?cursor:p.Time/1000d));
             UpdateLiveHeat();
             if(LiveComments && WithComments.IsChecked==true)
                 LiveCommentPreview.Text=CommentsAt(p.Time/1000.0);
@@ -410,7 +415,12 @@ namespace kirakira.WPF.Pages
         bool changingScale,frameHold;
         double SpanSeconds=>source.Duration>0?source.Duration/Math.Pow(Math.Max(1,source.Duration/2),Zoom.Value):1;
         async Task ReadRate(string path,int id){
-            try{var f=await Task.Run(()=>MediaProbe.Probe(path)?.Fps??0);if(id==revision)fps=f;}
+            try{
+                var f=await Task.Run(()=>MediaProbe.Probe(path));
+                if(id!=revision || f==null)return;
+                fps=f.Fps;
+                Layers.Aspect=f.Height>0?(double)f.Width/f.Height:16d/9;
+            }
             catch(Exception ex){logger.Debug(ex,"读取帧率失败");}
         }
         void StepFrame(object sender,RoutedEventArgs e){
@@ -907,6 +917,8 @@ namespace kirakira.WPF.Pages
                 source.Path + "|" + File.GetCreationTimeUtc(source.Path).Ticks;
             if(WithComments.IsChecked==true)identity+="|danmaku";
             if(ExactFrames.IsChecked==true)identity+="|exact";
+            var layers=Layers.Snapshot();
+            if(layers.Length>0)identity+=Newtonsoft.Json.JsonConvert.SerializeObject(layers.Select(x=>new{x,modified=File.GetLastWriteTimeUtc(x.FileName).Ticks}));
             var data=Newtonsoft.Json.JsonConvert.SerializeObject(new {identity,ranges});
             using var hash=System.Security.Cryptography.SHA256.Create();
             var key=BitConverter.ToString(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(data))).Replace("-","");
@@ -935,7 +947,7 @@ namespace kirakira.WPF.Pages
         private void ResetExport()
         {
             exporting=false;
-            Sessions.IsEnabled=ClipOptions.IsEnabled=true;
+            LayerBar.IsEnabled=Layers.IsHitTestVisible=Sessions.IsEnabled=ClipOptions.IsEnabled=true;
             Export.IsEnabled=PublishClip.IsEnabled=CancelExport.IsEnabled=true;
             CancelExport.Visibility=ClipTransfer.Visibility=Visibility.Collapsed;
             CloseEditor.IsEnabled=true;
@@ -1058,7 +1070,8 @@ namespace kirakira.WPF.Pages
             var ct=scope.Token;
             if (!Submitting.Add(receiptPath)) { ClipHint.Text="选段正在处理";return; }
             exportCancel=scope;
-            Sessions.IsEnabled=ClipOptions.IsEnabled=false;
+            var layers=Layers.Snapshot();
+            LayerBar.IsEnabled=Layers.IsHitTestVisible=Sessions.IsEnabled=ClipOptions.IsEnabled=false;
             RetryPost.IsChecked=false;
             var files=publish ? receipt.Files : new List<string>();
             exporting=true;
@@ -1099,14 +1112,14 @@ namespace kirakira.WPF.Pages
                             rows=LiveComments?DvrRows().ToArray():File.ReadLines(commentFile!);
                         }
                         int index=exportedCount;
-                        string stage=(withDm?"正在导出 · 弹幕压制":ExactFrames.IsChecked==true?"正在导出 · 精确压制":"正在导出")+$"  {index+1}/{exportTotal}";
+                        string stage=(layers.Length>0?"正在合成画面":withDm?"正在导出 · 弹幕压制":ExactFrames.IsChecked==true?"正在导出 · 精确压制":"正在导出")+$"  {index+1}/{exportTotal}";
                         ClipMeter(stage,100d*index/exportTotal);
                         var progress=new Progress<double>(fraction=>{
                             if(exportCancel!=scope || ct.IsCancellationRequested || index!=exportedCount)return;
                             ClipMeter(stage,Math.Max(ClipProgress.Value,(index+Math.Min(.999,fraction))*100/exportTotal));
                         });
                         var exact=ExactFrames.IsChecked==true;
-                        var file=await Task.Run(()=>TimelineClip.Export(input.Path,folder,title,seg.Start,seg.End,rows,ct,progress,exact),ct);
+                        var file=await Task.Run(()=>TimelineClip.ExportLayers(input.Path,folder,title,seg.Start,seg.End,rows,ct,progress,exact,layers),ct);
                         ct.ThrowIfCancellationRequested();
                         files.Add(file);
                     }finally{if(input.Dvr)RemoveSnapshot(input);}

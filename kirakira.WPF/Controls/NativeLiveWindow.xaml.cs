@@ -185,6 +185,7 @@ namespace kirakira.WPF.Controls
                 if (!isPreview) PlaybackEffects.Current.Configure(this.player);
                 this.Video.MediaPlayer = this.player;
                 this.player.Playing += (s, a) => this.SetStatus("直播中");
+                if (isPreview) WatchMonitorAudio(this.player);
                 this.player.EndReached += (_, __) => QueueRetry();
                 this.player.EncounteredError += (s, a) =>
                 {
@@ -307,14 +308,14 @@ namespace kirakira.WPF.Controls
             return best??throw new InvalidOperationException("当前画质及以下档位均不可用");
         }
         private readonly SemaphoreSlim transportGate = new(1,1);
-        private async Task PlayAsync(int qn)
+        private async Task PlayAsync(int qn, LiveStreamInfo? current = null)
         {
             if (this.player == null || this.libVlc == null) return;
             int version = Interlocked.Increment(ref streamVersion);
             this.requestedQn = qn;
             this.SetStatus("连接中…");
 
-            var info=await SelectLiveStream(qn).ConfigureAwait(false);
+            var info=current ?? await SelectLiveStream(qn).ConfigureAwait(false);
             await transportGate.WaitAsync(cts.Token).ConfigureAwait(false);
             try
             {
@@ -330,8 +331,7 @@ namespace kirakira.WPF.Controls
                 media.AddOption(":http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/132.0.0.0 Safari/537.36");
                 media.AddOption(":network-caching=800");
                 media.AddOption(":live-caching=800");
-                if (isPreview) media.AddOption(":volume=0");
-                if (isPreview) this.player.Mute = Sound.Value == 0;
+                if (isPreview) PrepareMonitorMedia(media,info);
                 lastMovement = DateTime.UtcNow;
                 lastPosition = -1;
                 if (!this.player.Play(media)) { QueueRetry(); return; }
@@ -1057,10 +1057,43 @@ namespace kirakira.WPF.Controls
             ScStack.Children.Remove(card);
         }
 
-        internal void MonitorVolume(double value)
+        private LiveStreamInfo? silentStream;
+        internal bool MonitorMuted => Sound.Value == 0;
+        private void PrepareMonitorMedia(Media media,LiveStreamInfo info)
+        {
+            // The Windows audio output does not exist yet at Play(). A muted
+            // tile must start without an audio decoder, including on reconnect.
+            silentStream = MonitorMuted ? info : null;
+            if (MonitorMuted) media.AddOption(":no-audio");
+        }
+
+        private void WatchMonitorAudio(VlcMediaPlayer tile)
+        {
+            // Never call back into VLC while its event lock is held.
+            void Sync() => Dispatcher.BeginInvoke(new Action(() => {
+                if (!cts.IsCancellationRequested && tile == player) ApplyMonitorAudio();
+            }));
+            tile.Playing += (_,__) => Sync();
+            tile.ESSelected += (_,__) => Sync();
+            // WASAPI can restore a previous volume after the first Playing event.
+            tile.TimeChanged += (_,e) => { if (e.Time >= 0 && e.Time < 1600) Sync(); };
+        }
+
+        private void ApplyMonitorAudio()
+        {
+            if (player == null || silentStream != null) return;
+            player.Volume = (int)Sound.Value;
+            player.Mute = MonitorMuted;
+        }
+
+        internal async void MonitorVolume(double value)
         {
             Sound.Value = value;
-            if (player != null) player.Mute = value == 0;
+            if (MonitorMuted || silentStream == null) { ApplyMonitorAudio(); return; }
+            // Only the first unmute of a video-only stream needs to reopen it.
+            try { await PlayAsync(requestedQn,silentStream); }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { Log.Debug(ex,"监控室恢复音频失败"); QueueRetry(); }
         }
 
         internal bool WallDanmakuAllowed { get; private set; } = true;

@@ -109,6 +109,9 @@
     <Compile Include="Services\CompressionCheckpoint.cs" />
     <Compile Include="Services\BilibiliUploadService.cs" />
     <Compile Include="Services\VideoCoverExtractor.cs" />
+    <Compile Include="Services\CoverPlan.cs" />
+    <Compile Include="Pages\CoverDesigner.xaml.cs"><DependentUpon>CoverDesigner.xaml</DependentUpon></Compile>
+    <Page Include="Pages\CoverDesigner.xaml"><Generator>MSBuild:Compile</Generator><SubType>Designer</SubType></Page>
     <Compile Include="Services\StreamerTagPresetStore.cs" />
     <Compile Include="Services\BiliUploadOrchestrator.cs" />
     <Compile Include="Services\SongCut.cs" />
@@ -422,6 +425,8 @@
       <DependentUpon>ToolboxCompressPage.xaml</DependentUpon>
     </Compile>
     <Compile Include="Pages\PlaybackPage.Monitor.cs" />
+    <Compile Include="Pages\LayerCanvas.cs" />
+    <Compile Include="Pages\PlaybackPage.Layers.cs" />
     <Compile Include="Pages\PlaybackPage.Editor.cs" />
     <Compile Include="Pages\VideoFeedPage.Library.cs" />
     <Compile Include="Pages\VideoFeedPage.Radio.cs" />
@@ -451,6 +456,7 @@
     <Compile Include="Services\UploadMetadataService.cs" />
     <Compile Include="Services\CompressResumeStore.cs" />
     <Compile Include="Services\CompressRecoveryService.cs" />
+    <Compile Include="Services\ClipLayer.cs" />
     <Compile Include="Services\TimelineClip.cs" />
     <Compile Include="Services\SongCut.Speakers.cs" />
     <Compile Include="Services\StoryDigest.cs" /><Compile Include="Services\ModelDepot.cs" /><Compile Include="Pages\ModelPanel.cs" />

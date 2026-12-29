@@ -35,6 +35,16 @@ namespace kirakira.WPF.Services
 
         internal static readonly ConcurrentDictionary<string,SongCut> Board=new ConcurrentDictionary<string,SongCut>(StringComparer.OrdinalIgnoreCase);
         internal string Source="", Stem="", Note="", Rendered="", PreparedAss="";
+        internal ClipLayer CaptionLayer;
+        internal ClipLayer LoadCaption(){
+            if(CaptionLayer==null || PreparedAss!=CaptionLayer.FileName)
+                CaptionLayer=ClipLayer.Read(PreparedAss);
+            return CaptionLayer;
+        }
+        internal string OutputLyrics(){
+            var layer=LoadCaption();
+            return CaptionScript.Shift(layer.Ass,layer.X,layer.Y);
+        }
         internal volatile bool Ready, Processing, Ignored;
         internal int Revision;
         public string Label => string.IsNullOrWhiteSpace(Track)?"曲名待确认":Track;
@@ -95,7 +105,7 @@ namespace kirakira.WPF.Services
                 Track=track;Kind=kind;
                 var meta=Metadata(Source,track,kind,Cast);
                 if(meta.Title.Length>80)throw new InvalidOperationException("标题超过 80 字");
-                var ass=NeedsLyrics && File.Exists(PreparedAss)?File.ReadAllText(PreparedAss):"";
+                var ass=NeedsLyrics && File.Exists(PreparedAss)?OutputLyrics():"";
                 if(NeedsLyrics && !ass.Split('\n').Any(x=>x.StartsWith("Dialogue:")))
                     throw new InvalidOperationException("缺少歌词，请先重新识别或导入字幕");
                 if(Math.Abs((MediaProbe.Probe(Saved)?.DurationSec??0)-(End-Start))>2)
@@ -125,6 +135,7 @@ namespace kirakira.WPF.Services
             if(!NeedsLyrics)return;
             var text=string.IsNullOrEmpty(ass) && draftRows.Count>0 && Recognition.Contains("现场双轨转写")?DraftAss(source,ct):ass;
             if(string.IsNullOrEmpty(text))return;
+            CaptionLayer=null;
             PreparedAss=stem+".review.ass";
             File.WriteAllText(PreparedAss,text,System.Text.Encoding.UTF8);
         }

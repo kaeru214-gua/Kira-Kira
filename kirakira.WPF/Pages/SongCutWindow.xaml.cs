@@ -34,6 +34,8 @@ namespace kirakira.WPF.Pages
         internal event Action ReturnRequested;
         public SongCutPanel(){
             InitializeComponent();
+            subtitlePulse.Tick+=CaptionTick;
+            SongLayers.Error=message=>Status.Text=message;
             seekDelay.Tick+=(s,e)=>{seekDelay.Stop();RestartPreview();};
             Loaded+=(s,e)=>SyncSongs();
             Kind.ItemsSource=new[]{"待确认","翻唱","翻跳","唱跳","演唱","舞蹈"};
@@ -144,6 +146,7 @@ namespace kirakira.WPF.Pages
             if(e.WidthChanged && e.NewSize.Width>0)Player.Height=Math.Max(110,Math.Min(ActualHeight*.53,e.NewSize.Width*9/16));
         }
         void ClosePreview(){
+            subtitlePulse.Stop();SongLayers.ClearLayers();
             seekDelay.Stop();stream?.Dispose();stream=null;playing=false;Play.Content="播放";
             setting=true;Position.Value=0;setting=false;
         }
@@ -175,7 +178,8 @@ namespace kirakira.WPF.Pages
                     double seek=previewStart+(path==cut.Source && path!=cut.Saved?cut.Start:0);
                     rate=PreviewSpeed.SelectedIndex+1;
                     stream=new PreviewStream(Player,Path.GetFullPath(path),seek,PreviewQuality.SelectedIndex==1,rate,
-                        length:Position.Maximum-previewStart,ass:withAss?cut.PreparedAss:null,offset:previewStart);
+                        length:Position.Maximum-previewStart);
+                    if(withAss)ShowLyrics(cut,path);
                 }else preview.SetPause(playing);
                 playing=!playing;Play.Content=playing?"暂停":"播放";
             }catch(Exception fail){ClosePreview();Status.Text=fail.Message;}
@@ -269,10 +273,80 @@ namespace kirakira.WPF.Pages
             var c=selected;c.UseOriginal(KeepCaptions.IsChecked==true);string track=Track.Text.Trim(),kind=Type,token=KeyBox.Password;
             await Busy(async ct=>{ClosePreview();Status.Text="正在重新识别";await Task.Run(()=>c.Recheck(track,kind,token,ct),ct);Status.Text=c.Recognition;});
         }
+        readonly DispatcherTimer subtitlePulse=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(65)};
+        void CaptionTick(object sender,EventArgs e){
+            var p=preview;
+            if(p==null || selected?.CaptionLayer==null)return;
+            SongLayers.ShowTime(previewStart+rate*Math.Max(0,p.Time)/1000d);
+        }
+        async void ShowLyrics(SongCut cut,string path){
+            var session=stream;
+            try{
+                var meta=await Task.Run(()=>MediaProbe.Probe(path));
+                if(stream!=session || selected!=cut)return;
+                SongLayers.Aspect=meta!=null && meta.Height>0?(double)meta.Width/meta.Height:16d/9;
+                SongLayers.Add(cut.LoadCaption());
+                CaptionTick(this,EventArgs.Empty);subtitlePulse.Start();
+            }catch(Exception ex){if(stream==session)Status.Text=ex.Message;}
+        }
+        void PreviewLyrics(){
+            Review.Visibility=Visibility.Collapsed;
+            Effects.IsChecked=true;
+            if(preview==null)PlayClick(Play,new RoutedEventArgs());
+            else RestartPreview();
+        }
         void ImportAss(object s,RoutedEventArgs e){
-            var d=new OpenFileDialog{Filter="ASS 字幕|*.ass"};
+            var d=new OpenFileDialog{Filter="带时间轴的字幕|*.ass;*.srt"};
             if(d.ShowDialog()!=true)return;
-            ClosePreview();selected.UseOriginal(false);selected.Singer.Clear();selected.Rows.Clear();selected.PreparedAss=d.FileName;selected.Track=Track.Text.Trim();selected.Kind=Type;Bind();
+            try{
+                var layer=ClipLayer.Read(d.FileName);
+                ClosePreview();selected.UseOriginal(false);selected.Singer.Clear();selected.Rows.Clear();
+                selected.CaptionLayer=layer;selected.PreparedAss=d.FileName;
+                selected.Track=Track.Text.Trim();selected.Kind=Type;Bind();PreviewLyrics();
+            }catch(Exception ex){Status.Text=ex.Message;}
+        }
+        void TemplateMenu(object sender,RoutedEventArgs e){
+            if(selected==null || !Effects.IsEnabled || !File.Exists(selected.PreparedAss)){
+                Status.Text="请先导入字幕或识别歌词，再套用模板。";return;
+            }
+            string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),kirakiraVersion.ProfileName,"SongStyles","Templates");
+            void Apply(string file,bool save){
+                try{
+                    var layer=ClipLayer.Read(selected.PreparedAss);
+                    if(file!=null){
+                        string template=CaptionScript.Read(file);
+                        layer.Ass=CaptionScript.Apply(layer.Ass,template);
+                        if(save){
+                            Directory.CreateDirectory(folder);
+                            var name=Path.Combine(folder,Path.GetFileName(file));
+                            for(int i=2;File.Exists(name) && File.ReadAllText(name)!=template;i++)
+                                name=Path.Combine(folder,Path.GetFileNameWithoutExtension(file)+"-"+i+".ass");
+                            if(!File.Exists(name))File.WriteAllText(name,template,System.Text.Encoding.UTF8);
+                        }
+                    }
+                    selected.CaptionLayer=layer;
+                    PreviewLyrics();
+                    Status.Text=file==null?"已恢复原字幕":"已应用 "+Path.GetFileName(file)+" · 在预览里拖动字幕可调整位置";
+                }catch(Exception ex){Status.Text=ex.Message;}
+            }
+            var menu=new ContextMenu{PlacementTarget=(Button)sender,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
+            void Option(string label,Action click){
+                var item=new MenuItem{Header=label};item.Click+=(_,__)=>click();menu.Items.Add(item);
+            }
+            Option("导入 ASS 模板并应用…",()=>{
+                var d=new OpenFileDialog{Filter="ASS 样式模板|*.ass"};
+                if(d.ShowDialog()==true)Apply(d.FileName,true);
+            });
+            Option("恢复原字幕",()=>Apply(null,false));
+            Option("位置归零",()=>{
+                var layer=selected.CaptionLayer;
+                if(layer!=null){layer.X=layer.Y=0;SongLayers.Refresh(layer);}
+            });
+            try{
+                if(Directory.Exists(folder))foreach(var file in Directory.EnumerateFiles(folder,"*.ass").OrderBy(x=>x))
+                    Option(Path.GetFileNameWithoutExtension(file),()=>Apply(file,false));
+            }catch(Exception ex){Status.Text=ex.Message;}
+            menu.IsOpen=true;
         }
         void SeeAss(object s,RoutedEventArgs e){
             try{Process.Start(new ProcessStartInfo(selected.PreparedAss){UseShellExecute=true});}catch(Exception ex){Status.Text=ex.Message;}

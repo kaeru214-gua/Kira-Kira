@@ -122,9 +122,10 @@ namespace kirakira.WPF.Pages
             Panel.SetZIndex(mute, 10);
             var icon = new ThemeGlyph { Icon = 57, Width = 38, Height = 38 };
             mute.Content = icon;
-            bool muted = true;
+            player.MonitorVolume(0);
             void SyncMute()
             {
+                bool muted = player.MonitorMuted;
                 mute.ToolTip = muted ? "取消静音" : "静音";
                 System.Windows.Automation.AutomationProperties.SetName(mute, (string)mute.ToolTip);
                 icon.Active = muted;
@@ -133,8 +134,7 @@ namespace kirakira.WPF.Pages
             mute.Click += (_,args) =>
             {
                 args.Handled = true;
-                muted = !muted;
-                player.MonitorVolume(muted ? 0 : 55);
+                player.MonitorVolume(player.MonitorMuted ? 55 : 0);
                 SyncMute();
             };
             Point start = default;

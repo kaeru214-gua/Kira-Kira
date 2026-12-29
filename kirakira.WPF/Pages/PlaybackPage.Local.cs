@@ -66,9 +66,9 @@ namespace kirakira.WPF.Pages
                 var list=await Task.Run(()=>TimelineClip.Sessions(root,room)
                     .Concat(TimelineClip.Archived(MaterialSettings.ArchiveRoot,anchor,room))
                     .OrderByDescending(c=>c.Date).ToList(),ct);
-                if(ct.IsCancellationRequested)return;
+                if(ct.IsCancellationRequested || selectedFile!=null)return;
                 Sessions.ItemsSource=list.Where(c=>!active.Contains(c.PathName,StringComparer.OrdinalIgnoreCase)).ToArray();
-                ClipHint.Text=Sessions.Items.Count==0?"录制目录里没有已完成的录播。":"请在上方选择一场录播。";
+                ClipHint.Text=Sessions.Items.Count==0?"没有录播也可点左上角「打开视频」。":"请在上方选择一场录播。";
                 if(Sessions.Items.Count==1)Sessions.SelectedIndex=0;
             }catch(Exception ex){if(!ct.IsCancellationRequested)ClipHint.Text=ex.Message;}
         }
@@ -82,6 +82,7 @@ namespace kirakira.WPF.Pages
             await LoadSource();
         }
         void CleanOptions(){
+            ResetLayers();
             cover=null;CoverPreview.Source=null;
             SaveMode.IsChecked=true;ExactFrames.IsChecked=false;AuthorizePost.IsChecked=RetryPost.IsChecked=WithComments.IsChecked=false;
             RetryPost.Visibility=Visibility.Collapsed;
@@ -183,6 +184,7 @@ namespace kirakira.WPF.Pages
             try{
                 var file=await Task.Run(()=>TimelineClip.LoadComments(path,temp,ct),ct);
                 if(seq!=commentRevision || ct.IsCancellationRequested)return;
+                if(Layers.Snapshot().Any(x=>x.Caption && file.Equals(x.FileName,StringComparison.OrdinalIgnoreCase)))throw new InvalidOperationException("该文件已作为字幕加载，请先移除对应字幕。");
                 commentFile=file;
                 bool shown=previewPlayer?.AddSlave(MediaSlaveType.Subtitle,new Uri(file).AbsoluteUri,true)==true;
                 CommentState.Text=shown?"已加载 · 按选段生成 ASS 并压制":"已匹配，当前无法预览 · 导出时压制";

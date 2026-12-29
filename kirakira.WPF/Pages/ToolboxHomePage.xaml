@@ -219,7 +219,7 @@
                         </Border>
                         <StackPanel Grid.Column="1" Margin="14,0,10,0" VerticalAlignment="Center">
                             <TextBlock Text="时间轴剪辑" Style="{StaticResource MacHeadlineTextStyle}" />
-                            <TextBlock Text="选择本地录播，剪辑、导出或手动投稿"
+                            <TextBlock Text="无需开播，打开视频或录播，添加字幕、图片和 GIF 后导出"
                                        Style="{StaticResource MacCaptionTextStyle}"
                                        Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>

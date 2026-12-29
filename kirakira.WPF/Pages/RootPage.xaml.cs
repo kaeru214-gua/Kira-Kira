@@ -1606,7 +1606,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 var stage = new Progress<string>(s => ui.ReportStage(s));
                 var filePct = new Progress<double>(p => ui.ReportFilePercent(p));
 
-                var sender=new BiliUploadOrchestrator();
+                var sender=new BiliUploadOrchestrator { AutomaticCover=true };
                 sender.RetryUpload=()=>{
                     if(!BiliUploadSettings.AutoUploadEnabled){MessageBox.Show("自动上传已关闭，请在设置中开启后重试");return;}
                     BiliUploadQueue.Instance.Enqueue(Path.GetFullPath(flvPath),openTime,async ()=>{

@@ -156,6 +156,7 @@
                         <CheckBox x:Name="AutoUploadBox" Content="自动上传（压制完成后自动投稿）" Margin="0,12,0,0"
                                   Checked="AutoUploadBox_Changed" Unchecked="AutoUploadBox_Changed"/>
 
+                        <local:CoverDesigner/>
                         <!-- 自动上传进度与提醒 -->
                         <Border x:Name="AutoUploadStatusPanel" Visibility="Collapsed" Margin="0,10,0,0"
                                 BorderBrush="{DynamicResource SystemControlBackgroundAccentBrush}"

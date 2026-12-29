@@ -445,6 +445,7 @@
                     <CheckBox x:Name="AutoUploadCheckBox" Content="自动上传 B 站（按开播时间从早到晚，每场先纯净版再弹幕版）" Margin="0,7,0,0"
                               Checked="AutoUploadCheckBox_Changed" Unchecked="AutoUploadCheckBox_Changed"/>
                     <StackPanel Margin="22,8,0,0">
+                        <local:CoverDesigner Margin="0,0,0,10"/>
                         <TextBlock Text="自动上传视频标题" FontSize="12" FontWeight="SemiBold" />
                         <TextBox x:Name="AutoUploadTitleTemplateBox" Margin="0,5,0,0"
                                  Height="32" VerticalContentAlignment="Center"

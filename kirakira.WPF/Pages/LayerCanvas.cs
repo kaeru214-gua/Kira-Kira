@@ -1,0 +1,231 @@
+﻿#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using kirakira.WPF.Services;
+
+namespace kirakira.WPF.Pages
+{
+    // This Canvas lives inside VideoView's overlay HWND. Never use the page size
+    // for dragging: only the displayed picture represents coordinates in the MP4.
+    public sealed class LayerCanvas : Canvas
+    {
+        readonly List<VisualLayer> items=new();
+        double aspect=16d/9,clock;
+        internal Action<string>? Error;
+        internal Action<ClipLayer>? Selected;
+        internal ClipLayer[] Snapshot()=>items.Select(x=>x.Data.Copy()).ToArray();
+        internal double Aspect {
+            get=>aspect;
+            set{if(value>0 && Math.Abs(value-aspect)>.0001){aspect=value;ArrangePicture();}}
+        }
+        public LayerCanvas()
+        {
+            ClipToBounds=true;
+            SizeChanged+=(_,__)=>ArrangePicture();
+            Unloaded+=(_,__)=>{foreach(var item in items)item.Stop();};
+        }
+        Rect Picture{
+            get{
+                double w=Math.Min(ActualWidth,ActualHeight*aspect),h=w/aspect;
+                return new Rect((ActualWidth-w)/2,(ActualHeight-h)/2,w,h);
+            }
+        }
+        void ArrangePicture(){
+            var r=Picture; Clip=new RectangleGeometry(r);
+            foreach(var item in items)item.Place();
+        }
+        internal void Add(ClipLayer data){
+            var item=new VisualLayer(this,data);
+            items.Add(item);Children.Add(item.View);item.Place();item.Update(clock);
+        }
+        internal void Remove(ClipLayer data){
+            var item=items.FirstOrDefault(x=>x.Data==data);
+            if(item==null)return;
+            item.Stop();items.Remove(item);Children.Remove(item.View);
+        }
+        internal void ClearLayers(){
+            foreach(var item in items)item.Stop();
+            items.Clear();Children.Clear();clock=0;
+        }
+        internal void ShowTime(double time){
+            clock=Math.Max(0,time);
+            foreach(var item in items)item.Update(clock);
+        }
+        internal void Refresh(ClipLayer data){
+            foreach(var item in items.Where(x=>x.Data==data)){
+                item.Stop();item.Place();item.Update(clock);
+            }
+        }
+        internal void Resize(ClipLayer item,double width){
+            item.Width=Math.Min(Math.Min(.95,.95*item.Aspect/aspect),Math.Max(.03,width));
+            item.X=Math.Max(0,Math.Min(item.X,1-item.Width));
+            item.Y=Math.Max(0,Math.Min(item.Y,1-item.Width*aspect/item.Aspect));
+            ArrangePicture();
+        }
+
+        sealed class VisualLayer
+        {
+            readonly LayerCanvas owner;
+            internal readonly ClipLayer Data;
+            internal readonly Image View=new Image{Stretch=Stretch.Fill,Cursor=Cursors.SizeAll};
+            Point origin;
+            double initialX,initialY;
+            Rect ink=new Rect(0,0,1,1);
+            int wanted=-1,shown=-1;
+            bool failed;
+            CancellationTokenSource? reading;
+            FrameReader? pipe;
+            internal VisualLayer(LayerCanvas parent,ClipLayer data){
+                owner=parent;Data=data;
+                SetZIndex(View,Data.Caption?2:1);
+                View.MouseLeftButtonDown+=(_,e)=>{
+                    origin=e.GetPosition(owner);initialX=Data.X;initialY=Data.Y;
+                    View.CaptureMouse();owner.Selected?.Invoke(Data);e.Handled=true;
+                };
+                View.MouseMove+=(_,e)=>{
+                    var r=owner.Picture;
+                    if(!View.IsMouseCaptured || r.IsEmpty || r.Width<1)return;
+                    var delta=e.GetPosition(owner)-origin;
+                    double w=Data.Caption?ink.Width:Data.Width;
+                    double h=Data.Caption?ink.Height:Data.Width*owner.aspect/Data.Aspect;
+                    double x=Data.Caption?ink.X:0,y=Data.Caption?ink.Y:0;
+                    Data.X=Math.Max(-x,Math.Min(1-x-w,initialX+delta.X/r.Width));
+                    Data.Y=Math.Max(-y,Math.Min(1-y-h,initialY+delta.Y/r.Height));
+                    Place();e.Handled=true;
+                };
+                View.MouseLeftButtonUp+=(_,e)=>{View.ReleaseMouseCapture();e.Handled=true;};
+                View.MouseWheel+=(_,e)=>{
+                    if(Data.Caption)return;
+                    owner.Resize(Data,Data.Width*(e.Delta>0?1.12:1/1.12));e.Handled=true;
+                };
+            }
+            internal void Place(){
+                var r=owner.Picture;
+                View.Width=r.Width*(Data.Caption?ink.Width:Data.Width);
+                View.Height=Data.Caption?r.Height*ink.Height:View.Width/Data.Aspect;
+                SetLeft(View,r.Left+(Data.X+(Data.Caption?ink.X:0))*r.Width);
+                SetTop(View,r.Top+(Data.Y+(Data.Caption?ink.Y:0))*r.Height);
+            }
+            internal void Stop(){
+                reading?.Cancel(); reading=null;
+                pipe?.Dispose(); pipe=null;shown=-1;failed=false;View.Source=null;
+            }
+            internal void Update(double time){
+                if(!Data.Visible(time)){View.Visibility=Visibility.Hidden;return;}
+                View.Visibility=Visibility.Visible;
+                wanted=Data.Caption || Data.Loop>0?(int)((time-Data.Start)*FrameReader.Fps):0;
+                if(failed || reading!=null || View.IsMouseCaptured || !owner.IsVisible)return;
+                if(Data.Caption && pipe!=null && Math.Abs(pipe.Aspect-owner.aspect)>.001)Stop();
+                if(shown!=wanted)Read(wanted);
+            }
+            async void Read(int index){
+                using var job=new CancellationTokenSource();
+                reading=job;
+                var reader=pipe??=new FrameReader(Data,owner.aspect);
+                try{
+                    var frame=await Task.Run(()=>reader.Get(index,job.Token),job.Token);
+                    if(job.IsCancellationRequested)return;
+                    shown=index;
+                    if(!View.IsMouseCaptured){
+                        ink=frame.bounds;View.Source=frame.source;Place();
+                    }else shown=-1;
+                    if(!Data.Caption && Data.Loop==0){reader.Dispose();pipe=null;}
+                }catch(Exception ex){
+                    if(job.IsCancellationRequested)return;
+                    failed=true;reader.Dispose();pipe=null;
+                    owner.Error?.Invoke("素材预览失败 · "+Data+" · "+ex.Message);
+                }finally{if(reading==job)reading=null;}
+            }
+        }
+
+        // One bounded pipe per animated item. Read only to the playhead, then let
+        // backpressure pause FFmpeg. Seeking never buffers a whole video or GIF.
+        sealed class FrameReader : IDisposable
+        {
+            internal const int Fps=15;
+            internal readonly double Aspect;
+            readonly ClipLayer layer;
+            readonly int width,height;
+            readonly string temp=Path.Combine(Path.GetTempPath(),"caption-"+Guid.NewGuid().ToString("N")+".ass");
+            Process? process;
+            int next;
+            bool closed;
+            readonly object gate=new();
+            internal FrameReader(ClipLayer layer,double aspect){
+                this.layer=layer.Copy();Aspect=aspect;
+                var ratio=layer.Caption?aspect:layer.Aspect;
+                double size=layer.Caption?800:400;
+                width=(int)Math.Max(2,Math.Round(Math.Min(size,size*ratio)));
+                height=(int)Math.Max(2,Math.Round(Math.Min(size,size/ratio)));
+            }
+            Process Open(int index){
+                string size=width+"x"+height;
+                double time=index/(double)Fps;
+                string input,filter;
+                if(layer.Caption){
+                    File.WriteAllText(temp,layer.Ass,System.Text.Encoding.UTF8);
+                    input="-f lavfi -i color=black@0:s="+size+":r="+Fps+",format=rgba";
+                    filter="settb=AVTB,setpts=PTS+"+ClipLayer.N(time)+"/TB,ass="+Path.GetFileName(temp)+":alpha=1,setpts=PTS-STARTPTS";
+                }else{
+                    input=(layer.Loop>0?"-ignore_loop 1 -stream_loop -1 ":"")+"-i \""+layer.FileName+"\"";
+                    filter=(layer.Loop>0?"trim=start="+ClipLayer.N(time%layer.Loop)+",setpts=PTS-STARTPTS,fps="+Fps+",":"")+"scale="+width+":"+height;
+                }
+                var psi=new ProcessStartInfo(VideoCompressService.FfmpegPath,
+                    "-nostdin -loglevel error -filter_threads 1 -threads 1 "+input+" -an -vf \""+filter+"\" -threads 1 -pix_fmt bgra -f rawvideo pipe:1"){
+                    WorkingDirectory=Path.GetTempPath(),UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+                var p=Process.Start(psi)??throw new IOException("无法启动素材预览");
+                p.BeginErrorReadLine();next=index;return p;
+            }
+            internal (BitmapSource? source,Rect bounds) Get(int target,CancellationToken ct){
+                Stream stream;
+                lock(gate){
+                    if(closed)throw new OperationCanceledException();
+                    if(target<next || target-next>10)ClosePipe();
+                    process??=Open(target);stream=process.StandardOutput.BaseStream;
+                }
+                byte[] pixels=new byte[width*height*4];
+                while(next<=target){
+                    for(int offset=0;offset<pixels.Length;){
+                        ct.ThrowIfCancellationRequested();
+                        int n=stream.Read(pixels,offset,pixels.Length-offset);
+                        if(n==0)throw new IOException("未能读取图层画面");
+                        offset+=n;
+                    }
+                    next++;
+                }
+                int l=0,t=0,r=width,b=height;
+                if(layer.Caption){
+                    l=width;t=height;r=b=0;
+                    for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+                        if(pixels[(y*width+x)*4+3]<6)continue;
+                        l=Math.Min(l,x);r=Math.Max(r,x+1);t=Math.Min(t,y);b=Math.Max(b,y+1);
+                    }
+                    if(l>=r)return (null,new Rect(0,0,0,0));
+                }
+                var data=BitmapSource.Create(width,height,96,96,layer.Caption?PixelFormats.Pbgra32:PixelFormats.Bgra32,null,pixels,width*4);
+                data.Freeze();
+                if(layer.Caption){data=new CroppedBitmap(data,new Int32Rect(l,t,r-l,b-t));data.Freeze();}
+                return (data,new Rect((double)l/width,(double)t/height,(double)(r-l)/width,(double)(b-t)/height));
+            }
+            void ClosePipe(){
+                try{if(process!=null && !process.HasExited)process.Kill();}
+                catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+                process?.Dispose();process=null;
+            }
+            public void Dispose(){
+                lock(gate){closed=true;ClosePipe();}
+                if(layer.Caption)try{File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+        }
+    }
+}
