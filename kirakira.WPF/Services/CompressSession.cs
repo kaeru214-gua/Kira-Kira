@@ -149,7 +149,8 @@ namespace kirakira.WPF.Services
             var mp4 = Path.ChangeExtension(videoPath, ".mp4");
             if (videoPath.EndsWith(".flv", StringComparison.OrdinalIgnoreCase) && CompressRecoveryService.IsFullVideo(videoPath, mp4))
                 videoPath = mp4;
-            if(CompressResumeStore.IsCancelled(videoPath,subtitlePath))return;
+            if (CompressResumeStore.IsCancelled(videoPath, subtitlePath) ||
+                CompressResumeStore.Completed(videoPath, subtitlePath)) return;
             var key = ItemKey(videoPath, subtitlePath);
             if (this.Items.Any(x => string.Equals(ItemKey(x.FilePath, x.SubtitlePath), key,
                                                 StringComparison.OrdinalIgnoreCase)))
@@ -247,13 +248,19 @@ namespace kirakira.WPF.Services
         }
 
         /// <summary>扫描录制目录，把缺少压制产物的任务加入列表并继续。</summary>
-        public void RestoreFromDisk(string workDirectory, Func<string,bool>? skip = null)
+        public void RestoreFromDisk(string workDirectory, Func<string,bool>? skip = null, ISet<string>? ready = null)
         {
             if (!VideoCompressSettings.Current.AutoCompressEnabled) return;
+            var skipped = 0;
             var before = this.Items.Count;
             foreach (var (input, subtitle) in CompressRecoveryService.FindUnfinished(
-                         workDirectory, TimeSpan.FromDays(7)))
-                if (skip?.Invoke(input)!=true) this.AddForAutoCompress(input, subtitle);
+                         workDirectory, TimeSpan.FromDays(7), ready))
+            {
+                if (skip?.Invoke(input) == true) continue;
+                if (CompressResumeStore.IsCancelled(input, subtitle)) { skipped++; continue; }
+                this.AddForAutoCompress(input, subtitle);
+            }
+            if (skipped > 0) logger.Debug("[压制] 保留 {Count} 个已取消任务的停止状态", skipped);
             if (this.Items.Count > before)
             {
                 logger.Information("[压制] 完整性检查加入 {Count} 个待压制任务", this.Items.Count - before);
@@ -455,6 +462,7 @@ namespace kirakira.WPF.Services
                     if (CompressRecoveryService.IsFullVideo(item.FilePath, output) && (!SongCut.IsLyricTask(item.SubtitlePath) || File.GetLastWriteTimeUtc(output)>=File.GetLastWriteTimeUtc(item.SubtitlePath)))
                     {
                         this.SetStatus(item, "完成", true);
+                        CompressResumeStore.MarkCompleted(item.FilePath, item.SubtitlePath);
                         SongCut.Encoded(item.FilePath,item.SubtitlePath,output);
                         CompressResumeStore.Remove(item.FilePath, item.SubtitlePath);
                     }
@@ -647,7 +655,11 @@ namespace kirakira.WPF.Services
                                 item.Committed=true;
                             }
                         }
-                        if (code == 0) checkpoint.Committed();
+                        if (code == 0)
+                        {
+                            CompressResumeStore.MarkCompleted(item.FilePath, item.SubtitlePath);
+                            checkpoint.Committed();
+                        }
                     }
                     catch (Exception) when (token.IsCancellationRequested)
                     {

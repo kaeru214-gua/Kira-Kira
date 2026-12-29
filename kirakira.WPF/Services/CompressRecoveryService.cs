@@ -10,7 +10,7 @@ namespace kirakira.WPF.Services
     public static class CompressRecoveryService
     {
         public static IReadOnlyList<(string Input, string? Subtitle)> FindUnfinished(
-            string workDirectory, TimeSpan maxAge)
+            string workDirectory, TimeSpan maxAge, ISet<string>? ready = null)
         {
             var result = new List<(string, string?)>();
             if (string.IsNullOrWhiteSpace(workDirectory) || !Directory.Exists(workDirectory))
@@ -43,13 +43,20 @@ namespace kirakira.WPF.Services
                             try
                             {
                                 var written = File.GetLastWriteTime(source);
-                                if (written < cutoff || written > DateTime.Now.AddMinutes(-1) || !IsComplete(source)) continue;
+                                if (written < cutoff || (written > DateTime.Now.AddMinutes(-1) && ready?.Contains(source) != true)
+                                    || !IsComplete(source)) continue;
                                 var name = Path.GetFileNameWithoutExtension(source);
                                 var ass = Path.ChangeExtension(source, ".ass");
-                                if (!HasVariant(source, titleDir, name, "【纯净版】"))
-                                    result.Add((source, null));
-                                if (File.Exists(ass) && !HasVariant(source, titleDir, name, "【弹幕版】"))
-                                    result.Add((source, ass));
+                                void CheckEdition(string? sub, string suffix)
+                                {
+                                    if (CompressResumeStore.Completed(source, sub)) return;
+                                    if (HasVariant(source, titleDir, name, suffix))
+                                        CompressResumeStore.MarkCompleted(source, sub);
+                                    else
+                                        result.Add((source, sub));
+                                }
+                                CheckEdition(null, "【纯净版】");
+                                if (File.Exists(ass)) CheckEdition(ass, "【弹幕版】");
                             }
                             catch (IOException) { }
                             catch (UnauthorizedAccessException) { }

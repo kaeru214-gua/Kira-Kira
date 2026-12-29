@@ -94,37 +94,79 @@ namespace kirakira.WPF.Services
             return CompressRecoveryService.IsFullVideo(input, mp4) ? mp4 : input;
         }
 
-        // A cancellation belongs to one edition of one recording, not every future file with that name.
-        private static string CancelPath => Path.Combine(Path.GetDirectoryName(FilePath)!, "compress_cancelled.json");
-        private static Dictionary<string,string> Cancelled()
+        // A cancellation is scoped to the current run, including a later FLV -> MP4 remux.
+        private static readonly HashSet<string> Cancelled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        internal static bool IsCancelled(string input, string? subtitle)
         {
-            if(!File.Exists(CancelPath))return new Dictionary<string,string>();
-            return JsonConvert.DeserializeObject<Dictionary<string,string>>(File.ReadAllText(CancelPath))
-                ?? new Dictionary<string,string>();
+            lock (Gate) return Cancelled.Contains(NormalizedKey(input, subtitle));
         }
-        private static string Stamp(string input)
+
+        internal static void Remember(string input, string? subtitle, bool cancel)
         {
-            var file=new FileInfo(input);
-            return file.Exists ? file.Length+"|"+file.LastWriteTimeUtc.Ticks : "missing";
-        }
-        internal static bool IsCancelled(string input,string? subtitle)
-        {
-            lock(Gate){
-                try{return Cancelled().TryGetValue(NormalizedKey(input,subtitle),out var id) && id==Stamp(input);}
-                catch(Exception ex){Logger.Warning(ex,"[压制] 读取取消记录失败");return false;}
+            lock (Gate)
+            {
+                var key = NormalizedKey(input, subtitle);
+                if (!cancel) { Cancelled.Remove(key); return; }
+                Cancelled.Add(key);
+                Remove(input, subtitle);
             }
         }
-        internal static void Remember(string input,string? subtitle,bool cancel)
+
+        // Successful uploads can remove both encodes while preserving the recording.
+        // Remember the two editions separately, including source and subtitle revisions.
+        private static readonly string HistoryPath = Path.Combine(Path.GetDirectoryName(FilePath)!, "compressed_history.json");
+        private static Dictionary<string, string>? history;
+        private static Dictionary<string, string> History => history ??= File.Exists(HistoryPath)
+            ? JsonConvert.DeserializeObject<Dictionary<string, string>>(File.ReadAllText(HistoryPath))
+                ?? new Dictionary<string, string>()
+            : new Dictionary<string, string>();
+
+        private static string Stamp(string path)
         {
-            lock(Gate){
-                var records=Cancelled();
-                var key=NormalizedKey(input,subtitle);
-                if(cancel)records[key]=Stamp(input);
-                else if(!records.Remove(key))return;
-                Directory.CreateDirectory(Path.GetDirectoryName(CancelPath)!);
-                kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(CancelPath,JsonConvert.SerializeObject(records));
-                if(cancel)Remove(input,subtitle);
+            var f = new FileInfo(path);
+            return f.Length + "|" + f.LastWriteTimeUtc.Ticks;
+        }
+
+        private static string Revision(string input, string? subtitle) => Stamp(input) +
+            (string.IsNullOrWhiteSpace(subtitle) ? "" : "|" + Path.GetFullPath(subtitle).ToLowerInvariant() + "|" + Stamp(subtitle));
+
+        internal static bool Completed(string input, string? subtitle)
+        {
+            if (SongCut.Performance(input, subtitle)) return false;
+            try
+            {
+                lock (Gate)
+                {
+                    if (History.TryGetValue(NormalizedKey(input, subtitle), out var revision))
+                        return revision == Revision(input, subtitle);
+                }
+                // Compatibility with retained recordings from versions without compression tags.
+                var dir = Path.GetDirectoryName(input);
+                var parent = Path.GetFileName(Path.GetDirectoryName(dir));
+                return !string.IsNullOrEmpty(parent) && long.TryParse(parent.Split('-')[0], out var id) &&
+                    UploadHistoryStore.Contains(id, dir, Path.GetFileNameWithoutExtension(input));
             }
+            catch (Exception ex) { Logger.Warning(ex, "[压制] 读取完成记录失败"); return false; }
+        }
+
+        internal static void MarkCompleted(string input, string? subtitle)
+        {
+            if (!MaterialSettings.Enabled || SongCut.Performance(input, subtitle)) return;
+            try
+            {
+                lock (Gate)
+                {
+                    var key = NormalizedKey(input, subtitle);
+                    var revision = Revision(input, subtitle);
+                    if (History.TryGetValue(key, out var old) && old == revision) return;
+                    var updated = new Dictionary<string, string>(History) { [key] = revision };
+                    Directory.CreateDirectory(Path.GetDirectoryName(HistoryPath)!);
+                    kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(HistoryPath, JsonConvert.SerializeObject(updated));
+                    history = updated;
+                }
+            }
+            catch (Exception ex) { Logger.Warning(ex, "[压制] 保存完成记录失败"); }
         }
 
         internal static void RecordManualBatch(IEnumerable<CompressFileItem> batch)

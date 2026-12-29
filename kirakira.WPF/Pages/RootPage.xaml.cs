@@ -1314,8 +1314,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 IRoom? room = null;
                 await this.Dispatcher.InvokeAsync(() =>
                 {
-                    var recorder = this.DataContext as IRecorder ??
-                                   RootPage.ServiceProvider?.GetService(typeof(IRecorder)) as IRecorder;
+                    var recorder = this.Model.Recorder;
                     room = recorder?.Rooms.FirstOrDefault(r => r.RoomConfig.RoomId == entry.RoomId);
                 });
                 var streamerFolder = Path.GetDirectoryName(Path.GetDirectoryName(entry.BasePath) ?? "")
@@ -1381,111 +1380,115 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             }
         }
 
-        private void StartLocalUploadWatcher(string work)
+        private void StartLocalUploadWatcher()
         {
-            if (string.IsNullOrWhiteSpace(work)) return;
-            this.localUploadWork = work;
-            this.localUploadTimer?.Stop();
-            this.localUploadTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
-            this.localUploadTimer.Tick += async (s, e) =>
+            // The timer must be created on the window dispatcher, not the startup worker.
+            Dispatcher.VerifyAccess();
+            if (localUploadTimer != null) return;
+            localUploadTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
+            localUploadTimer.Tick += async (s, e) =>
             {
-                this.localUploadTimer!.Stop();
+                localUploadTimer.Stop();
                 try
                 {
-                    await RepairRecentAsync(this.localUploadWork);
-                    await this.AutoUploadLocalAsync(this.localUploadWork, TimeSpan.FromMinutes(1))
-                        .ConfigureAwait(true);
-                }
-                catch (Exception ex)
-                {
-                    logger.Warning(ex, "[上传] 定时扫描本地录播失败");
+                    await Task.Run(() => RecoverExistingSegmentsAsync(startup: false));
                 }
                 finally
                 {
-                    this.localUploadTimer?.Start();
+                    if (!Dispatcher.HasShutdownStarted) localUploadTimer.Start();
                 }
             };
-            this.localUploadTimer.Start();
+            localUploadTimer.Start();
         }
 
-        private async Task RecoverExistingSegmentsAsync()
+        private async Task RecoverExistingSegmentsAsync(bool startup = true)
         {
             try
             {
-                IRecorder? recorder = null;
-                string work = "";
-                await this.Dispatcher.InvokeAsync(() =>
-                {
-                    recorder = this.DataContext as IRecorder ??
-                               RootPage.ServiceProvider?.GetService(typeof(IRecorder)) as IRecorder;
-                    work = recorder?.Config.Global.WorkDirectory ?? "";
-                });
+                var recorder = await Dispatcher.InvokeAsync(() => Model.Recorder);
                 if (recorder == null) return;
-                this.StartLocalUploadWatcher(work);
-                // 给本地尚未压制/上传的旧录播补双播、团播标签。
-                var tagged = RecordingGroupTagService.ScanUntagged(work, TimeSpan.FromDays(30));
-                SongCut.ScanSaved(work);
-                if (tagged > 0)
-                    logger.Information("[标签] 已为 {Count} 个本地录播补上双播/团播标签", tagged);
-                // 先扫一遍已有产物，不能被后面的分段合并拖住。
-                await this.AutoUploadLocalAsync(work, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+                var work = recorder.Config.Global.WorkDirectory;
+                localUploadWork = work;
+                if (!Directory.Exists(work) || CompressSession.Instance.WaitingForUpdate) return;
+                if (startup)
+                    logger.Information("[录播] 启动补扫 录制={Record} 自动压制={Compress} 目录={Folder}",
+                        RecordingModeSettings.AutoRecordEnabled, VideoCompressSettings.Current.AutoCompressEnabled, work);
 
-                var results = await RecordingSegmentMerger.MergeExistingRecentAsync(work, TimeSpan.FromDays(3))
-                    .ConfigureAwait(false);
-                foreach (var result in results)
+                if (startup && RecordingModeSettings.AutoRecordEnabled)
                 {
-                    var streamerName = Path.GetFileName(Path.GetDirectoryName(result.TitleFolder) ?? "");
-                    var roomIdText = streamerName.Split('-')[0];
-                    if (!long.TryParse(roomIdText, out var roomId)) continue;
-                    IRoom? room = null;
-                    await this.Dispatcher.InvokeAsync(() =>
+                    try
                     {
-                        room = recorder!.Rooms.FirstOrDefault(r => r.RoomConfig.RoomId == roomId);
-                    });
-                    if (room == null || room.Recording || room.Streaming) continue;
-                    await this.ProcessRecordingFileAsync(result.MergedPath, room,
-                        new DateTimeOffset(result.Open), Path.GetFileName(result.TitleFolder)).ConfigureAwait(false);
+                        var tagged = RecordingGroupTagService.ScanUntagged(work, TimeSpan.FromDays(30));
+                        if (tagged > 0)
+                            logger.Information("[标签] 已为 {Count} 个本地录播补上双播/团播标签", tagged);
+                        SongCut.ScanSaved(work);
+                    }
+                    catch (Exception ex) { logger.Warning(ex, "[录播] 补标签或歌舞扫描失败，继续恢复录播"); }
+                    try { await MergeRecentAsync(recorder, work).ConfigureAwait(false); }
+                    catch (Exception ex) { logger.Warning(ex, "[合并] 启动补合并失败，继续恢复录播"); }
                 }
-                var liveIds = await this.Dispatcher.InvokeAsync(()=>recorder.Rooms.Where(r=>r.Recording || r.Streaming)
-                    .Select(r=>r.RoomConfig.RoomId.ToString()).ToArray());
-                await RepairRecentAsync(work).ConfigureAwait(false);
-                CompressSession.Instance.RestoreFromDisk(work, p=>liveIds.Any(id=>p.Contains(Path.DirectorySeparatorChar+id+"-")));
-                // 先让恢复的压制任务全部结束，避免上传和 ShanaEncoder 同时占用输出文件。
-                if (CompressSession.Instance.IsBusy)
-                    await CompressSession.Instance.WaitUntilIdleAsync().ConfigureAwait(false);
-                await this.AutoUploadLocalAsync(work, TimeSpan.FromMinutes(10)).ConfigureAwait(false);
-                // 恢复压制完成后，再补一次本地未上传扫描（新生成的压制产物刚写完）。
-                if (CompressSession.Instance.IsBusy)
-                {
-                    _ = Task.Run(async () =>
-                    {
-                        await CompressSession.Instance.WaitUntilIdleAsync().ConfigureAwait(false);
-                        await this.AutoUploadLocalAsync(work, TimeSpan.Zero).ConfigureAwait(false);
-                    });
-                }
+
+                if (RecordingModeSettings.AutoRecordEnabled)
+                    await RepairRecentAsync(work, recorder).ConfigureAwait(false);
+                await AutoUploadLocalAsync(work, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                logger.Warning(ex, "[合并] 启动补合并失败");
+                logger.Warning(ex, "[录播] 扫描本地录播失败");
+            }
+            finally
+            {
+                if (startup && !Dispatcher.HasShutdownStarted)
+                    await Dispatcher.InvokeAsync(StartLocalUploadWatcher);
+            }
+        }
+
+        private async Task MergeRecentAsync(IRecorder recorder, string work)
+        {
+            var active = await Dispatcher.InvokeAsync(() => recorder.Rooms
+                .Where(r => r.Recording || r.Streaming).Select(r => r.RoomConfig.RoomId.ToString()).ToArray());
+            var results = await RecordingSegmentMerger.MergeExistingRecentAsync(work, TimeSpan.FromDays(3),
+                    dir => active.Contains(Path.GetFileName(dir).Split('-')[0]))
+                .ConfigureAwait(false);
+            foreach (var result in results)
+            {
+                var streamerName = Path.GetFileName(Path.GetDirectoryName(result.TitleFolder) ?? "");
+                if (!long.TryParse(streamerName.Split('-')[0], out var roomId)) continue;
+                var room = await Dispatcher.InvokeAsync(() =>
+                    recorder.Rooms.FirstOrDefault(r => r.RoomConfig.RoomId == roomId));
+                if (room == null || room.Recording || room.Streaming) continue;
+                await ProcessRecordingFileAsync(result.MergedPath, room,
+                    new DateTimeOffset(result.Open), Path.GetFileName(result.TitleFolder)).ConfigureAwait(false);
             }
         }
 
         private static bool WantAss() => DanmakuConvertSettings.Current.AutoConvertEnabled ||
             MaterialSettings.Enabled || VideoCompressSettings.Current.AutoPerformances || VideoCompressSettings.Current.AutoCompressEnabled;
 
-        private async Task RepairRecentAsync(string work)
+        private async Task RepairRecentAsync(string work, IRecorder recorder)
         {
-            if(!RecordingModeSettings.AutoRecordEnabled || !Directory.Exists(work))return;
-            var active=await Dispatcher.InvokeAsync(()=>(DataContext as IRecorder)?.Rooms
-                .Where(r=>r.Recording || r.Streaming).Select(r=>r.RoomConfig.RoomId.ToString()).ToArray());
-            if(active==null)return;
-            await Task.Run(async ()=>{
-                foreach(var dir in Directory.GetDirectories(work)){
-                    string id=Path.GetFileName(dir).Split('-')[0];
-                    if(!long.TryParse(id,out _) || active.Contains(id) || (File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;
-                    await RecordingRepair.Scan(dir,WantAss()).ConfigureAwait(false);
+            Task<string[]> ActiveRooms() => Dispatcher.InvokeAsync(() => recorder.Rooms
+                .Where(r => r.Recording || r.Streaming).Select(r => r.RoomConfig.RoomId.ToString()).ToArray()).Task;
+            var active = await ActiveRooms().ConfigureAwait(false);
+            var ready = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var dir in Directory.GetDirectories(work))
+            {
+                if (CompressSession.Instance.WaitingForUpdate || !RecordingModeSettings.AutoRecordEnabled ||
+                    recorder.Config.Global.WorkDirectory != work) return;
+                var id = Path.GetFileName(dir).Split('-')[0];
+                if (!long.TryParse(id, out _) || active.Contains(id)) continue;
+                try
+                {
+                    if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) continue;
+                    ready.UnionWith(await RecordingRepair.Scan(dir, WantAss()).ConfigureAwait(false));
                 }
-            }).ConfigureAwait(false);
+                catch (Exception ex) { logger.Warning(ex, "[录播] 补扫房间失败 {Room}", id); }
+            }
+            active = await ActiveRooms().ConfigureAwait(false);
+            if (!RecordingModeSettings.AutoRecordEnabled || recorder.Config.Global.WorkDirectory != work ||
+                CompressSession.Instance.WaitingForUpdate) return;
+            CompressSession.Instance.RestoreFromDisk(work,
+                p => active.Any(id => p.Contains(Path.DirectorySeparatorChar + id + "-")), ready);
         }
 
         private void CompressAfterRecordingAsync(string flvPath, IRoom? room, DateTimeOffset openTime, string liveTitle)

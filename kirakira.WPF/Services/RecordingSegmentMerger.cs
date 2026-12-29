@@ -53,7 +53,7 @@ namespace kirakira.WPF.Services
         /// 已经存在 -merged- 文件的目录会跳过，避免重复处理。
         /// </summary>
         public static async Task<IReadOnlyList<ExistingMergeResult>> MergeExistingRecentAsync(
-            string root, TimeSpan maxAge)
+            string root, TimeSpan maxAge, Func<string, bool>? skipRoom = null)
         {
             var results = new List<ExistingMergeResult>();
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return results;
@@ -62,7 +62,7 @@ namespace kirakira.WPF.Services
             {
                 try
                 {
-                    if (Directory.GetLastWriteTime(streamerDir) < cutoff) continue;
+                    if (skipRoom?.Invoke(streamerDir) == true || Directory.GetLastWriteTime(streamerDir) < cutoff) continue;
                     foreach (var titleDir in Directory.EnumerateDirectories(streamerDir))
                     {
                         if (Directory.GetLastWriteTime(titleDir) < cutoff) continue;
@@ -73,10 +73,13 @@ namespace kirakira.WPF.Services
                             .Where(x => x.Open != null)
                             .OrderBy(x => x.Open)
                             .ToList();
+                        // A merged recording with no remaining fragments needs no tag-by-tag rescan.
+                        if (files.Count == 0) continue;
                         var existingMerged = Directory.EnumerateFiles(titleDir, "*-merged-*.flv")
                             .Where(p => !RecordingRepair.IsFixedPart(p) && !CompressRecoveryService.IsTemporary(p))
                             .OrderByDescending(File.GetLastWriteTime)
-                            .FirstOrDefault();                        if (existingMerged != null)
+                            .FirstOrDefault();
+                        if (existingMerged != null)
                         {
                             if (GetFlvDurationSeconds(existingMerged) > 0)
                             {

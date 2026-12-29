@@ -378,7 +378,7 @@
                                      OffContent="保留素材"
                                      Toggled="SaveMaterialToggle_Toggled" />
                     <TextBlock Margin="0,5,0,0" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap"
-                               Text="投稿成功后，在原录播文件夹保留同名 MP4 和 ASS 弹幕，不额外复制。" />
+                               Text="投稿成功后，在原录播文件夹保留同名 MP4 和 ASS 弹幕，不额外复制。纯净版和弹幕版分别记录压制完成状态，避免重复自动压制。" />
                 </StackPanel>
             </GroupBox>
 

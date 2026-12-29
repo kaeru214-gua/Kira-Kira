@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,8 +20,17 @@ namespace kirakira.WPF.Services
 
         // Completed repairs and merges can exist without a chat XML.
         // Raw fragments must wait for the recorder's segment merger.
-        internal static async Task Scan(string roomDirectory, bool subtitles)
+        internal static async Task<IReadOnlyList<string>> Scan(string roomDirectory, bool subtitles)
         {
+            var ready = new List<string>();
+            async Task Repair(string path)
+            {
+                var mp4 = Path.ChangeExtension(path, ".mp4");
+                var existed = Present(mp4);
+                await Prepare(path, subtitles).ConfigureAwait(false);
+                // Only our own validated, atomically moved MP4 can skip the settling delay.
+                if (!existed && Present(mp4)) ready.Add(mp4);
+            }
             foreach(var folder in Directory.GetDirectories(roomDirectory))
             {
                 try
@@ -35,7 +45,7 @@ namespace kirakira.WPF.Services
                         var stamp=File.GetLastWriteTime(path);
                         if(stamp<cutoff || stamp>DateTime.Now.AddMinutes(-1) || Present(Path.ChangeExtension(path,".mp4")))continue;
                         using(var video=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))
-                            if(video.Length>0)await Prepare(path,subtitles).ConfigureAwait(false);
+                            if(video.Length>0)await Repair(path).ConfigureAwait(false);
                     }
                     if(recordings.Length>1)continue;
                     foreach(var xml in Directory.GetFiles(folder,"*.xml"))
@@ -52,12 +62,13 @@ namespace kirakira.WPF.Services
                         using(var chat=File.Open(xml,FileMode.Open,FileAccess.Read,FileShare.Read))
                         {
                             if(video.Length==0 || chat.Length==0)continue;
-                            await Prepare(flv,subtitles).ConfigureAwait(false);
+                            await Repair(flv).ConfigureAwait(false);
                         }
                     }
                 }
                 catch(Exception ex){Log.Warning(ex,"录播补处理失败 {Folder}",folder);}
             }
+            return ready;
         }
 
         internal static async Task Prepare(string flv,bool subtitles,CancellationToken token=default)
