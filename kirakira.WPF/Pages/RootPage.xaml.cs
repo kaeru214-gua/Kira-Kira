@@ -260,8 +260,10 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                                 continue;
                             }
                         }
-                        catch (Exception)
+                        catch (Exception ex)
                         {
+                            logger.Warning(ex, "无法打开初始工作目录");
+                            error = WorkDirectorySelectorDialog.WorkDirectorySelectorDialogError.UnknownError;
                             continue;
                         }
                     }
@@ -352,7 +354,10 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                     var recorder = this.serviceProvider.GetRequiredService<IRecorder>();
 
                     this.Model.Recorder = recorder;
-                    bool onboarding = firstUse || AnnouncementState.ShouldShowTutorial();
+                    // A cleared app profile can leave the old installation's tutorial flag behind.
+                    bool onboarding = firstUse || AnnouncementState.ShouldShowTutorial() ||
+                        (!from_argument && !RecordingModeSettings.HasSavedMode &&
+                         string.Equals(path, RecordingModeSettings.ViewingDirectory, StringComparison.OrdinalIgnoreCase));
                     if (onboarding)
                     {
                         var host=Application.Current.MainWindow;
@@ -379,7 +384,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                         guide.ShowDialog();
                         if(host.Dispatcher.HasShutdownStarted || !host.IsVisible)return;
                         // Updating an existing profile must never reset its recording preference.
-                        if(firstUse || !RecordingModeSettings.HasSavedMode)
+                        if(!RecordingModeSettings.HasSavedMode)
                         {
                             while(true)
                             {

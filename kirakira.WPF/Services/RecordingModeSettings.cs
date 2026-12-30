@@ -56,6 +56,9 @@ namespace kirakira.WPF.Services
                     FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
             }
             var saved = new Mode { Recording = recording, Directory = folder };
+            var profile = Path.GetDirectoryName(settingsFile);
+            if (string.Equals(profile, ViewingDirectory, StringComparison.OrdinalIgnoreCase))
+                Directory.CreateDirectory(ViewingDirectory);
             ConfigParser.WriteAllTextWithBackup(settingsFile, JsonConvert.SerializeObject(saved));
             if (recording) recorder.Config.Global.WorkDirectory = folder;
             RecordingDirectory = folder;

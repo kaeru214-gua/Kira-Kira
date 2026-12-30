@@ -74,6 +74,13 @@ namespace kirakira.WPF
                 Pages.RootPage.CommandArgumentHide = hide;
                 Pages.RootPage.CommandArgumentFirstRun = false;
 
+                try { WorkDirectoryLoader.PrepareDataFolders(); }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is SecurityException)
+                {
+                    logger.Error(ex, "无法初始化 AppData");
+                    System.Windows.MessageBox.Show("无法创建应用数据目录，请检查 Windows 用户目录和写入权限后重试。\n" + ex.Message, "kirakira");
+                    return 1;
+                }
                 SleepBlocker.Start();
 
                 var app = new App();

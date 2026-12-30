@@ -42,6 +42,7 @@ namespace kirakira.WPF.Services
         {
             try
             {
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
                 var json = JsonConvert.SerializeObject(session, Formatting.Indented);
                 File.WriteAllText(FilePath, json);
             }

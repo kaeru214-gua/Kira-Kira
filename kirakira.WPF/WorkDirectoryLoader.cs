@@ -45,6 +45,29 @@ namespace kirakira.WPF
         private static string Backup(string path) => Path.ChangeExtension(path,"backup.json");
         private static bool HasConfig(string path) => File.Exists(Path.Combine(path,ConfigParser.CONFIG_FILE_NAME));
 
+        // A path.json in the install folder can outlive the entire LocalAppData profile.
+        private bool Managed(string path)
+        {
+            string normalized = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return string.Equals(normalized, current, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(normalized, legacy, StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static void PrepareDataFolders()
+        {
+            string Folder(Environment.SpecialFolder kind)
+            {
+                var root = Environment.GetFolderPath(kind, Environment.SpecialFolderOption.Create);
+                if (string.IsNullOrWhiteSpace(root) || !Path.IsPathRooted(root))
+                    throw new DirectoryNotFoundException("Windows 无法定位 " + kind + "。");
+                return root;
+            }
+            var roaming = Folder(Environment.SpecialFolder.ApplicationData);
+            var data = Folder(Environment.SpecialFolder.LocalApplicationData);
+            Directory.CreateDirectory(Path.Combine(roaming, kirakiraVersion.ProfileName));
+            Directory.CreateDirectory(Path.Combine(data, kirakiraVersion.ProfileName));
+        }
+
         public WorkDirectoryData Read()
         {
             // Respect an existing install's profile. Updating to a different install
@@ -53,7 +76,9 @@ namespace kirakira.WPF
             foreach(var choice in choices)
                 if(choice!=null && (HasConfig(choice.Path) || File.Exists(Backup(Path.Combine(choice.Path,ConfigParser.CONFIG_FILE_NAME)))))return choice;
             foreach(var choice in choices)
-                if(choice!=null)return choice;
+                if(choice!=null && !Managed(choice.Path))return choice;
+            // A missing built-in folder is recoverable. Look for surviving profiles
+            // and backups first, otherwise return an empty hint to run first-use setup.
             foreach (var path in new[] {current, legacy})
                 if (HasConfig(path) && RoomCount(path)>0) return new WorkDirectoryData {Path=path, SkipAsking=true};
             foreach (var path in new[] {current, legacy})
