@@ -90,6 +90,11 @@ namespace kirakira.WPF.Pages
             Layout.ColumnDefinitions[0].Width=new GridLength(1,GridUnitType.Star);
             Browse.Visibility=open?Visibility.Collapsed:Visibility.Visible;
             Details.Visibility=open?Visibility.Visible:Visibility.Collapsed;
+            bool wide=available>=810;
+            SongEditWidth.Width=new GridLength(wide?Math.Min(425,available*.4):0);
+            Grid.SetColumn(SongEditCard,wide?1:0);
+            Grid.SetRow(SongEditCard,wide?0:1);
+            SongEditCard.Margin=wide?new Thickness(10,0,0,0):new Thickness(0,10,0,0);
             ToList.Visibility=Visibility.Visible;
         }
         internal void OnlyPending(){FilterPending.IsChecked=true;Tick();}

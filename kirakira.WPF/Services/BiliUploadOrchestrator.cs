@@ -129,7 +129,7 @@ namespace kirakira.WPF.Services
 
             var svc = new BiliUploadService(cookie);
 
-            // 用户指定封面优先，否则使用带场次信息的人物帧。
+            // 手动指定 > 当场已有的 cover > 录播模板或抽帧。切片走独立的投稿入口。
             string? coverLocal;
             string? coverScratch=null;
             try
@@ -143,16 +143,26 @@ namespace kirakira.WPF.Services
             {
                 var coverSource = cleanExists ? cleanPath! : (danmakuExists ? danmakuPath! : fangzhuangPath!);
                 var match=AutomaticCover?CoverMatch.For(info.FlvPath,Path.GetFileName(dir),info.StreamerName??"",info.Date,info.RoomId.ToString()):ManualMatch;
-                var plan=match==null?null:CoverPlan.Load(match.Scope);
-                if(plan!=null && match!=null && plan.Mode!=0){
+                coverScratch=CoverPlan.Scratch();
+                coverLocal=await Task.Run(()=>SongCut.RecordingCover(dir,coverScratch,ct),ct).ConfigureAwait(false);
+                CoverPlan? plan=null;
+                if(match!=null){
+                    try { plan=CoverPlan.Load(match.Scope); }
+                    catch(Exception ex) when(coverLocal!=null && (ex is IOException || ex is InvalidDataException || ex is Newtonsoft.Json.JsonException || ex is UnauthorizedAccessException)){
+                        // 已有封面不依赖模板文件，配置损坏时只需恢复默认确认时间。
+                        logger.Warning(ex,"[封面] 使用当场 cover 及默认确认时间");
+                        plan=CoverPlan.Default(match.Scope);
+                    }
+                }
+                if(coverLocal!=null){
+                    status?.Report("使用本场已有封面 · "+Path.GetFileName(coverLocal));
+                }else if(plan!=null && match!=null && plan.Mode!=0){
                     plan.Bind(match);
                     status?.Report("生成"+match.Kind+"封面 · "+match.Name);
-                    coverScratch=CoverPlan.Scratch();
                     coverLocal=await Task.Run(()=>plan.Make(coverSource,coverScratch,match.Title,match.Name,
                         match.Date,match.Room,ct),ct).ConfigureAwait(false);
                 }else coverLocal = await VideoCoverExtractor.ExtractKeyframeAsync(coverSource,dir,(match?.Name??info.StreamerName)+" · "+info.Date.ToString("yyyy.MM.dd HH:mm"),match?.Title??info.LiveTitle,info.RoomId.ToString(),token:ct).ConfigureAwait(false);
                 if(plan!=null && match!=null){
-                    coverScratch??=CoverPlan.Scratch();
                     status?.Report("等待封面确认 · "+match.Name);
                     coverLocal=await CoverReview.Choose(title,coverLocal??"",coverScratch,
                         AutomaticCover?Math.Max(30,Math.Min(180,plan.WaitSeconds)):0,ct).ConfigureAwait(false);

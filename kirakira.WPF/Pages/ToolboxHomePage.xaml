@@ -195,7 +195,7 @@
                         </Border>
                         <StackPanel Grid.Column="1" Margin="14,0,10,0" VerticalAlignment="Center">
                             <TextBlock Text="歌舞切片" Style="{StaticResource MacHeadlineTextStyle}" />
-                            <TextBlock Text="识别伴奏，分段导出并匹配歌词"
+                            <TextBlock Text="识别歌舞片段，预览、调整字幕并分段导出"
                                        Style="{StaticResource MacCaptionTextStyle}"
                                        Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>
@@ -219,7 +219,7 @@
                         </Border>
                         <StackPanel Grid.Column="1" Margin="14,0,10,0" VerticalAlignment="Center">
                             <TextBlock Text="时间轴剪辑" Style="{StaticResource MacHeadlineTextStyle}" />
-                            <TextBlock Text="无需开播，打开视频或录播，添加字幕、图片和 GIF 后导出"
+                            <TextBlock Text="打开视频或录播，拖动选段，叠加贴纸、GIF 和字幕"
                                        Style="{StaticResource MacCaptionTextStyle}"
                                        Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>

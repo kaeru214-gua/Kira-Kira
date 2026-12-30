@@ -2,12 +2,16 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  <UserControl.Resources>
-  <Style TargetType="Button" BasedOn="{StaticResource MacQuietButtonStyle}">
+  <Style TargetType="ScrollBar" BasedOn="{StaticResource SlimBar}"/>
+  <Style TargetType="TextBox" BasedOn="{StaticResource EditorField}"/>
+  <Style TargetType="CheckBox" BasedOn="{StaticResource EditorCheck}"/>
+  <Style TargetType="Button" BasedOn="{StaticResource EditorAction}">
    <Setter Property="Margin" Value="0,3,5,3"/><Setter Property="Padding" Value="9,5"/>
   </Style>
  </UserControl.Resources>
  <Expander Header="自动投稿封面" Expanded="Open" Collapsed="Close" Margin="0,9,0,3">
-  <StackPanel MaxWidth="620" HorizontalAlignment="Left" Margin="0,9,0,0" TextBlock.Foreground="{DynamicResource MacTextPrimaryBrush}">
+  <Border Background="{DynamicResource MacCardBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,8,0,0">
+  <StackPanel MaxWidth="620" HorizontalAlignment="Left" TextBlock.Foreground="{DynamicResource MacTextPrimaryBrush}">
    <WrapPanel>
     <ComboBox Name="Scope" Width="128" SelectionChanged="ChangeScope" Margin="0,0,6,6"><ComboBoxItem>单播录播</ComboBoxItem><ComboBoxItem>歌舞切片</ComboBoxItem><ComboBoxItem>双播录播</ComboBoxItem><ComboBoxItem>团播录播</ComboBoxItem><ComboBoxItem>日常切片</ComboBoxItem></ComboBox>
     <ComboBox Name="Mode" Width="156" SelectionChanged="Change" Margin="0,0,6,6"/>
@@ -16,7 +20,7 @@
    </WrapPanel>
    <TextBlock Text="支持 PNG、JPG、BMP 及兼容的 PSD / PSB / PSDT。PR 请先导出静帧。保存后应用于同类投稿。" TextWrapping="Wrap" FontSize="12" Margin="0,3,0,5"/>
    <TextBlock Name="Tip" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,0,0,7"/>
-   <StackPanel Name="Layers" MaxHeight="160"/>
+   <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto"><StackPanel Name="Layers"/></ScrollViewer>
    <StackPanel Name="Form">
     <Border Background="Black" CornerRadius="6" MaxWidth="480" HorizontalAlignment="Left"><Image Name="Preview" Stretch="Uniform" MaxHeight="270"/></Border>
     <WrapPanel Margin="0,5">
@@ -42,6 +46,6 @@
     <Button Content="恢复默认" Click="Reset" Margin="6,0,0,0"/>
    </WrapPanel>
    <TextBlock Name="Hint" FontSize="12" TextWrapping="Wrap" Margin="0,5" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
-  </StackPanel>
+  </StackPanel></Border>
  </Expander>
 </UserControl>

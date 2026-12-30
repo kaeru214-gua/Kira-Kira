@@ -696,6 +696,12 @@ namespace kirakira.WPF.Pages
             _coverPath=null;CoverPreview.Source=null;
             var scratch=CoverPlan.Scratch();
             try{
+                var existing=await Task.Run(()=>SongCut.RecordingCover(Path.GetDirectoryName(videoPath)!,scratch,CancellationToken.None));
+                if(id!=coverVersion)return;
+                if(existing!=null){
+                    ShowCoverPreview(existing);
+                    return;
+                }
                 var match=CoverMatch.Preview(videoPath);
                 var plan=CoverPlan.Load(match.Scope);
                 var preview=plan.Mode==0?await VideoCoverExtractor.ExtractKeyframeAsync(videoPath):

@@ -150,7 +150,8 @@ namespace kirakira.WPF.Pages
         private void LayoutEditor()
         {
             if (Clips?.Visibility != Visibility.Visible) return;
-            var w = Math.Min(340, Math.Max(238, ActualWidth * .275));
+            var w = Math.Min(340, Math.Max(232, ActualWidth * .265));
+            LayerBar.Width=Math.Max(154,Math.Min(216,ActualWidth*.195));
             DetailWidth.Width = EditWidth.Width = new GridLength(w);
             DetailHeight.Height = MiniHeight.Height = new GridLength(editingLocal && _playbackServer==null?0:Math.Min(w*9/16, ActualHeight*.32));
         }
@@ -221,7 +222,8 @@ namespace kirakira.WPF.Pages
             exportCancel?.Cancel();
             ClearComments();
             ClearMoments();
-            ResetLayers();
+            ResetLayers();Library.Items.Clear();LibraryTip.Text="拖入文件，或点上方按钮导入";
+            RangeMessage();
             editingLocal=false;selectedFile=null;
             Sessions.ItemsSource=null;Sessions.Visibility=Visibility.Collapsed;
             PlayerHost.Visibility=Visibility.Visible;
@@ -285,7 +287,7 @@ namespace kirakira.WPF.Pages
                     if(editingLocal)right=Math.Min(30,source.Duration);
                     cursor=left;
                 }
-                if(!keep){Zoom.Value=Pan.Value=0;fps=0;}
+                if(!keep){Zoom.Value=Pan.Value=0;fps=0;RangeMessage();}
                 _=ReadRate(next.Path,req);
                 DrawScale();
                 Bounds();
@@ -485,8 +487,12 @@ namespace kirakira.WPF.Pages
             AfterBand.Width=Math.Max(0,Track.ActualWidth-r);
             Canvas.SetLeft(SelectionBand,l);
             SelectionBand.Width=r-l;
-            Canvas.SetLeft(InGrip,(left-Pan.Value)*scale-14);
-            Canvas.SetLeft(OutGrip,(right-Pan.Value)*scale);
+            // The parent reserves a gutter for each handle, even at 0 and at EOF.
+            var end=Pan.Value+SpanSeconds;
+            InGrip.Visibility=left>=Pan.Value-.000001 && left<=end+.000001?Visibility.Visible:Visibility.Hidden;
+            OutGrip.Visibility=right>=Pan.Value-.000001 && right<=end+.000001?Visibility.Visible:Visibility.Hidden;
+            Canvas.SetLeft(InGrip,l-InGrip.Width);
+            Canvas.SetLeft(OutGrip,r);
             Canvas.SetLeft(Head,(cursor-Pan.Value)*scale-1);
             if(grip!=0)ScrubTime.Text=(grip==1?"起点  ":grip==2?"终点  ":"")+FineTime(cursor);
             ClockLabel.Text=FineTime(cursor)+"  /  "+Stamp(source.Duration);
@@ -520,6 +526,7 @@ namespace kirakira.WPF.Pages
         private void TimelineDown(object sender,MouseButtonEventArgs e)
         {
             if(source.Duration<=0) return;
+            dragEnd=right;dragLength=right-left;RangeMessage();
             grip=InGrip.IsMouseOver ? 1 : OutGrip.IsMouseOver ? 2 : 3;
             var x=e.GetPosition(Track).X;
             grabOffset=grip==3 ? 0 : x-((grip==1 ? left : right)-Pan.Value)*Track.ActualWidth/SpanSeconds;
@@ -543,22 +550,78 @@ namespace kirakira.WPF.Pages
         {
             double t=Pan.Value+Math.Max(0,Math.Min(1,(e.GetPosition(Track).X-grabOffset)/Math.Max(1,Track.ActualWidth)))*SpanSeconds;
             if(fps>0)t=Math.Min(source.Duration,Math.Round(t*fps)/fps);
-            if(grip==1) t=left=Math.Min(t,right-.5);
+            if(grip==1){
+                (left,right)=MoveStart(t,dragEnd,dragLength,source.Duration);
+                t=left;
+            }
             if(grip==2) t=right=Math.Min(source.Duration,Math.Max(t,left+.5));
-            Bounds(); Seek(t);
+            if(grip!=3)Bounds();
+            Seek(t);
         }
-        private void MarkIn(object sender,RoutedEventArgs e) { if(cursor<=right-.5) { left=cursor; Bounds(); } }
-        private void MarkOut(object sender,RoutedEventArgs e) { if(cursor>=left+.5) { right=cursor; Bounds(); } }
-        private void BoundChanged(object sender,TextChangedEventArgs e)
+        double dragEnd,dragLength;
+        internal static (double Start,double End) MoveStart(double t,double end,double length,double duration)
         {
-            if (!updatingBounds && source.Duration>0 && ValidRange()) Seek(sender==StartSec?left:right);
+            double a=Math.Max(0,Math.Min(t,duration-.5));
+            return (a,a>end-.5?Math.Min(duration,a+Math.Max(.5,length)):end);
+        }
+        void RangeMessage(string? message=null){
+            RangeHint.Text=message??"";
+            RangeHint.Visibility=message==null?Visibility.Collapsed:Visibility.Visible;
+        }
+        private void MarkIn(object sender,RoutedEventArgs e){
+            if(source.Duration<=0)return;
+            (left,right)=MoveStart(cursor,right,right-left,source.Duration);
+            Bounds();RangeMessage();CenterOn(left);
+        }
+        private void MarkOut(object sender,RoutedEventArgs e){
+            if(source.Duration<=0)return;
+            if(cursor<left+.5){RangeMessage("终点至少要比起点晚 0.5 秒。");return;}
+            right=Math.Min(cursor,source.Duration);Bounds();RangeMessage();CenterOn(right);
+        }
+        static bool Seconds(string value,out double seconds){
+            var s=value.Trim().Replace('：',':');
+            if(!s.Contains(":"))
+                return double.TryParse(s.Replace(',','.'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out seconds)
+                    && seconds>=0 && !double.IsInfinity(seconds);
+            seconds=0;
+            var parts=s.Split(':');
+            if(parts.Length!=2 && parts.Length!=3)return false;
+            for(int k=0;k<parts.Length;k++){
+                var format=k==parts.Length-1?NumberStyles.AllowDecimalPoint:NumberStyles.None;
+                if(!double.TryParse(parts[k].Replace(',','.'),format,CultureInfo.InvariantCulture,out var n)||
+                    !(n>=0) || (k>0 && n>=60))return false;
+                seconds=seconds*60+n;
+            }
+            return true;
+        }
+        void BoundKey(object sender,KeyEventArgs e){
+            if(e.Key==Key.Enter){ApplyTime((TextBox)sender);e.Handled=true;}
+            else if(e.Key==Key.Escape){Bounds();RangeMessage();e.Handled=true;}
+        }
+        void CommitBound(object sender,KeyboardFocusChangedEventArgs e){
+            var box=(TextBox)sender;
+            if(box.Text!=(box==StartSec?left:right).ToString("0.######"))ApplyTime(box);
+        }
+        private void ApplyTime(TextBox box)
+        {
+            if(updatingBounds || source.Duration<=0 || exporting)return;
+            bool start=box==StartSec;
+            if(!Seconds(box.Text,out double value) || !(value<=source.Duration+.000001)){
+                Bounds();RangeMessage("请输入视频范围内的秒数或时:分:秒，例如 75 或 01:15。");return;
+            }
+            if(start){
+                (left,right)=MoveStart(value,right,right-left,source.Duration);
+            }else{
+                if(value<left+.5-.000001){Bounds();RangeMessage("终点至少要比起点晚 0.5 秒。");return;}
+                right=Math.Min(value,source.Duration);
+            }
+            Bounds();RangeMessage();var t=start?left:right;Seek(t);CenterOn(t);
         }
         private bool ValidRange()
         {
-            if (!double.TryParse(StartSec.Text,NumberStyles.Float,CultureInfo.CurrentCulture,out var a) ||
-                !double.TryParse(EndSec.Text,NumberStyles.Float,CultureInfo.CurrentCulture,out var b) ||
-                !(a>=0 && b-a>=.5 && b<=source.Duration)) return false;
-            left=a;right=b;UpdateSelection();DrawTrack();return true;
+            if (source.Duration<=0 || !Seconds(StartSec.Text,out var a) || !Seconds(EndSec.Text,out var b) ||
+                !(a>=0 && b-a>=.5-.000001 && b<=source.Duration+.000001))return false;
+            left=a;right=Math.Min(b,source.Duration);UpdateSelection();DrawTrack();return true;
         }
         private void UpdateSelection()
         {
@@ -947,7 +1010,7 @@ namespace kirakira.WPF.Pages
         private void ResetExport()
         {
             exporting=false;
-            LayerBar.IsEnabled=Layers.IsHitTestVisible=Sessions.IsEnabled=ClipOptions.IsEnabled=true;
+            RangeTools.IsEnabled=LayerBar.IsEnabled=Layers.IsHitTestVisible=Sessions.IsEnabled=ClipOptions.IsEnabled=true;
             Export.IsEnabled=PublishClip.IsEnabled=CancelExport.IsEnabled=true;
             CancelExport.Visibility=ClipTransfer.Visibility=Visibility.Collapsed;
             CloseEditor.IsEnabled=true;
@@ -1076,7 +1139,7 @@ namespace kirakira.WPF.Pages
             if (!Submitting.Add(receiptPath)) { ClipHint.Text="选段正在处理";return; }
             exportCancel=scope;
             var layers=Layers.Snapshot();
-            LayerBar.IsEnabled=Layers.IsHitTestVisible=Sessions.IsEnabled=ClipOptions.IsEnabled=false;
+            RangeTools.IsEnabled=LayerBar.IsEnabled=Layers.IsHitTestVisible=Sessions.IsEnabled=ClipOptions.IsEnabled=false;
             RetryPost.IsChecked=false;
             var files=publish ? receipt.Files : new List<string>();
             exporting=true;

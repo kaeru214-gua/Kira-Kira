@@ -171,6 +171,8 @@ namespace kirakira.WPF.Pages
                 Form.Visibility=plan.Mode==0?Visibility.Collapsed:Visibility.Visible;
                 Tip.Text=new[]{"沿用原来的自动选帧和封面规则。","视频画面铺满，自动添加标题。","文字和画面分开，适合较长标题。","导入中心透明的 16:9 PNG，视频画面透过相框显示。","导入 JPG 或 PNG 作为固定背景。留空两行文字即可直接使用原图。"}[plan.Mode];
                 Hint.Text="";
+                if(Category==CoverScope.Recording || Category==CoverScope.Duo || Category==CoverScope.Group)
+                    Tip.Text="录播优先使用本场文件夹里的 cover，没有时才使用以下规则。"+Tip.Text;
                 if(plan.Mode==0){
                     if(match?.Scope==Category)Hint.Text="已匹配"+match.Kind+" · "+match.Name+"。选模板后可预览。";
                     Apply.IsEnabled=true;return;

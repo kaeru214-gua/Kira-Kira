@@ -79,9 +79,14 @@
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「更多 → 直播剪辑」勾选「显示并压制弹幕」。正在录制时会读取已有 XML 并继续收集。只用回放缓存时，请提前勾选，之前的弹幕无法补回。拖动预览可核对时间，切入时尚未滚完的弹幕会延续到片头。导出得到带弹幕的 MP4 和同名 ASS。直播间的弹幕开关只管观看。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="使用录播文件时，把同名 ASS 或 XML 放在视频旁边。选段没有弹幕时，请调整范围或取消勾选。带弹幕导出会重新编码，另存同名 ASS。纯净版默认按关键帧剪切，需要更准的边界可勾选「精确剪切」。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点「导出到本地」选择文件夹。勾选「下次仍导出至此文件夹」可记住位置，未勾选则下次重新选择。投稿前请核对账号、标题、封面和选段。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="没开播也能用「工具箱 → 时间轴剪辑 → 打开视频」。左上角可加图片、GIF、ASS 或 SRT。在画面中拖动位置，滚轮缩放贴纸。「仅选段」限定贴纸出现时间。字幕默认使用原视频时间，字幕从片段开始计时就点「从入点」。导出时会一起压入画面。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「工具箱 → 时间轴剪辑 → 打开视频」选择本地视频，没开播也能剪。拖动左、右把手调整起点和终点。也可以把播放头移到目标位置，点「设为起点」或「设为终点」。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="起点移到原终点或更后面时，终点会跟着后移。例如把 0～30 秒的起点移到第 60 秒，就选中 60～90 秒。片尾不足 30 秒时只选到视频结束。时间框可输入秒数或 01:00，按回车确认。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="左侧「素材库」可导入图片、GIF 和 ASS / SRT 字幕。把素材拖到预览画面，或点 ＋ 添加。可重复使用同一素材。拖动画面中的图层定位，选中贴纸后滚动鼠标或调整滑杆缩放。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="素材库的 × 只移除素材条目，已添加的图层不变。画面图层的 × 只移除这一层，两种操作都不会删除原文件。「仅选段」限定显示时间。字幕默认按原视频时间显示，点「从入点」改为从选段起点计时。导出时会合成到画面中。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="录播自动封面优先使用录像目录里的 cover 或 covr 图片。手动选图优先，找不到可用图片再生成。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「我的 → 投稿中心」或设置里展开「自动投稿封面」，分别设置单播、双播、团播、歌舞和日常切片。导入 PNG、JPG、BMP 或兼容的 8 位 RGB PSD、PSB、PSDT，选择普通图层后保存当前效果。复杂效果请用 PS 合成预览或先导出 PNG。可改文字、颜色、位置，用本地视频试做并保存。团播默认展示团名、开播日期时间和原始标题。自动投稿默认等待 60 秒，可改为 30 秒或 3 分钟。更换图片暂停倒计时，关窗取消本次，超时按预览图投稿。手动投稿生成封面需确认，选择成品图时直接用所选图片。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Text="05   精华标签和歌舞切片"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="歌舞切片窗口拉宽后可以边看预览边改选段，窗口较窄时布局会自动调整。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="先选有歌词的歌切，或导入已打轴的 ASS / SRT。点「字幕模板」导入本地 ASS，沿用原歌词和时间，套用模板样式及首行特效。完整逐句特效请直接导入 ASS 字幕。拖动预览中的字幕可整体移动，点「仅压制」输出。画面内原有的文字无法移动。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="直播剪辑和歌舞切片在导出、上传时会分别显示当前进度。导出完成只表示视频文件已生成，投稿是否成功请查看上传结果。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="精华标签结合语音与弹幕提示候选段落。需要精细复听或摘要，可在「设置 → 模型管理」下载模型。多人说话时请对照原声确认。"/>

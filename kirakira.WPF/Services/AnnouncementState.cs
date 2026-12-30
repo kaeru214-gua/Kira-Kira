@@ -21,6 +21,8 @@ namespace kirakira.WPF.Services
             public bool TutorialShown { get; set; }
         }
 
+        internal static string PreviousVersion => Load().LastShownVersion;
+
         private static string ConfigPath =>
             Path.Combine(AppContext.BaseDirectory, "AnnouncementState.json");
 

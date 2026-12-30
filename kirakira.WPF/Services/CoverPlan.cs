@@ -13,6 +13,31 @@ namespace kirakira.WPF.Services
 {
     internal enum CoverScope { Recording, Song, Duo, Group, Clip }
 
+    public sealed partial class SongCut
+    {
+        // CDN images may be AVIF/WebP even if the recorder saved them as cover.jpg.
+        // Only decode the still; never rewrite it or draw a title over it.
+        internal static string? RecordingCover(string folder,string scratch,CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var path=Core.FolderCover.Find(folder);
+            if(path==null)return null;
+            using(var stream=File.OpenRead(path)){
+                var header=new byte[12];
+                int count=stream.Read(header,0,header.Length);
+                if(count>=3 && header[0]==0xff && header[1]==0xd8 && header[2]==0xff)return path;
+                if(count>=8 && header[0]==0x89 && header[1]=='P' && header[2]=='N' && header[3]=='G')return path;
+            }
+            Directory.CreateDirectory(scratch);
+            var copy=Guid.NewGuid().ToString("N")+".png";
+            Run(scratch,"-protocol_whitelist file -i \""+Path.GetFullPath(path)+"\" -an -frames:v 1 -pix_fmt rgb24 "+copy,
+                output=>output.CopyTo(Stream.Null),token);
+            var result=Path.Combine(scratch,copy);
+            if(!File.Exists(result))throw new InvalidDataException("无法读取本场 cover，请检查原图或手动选择封面。");
+            return result;
+        }
+    }
+
     internal sealed class CoverMatch
     {
         internal CoverScope Scope;

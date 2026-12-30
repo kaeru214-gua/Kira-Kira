@@ -23,6 +23,32 @@ namespace kirakira.WPF.Pages
         double aspect=16d/9,clock;
         internal Action<string>? Error;
         internal Action<ClipLayer>? Selected;
+        internal Action<ClipLayer>? Scaled;
+        readonly Border outline=new Border { IsHitTestVisible=false,BorderThickness=new Thickness(2),CornerRadius=new CornerRadius(4),Visibility=Visibility.Collapsed };
+        ClipLayer? active;
+        internal void Highlight(ClipLayer? data){
+            active=data;
+            var view=items.FirstOrDefault(i=>i.Data==active);
+            if(view==null)outline.Visibility=Visibility.Collapsed;
+            else view.Place();
+        }
+        internal static BitmapSource? Thumbnail(ClipLayer data){
+            if(data.Caption)return null;
+            using var reader=new FrameReader(data,16d/9);
+            return reader.Get(0,CancellationToken.None).source;
+        }
+        internal void PutAt(ClipLayer data,Point point){
+            var r=Picture;
+            if(r.Width<1||r.Height<1)return;
+            double x=(point.X-r.X)/r.Width,y=(point.Y-r.Y)/r.Height;
+            if(data.Caption){
+                data.X=Math.Max(-.4,Math.Min(.4,x-.5));
+                data.Y=Math.Max(-.82,Math.Min(.05,y-.9));
+            }else{
+                data.X=x-data.Width/2;data.Y=y-data.Width*aspect/data.Aspect/2;
+                Resize(data,data.Width);
+            }
+        }
         internal ClipLayer[] Snapshot()=>items.Select(x=>x.Data.Copy()).ToArray();
         internal double Aspect {
             get=>aspect;
@@ -31,6 +57,8 @@ namespace kirakira.WPF.Pages
         public LayerCanvas()
         {
             ClipToBounds=true;
+            outline.SetResourceReference(Border.BorderBrushProperty,"MacAccentBrush");
+            SetZIndex(outline,5);Children.Add(outline);
             SizeChanged+=(_,__)=>ArrangePicture();
             Unloaded+=(_,__)=>{foreach(var item in items)item.Stop();};
         }
@@ -52,10 +80,11 @@ namespace kirakira.WPF.Pages
             var item=items.FirstOrDefault(x=>x.Data==data);
             if(item==null)return;
             item.Stop();items.Remove(item);Children.Remove(item.View);
+            if(active==data)Highlight(null);
         }
         internal void ClearLayers(){
             foreach(var item in items)item.Stop();
-            items.Clear();Children.Clear();clock=0;
+            items.Clear();Children.Clear();Children.Add(outline);Highlight(null);clock=0;
         }
         internal void ShowTime(double time){
             clock=Math.Max(0,time);
@@ -71,6 +100,15 @@ namespace kirakira.WPF.Pages
             item.X=Math.Max(0,Math.Min(item.X,1-item.Width));
             item.Y=Math.Max(0,Math.Min(item.Y,1-item.Width*aspect/item.Aspect));
             ArrangePicture();
+        }
+
+        internal void ScaleAtCenter(ClipLayer data,double width){
+            var w=data.Width;var x=data.X;var y=data.Y;
+            Resize(data,width);
+            var shift=(w-data.Width)/2;
+            data.X=x+shift;data.Y=y+shift*aspect/data.Aspect;
+            Resize(data,data.Width);
+            Scaled?.Invoke(data);
         }
 
         sealed class VisualLayer
@@ -106,7 +144,7 @@ namespace kirakira.WPF.Pages
                 View.MouseLeftButtonUp+=(_,e)=>{View.ReleaseMouseCapture();e.Handled=true;};
                 View.MouseWheel+=(_,e)=>{
                     if(Data.Caption)return;
-                    owner.Resize(Data,Data.Width*(e.Delta>0?1.12:1/1.12));e.Handled=true;
+                    owner.Selected?.Invoke(Data);owner.ScaleAtCenter(Data,Data.Width*(e.Delta>0?1.12:1/1.12));e.Handled=true;
                 };
             }
             internal void Place(){
@@ -115,14 +153,19 @@ namespace kirakira.WPF.Pages
                 View.Height=Data.Caption?r.Height*ink.Height:View.Width/Data.Aspect;
                 SetLeft(View,r.Left+(Data.X+(Data.Caption?ink.X:0))*r.Width);
                 SetTop(View,r.Top+(Data.Y+(Data.Caption?ink.Y:0))*r.Height);
+                if(owner.active==Data){
+                    owner.outline.Width=View.Width+4;owner.outline.Height=View.Height+4;
+                    SetLeft(owner.outline,GetLeft(View)-2);SetTop(owner.outline,GetTop(View)-2);
+                    owner.outline.Visibility=View.Source!=null && View.Visibility==Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+                }
             }
             internal void Stop(){
                 reading?.Cancel(); reading=null;
                 pipe?.Dispose(); pipe=null;shown=-1;failed=false;View.Source=null;
             }
             internal void Update(double time){
-                if(!Data.Visible(time)){View.Visibility=Visibility.Hidden;return;}
-                View.Visibility=Visibility.Visible;
+                if(!Data.Visible(time)){View.Visibility=Visibility.Hidden;if(owner.active==Data)owner.outline.Visibility=Visibility.Collapsed;return;}
+                if(View.Visibility!=Visibility.Visible){View.Visibility=Visibility.Visible;Place();}
                 wanted=Data.Caption || Data.Loop>0?(int)((time-Data.Start)*FrameReader.Fps):0;
                 if(failed || reading!=null || View.IsMouseCaptured || !owner.IsVisible)return;
                 if(Data.Caption && pipe!=null && Math.Abs(pipe.Aspect-owner.aspect)>.001)Stop();

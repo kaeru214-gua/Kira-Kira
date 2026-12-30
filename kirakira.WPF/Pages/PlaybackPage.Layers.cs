@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using kirakira.WPF.Services;
 using Microsoft.Win32;
 
@@ -16,10 +17,12 @@ namespace kirakira.WPF.Pages
         {
             Layers.ClearLayers();
             Layers.Error=message=>ClipHint.Text=message;
-            Layers.Selected=item=>LayerList.SelectedItem=item;
+            Layers.Selected=item=>{LayerList.SelectedItem=item;LayerList.ScrollIntoView(item);};
+            Layers.Scaled=SyncScale;
+            dragging=null;
             LayerList.Items.Clear();
             LayerTools.Visibility=Visibility.Collapsed;
-            LayerTip.Text="在预览中拖动，滚轮缩放贴纸";
+            LayerTip.Text="从素材库拖到预览中";
         }
 
         async void ImportVideo(object sender,RoutedEventArgs e)
@@ -42,35 +45,152 @@ namespace kirakira.WPF.Pages
             }catch(Exception ex){if(editSession==session)ClipHint.Text=ex.Message;}
         }
 
+        const string AssetFormat="KiraKira.ClipAsset";
+        sealed class Asset {
+            internal readonly ClipLayer Data;
+            public string PathName=>Data.FileName;
+            public string Name=>Data.ToString();
+            public string Badge=>Poster==null?Path.GetExtension(PathName).TrimStart('.').ToUpperInvariant():"";
+            public System.Windows.Media.Imaging.BitmapSource? Poster { get; }
+            internal Asset(ClipLayer data){Data=data;Poster=LayerCanvas.Thumbnail(data);}
+        }
+        Asset? dragging;
+        Point press;
+        bool scaling;
+
         async void ImportLayers(object sender,RoutedEventArgs e)
         {
             if(exporting || editSession==null)return;
-            if(source.Duration<=0){ClipHint.Text="请先打开视频或选择场次。";return;}
             var dialog=new OpenFileDialog{Multiselect=true,Filter=(sender as Button)?.Tag as string=="sub"?
                 "字幕文件|*.ass;*.srt":"图片、动图和贴纸|*.gif;*.png;*.jpg;*.jpeg;*.webp;*.bmp"};
-            if(dialog.ShowDialog()!=true)return;
+            if(dialog.ShowDialog()==true)await ReadAssets(dialog.FileNames,null);
+        }
+
+        async Task ReadAssets(string[] files,Point? drop){
+            var session=editSession;
             int req=revision;
-            foreach(var path in dialog.FileNames){
+            if(session==null || exporting)return;
+            int failed=0;
+            foreach(var path in files){
                 try{
-                    var data=await Task.Run(()=>ClipLayer.Read(path));
-                    if(req!=revision || exporting)return;
-                    if(data.Caption && WithComments.IsChecked==true && path.Equals(commentFile,StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("该文件已作为弹幕加载。");
-                    if(!data.Caption){
-                        data.X+=.045*(LayerList.Items.Count%7);
-                        data.Y+=.04*(LayerList.Items.Count%7);
-                        Layers.Resize(data,data.Width);
+                    if(!File.Exists(path))throw new IOException("请拖入文件，不能拖入文件夹。");
+                    var asset=Library.Items.OfType<Asset>().FirstOrDefault(a=>a.PathName.Equals(path,StringComparison.OrdinalIgnoreCase));
+                    if(asset==null){
+                        asset=await Task.Run(()=>new Asset(ClipLayer.Read(path)));
+                        if(session!=editSession || exporting || req!=revision)return;
+                        Library.Items.Add(asset);
                     }
-                    Layers.Add(data);LayerList.Items.Add(data);
-                    LayerTools.Visibility=Visibility.Visible;LayerList.SelectedItem=data;
-                    ClipHint.Text=data.Caption?"按原视频时间显示字幕。字幕以切片为起点时，点「从入点」。":"在预览中拖动贴纸，用滚轮调整大小。";
-                }catch(Exception ex){if(req==revision)ClipHint.Text=ex.Message;return;}
+                    Library.SelectedItem=asset;Library.ScrollIntoView(asset);
+                    LibraryTip.Text="拖到画面，或点 ＋ 添加";
+                    if(drop.HasValue)PlaceAsset(asset,drop);
+                }catch(Exception ex){
+                    if(editSession!=session || req!=revision)return;
+                    failed++;ClipHint.Text=Path.GetFileName(path)+" · "+ex.Message;
+                }
             }
+            if(failed==0 && !drop.HasValue)ClipHint.Text="已导入素材库。拖到画面或点 ＋ 后才会加入成片。";
+        }
+
+        void PlaceAsset(Asset asset,Point? point){
+            if(editSession==null || exporting)return;
+            if(source.Duration<=0){ClipHint.Text="请先打开视频或选择场次。";return;}
+            var data=asset.Data.Copy();
+            if(!File.Exists(data.FileName)){ClipHint.Text="找不到素材，请重新导入。";return;}
+            if(data.Caption && WithComments.IsChecked==true && data.FileName.Equals(commentFile,StringComparison.OrdinalIgnoreCase)){
+                ClipHint.Text="该文件已作为弹幕加载。";return;
+            }
+            if(!data.Caption){
+                data.X+=.045*(LayerList.Items.Count%7);data.Y+=.04*(LayerList.Items.Count%7);
+                Layers.Resize(data,data.Width);
+            }
+            if(point.HasValue)Layers.PutAt(data,point.Value);
+            Layers.Add(data);LayerList.Items.Add(data);LayerList.SelectedItem=data;
+            LayerList.ScrollIntoView(data);
+            ClipHint.Text=data.Caption?"字幕按原视频时间显示。点「从入点」可从片段起点计时，出现后可拖动。":"拖动画面中的素材定位，滚轮缩放。选中图层按 Delete 只删这一层。";
+        }
+        void InsertAsset(object sender,RoutedEventArgs e){
+            if(sender is Button button && button.DataContext is Asset asset)PlaceAsset(asset,null);
+            else if(sender==Library && Library.SelectedItem is Asset selected && e.OriginalSource is FrameworkElement view && view.DataContext==selected && !FromButton(view))PlaceAsset(selected,null);
+        }
+        static bool FromButton(DependencyObject? node){
+            while(node is System.Windows.Media.Visual){
+                if(node is Button)return true;
+                if(node is ListBoxItem)break;
+                node=System.Windows.Media.VisualTreeHelper.GetParent(node);
+            }
+            return false;
+        }
+        void AssetDown(object sender,MouseButtonEventArgs e){
+            press=e.GetPosition(Library);
+            dragging=e.OriginalSource is FrameworkElement fe && !FromButton(fe)?fe.DataContext as Asset:null;
+        }
+        void AssetMove(object sender,MouseEventArgs e){
+            if(e.LeftButton!=MouseButtonState.Pressed){dragging=null;return;}
+            if(dragging==null || exporting)return;
+            var delta=e.GetPosition(Library)-press;
+            if(Math.Abs(delta.X)<SystemParameters.MinimumHorizontalDragDistance && Math.Abs(delta.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+            var asset=dragging;dragging=null;
+            try{DragDrop.DoDragDrop(Library,new DataObject(AssetFormat,asset.PathName),DragDropEffects.Copy);}
+            catch(System.Runtime.InteropServices.COMException){ClipHint.Text="拖动中断，可点素材旁的 ＋ 添加。";}
+        }
+        void AssetOver(object sender,DragEventArgs e){
+            bool ok=!exporting && editSession!=null && (e.Data.GetDataPresent(DataFormats.FileDrop) ||
+                (sender==PreviewArea && e.Data.GetDataPresent(AssetFormat)));
+            e.Effects=ok?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;
+        }
+        async void AssetDrop(object sender,DragEventArgs e){
+            e.Handled=true;
+            if(exporting||editSession==null)return;
+            Point? point=sender==PreviewArea?e.GetPosition(Layers):null;
+            if(e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] paths)
+                await ReadAssets(paths,point);
+            else if(point!=null && e.Data.GetData(AssetFormat) is string path &&
+                    Library.Items.OfType<Asset>().FirstOrDefault(a=>a.PathName==path) is Asset asset)
+                PlaceAsset(asset,point);
+        }
+        void RemoveAsset(object sender,RoutedEventArgs e){
+            if(sender is Button {DataContext:Asset asset})ForgetAsset(asset);
+        }
+        void ForgetAsset(Asset asset){
+            if(exporting)return;
+            Library.Items.Remove(asset);
+            if(Library.Items.Count==0)LibraryTip.Text="拖入文件，或点上方导入";
+            ClipHint.Text="已从素材库移除。原文件和画面图层仍保留。";
+        }
+        void LibraryKey(object sender,KeyEventArgs e){
+            if(exporting||Library.SelectedItem is not Asset asset)return;
+            if(e.Key==Key.Enter){PlaceAsset(asset,null);e.Handled=true;}
+            if(e.Key==Key.Delete){
+                ForgetAsset(asset);e.Handled=true;
+            }
+        }
+        void LayerKey(object sender,KeyEventArgs e){
+            if(e.Key==Key.Delete && !exporting && LayerList.SelectedItem is ClipLayer item){RemoveLayer(item);e.Handled=true;}
+        }
+        void RemoveLayer(ClipLayer item){
+            int index=LayerList.Items.IndexOf(item);
+            if(index<0)return;
+            Layers.Remove(item);LayerList.Items.RemoveAt(index);
+            if(LayerList.SelectedIndex<0 && LayerList.Items.Count>0)LayerList.SelectedIndex=Math.Min(index,LayerList.Items.Count-1);
+            ClipHint.Text="已移除图层，素材库和原文件仍保留。";
+        }
+        void SyncScale(ClipLayer item){
+            scaling=true;LayerScale.Value=item.Width*100;scaling=false;
+        }
+        void ScaleLayer(object sender,RoutedPropertyChangedEventArgs<double> e){
+            if(!scaling && !exporting && LayerList?.SelectedItem is ClipLayer item && !item.Caption)
+                Layers.ScaleAtCenter(item,e.NewValue/100);
         }
 
         void SelectLayer(object sender,SelectionChangedEventArgs e)
         {
-            if(!(LayerList.SelectedItem is ClipLayer item))return;
+            Layers.Highlight(LayerList.SelectedItem as ClipLayer);
+            if(!(LayerList.SelectedItem is ClipLayer item)){
+                LayerTools.Visibility=Visibility.Collapsed;LayerTip.Text="从素材库拖到预览中";return;
+            }
+            LayerTools.Visibility=Visibility.Visible;
+            ScaleRow.Visibility=item.Caption?Visibility.Collapsed:Visibility.Visible;
+            SyncScale(item);
             OnlyRange.Visibility=item.Caption?Visibility.Collapsed:Visibility.Visible;
             StartCaption.Visibility=item.Caption?Visibility.Visible:Visibility.Collapsed;
             LayerTip.Text=item.End>0?FineTime(item.Start)+" – "+FineTime(item.End):item.Start>0?"从 "+FineTime(item.Start)+" 开始":"全程 · 原视频时间";
@@ -78,7 +198,9 @@ namespace kirakira.WPF.Pages
 
         void LayerAction(object sender,RoutedEventArgs e)
         {
-            if(exporting || !(LayerList.SelectedItem is ClipLayer item))return;
+            if(exporting)return;
+            if(sender is Button {Tag:"remove",DataContext:ClipLayer row}){RemoveLayer(row);return;}
+            if(!(LayerList.SelectedItem is ClipLayer item))return;
             switch(((Button)sender).Tag){
                 case "range":
                     if(!ValidRange()){ClipHint.Text="请先选好起止点。";return;}
@@ -89,11 +211,6 @@ namespace kirakira.WPF.Pages
                     item.X=item.Caption?0:.06;item.Y=item.Caption?0:.08;
                     if(!item.Caption)Layers.Resize(item,.22);
                     break;
-                case "remove":
-                    Layers.Remove(item);LayerList.Items.Remove(item);
-                    if(LayerList.Items.Count>0)LayerList.SelectedIndex=LayerList.Items.Count-1;
-                    else ResetLayers();
-                    return;
             }
             Layers.Refresh(item);
             SelectLayer(sender,null!);
