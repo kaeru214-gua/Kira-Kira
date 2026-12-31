@@ -15,6 +15,9 @@ namespace kirakira.WPF.Pages
     {
         void ResetLayers()
         {
+            laneItem=null;
+            if(LaneSurface.IsMouseCaptured)LaneSurface.ReleaseMouseCapture();
+            StopSounds();Layers.EndEditor=null;
             Layers.ClearLayers();
             Layers.Error=message=>ClipHint.Text=message;
             Layers.Selected=item=>{LayerList.SelectedItem=item;LayerList.ScrollIntoView(item);};
@@ -30,7 +33,7 @@ namespace kirakira.WPF.Pages
             if(editSession==null || exporting)return;
             var dialog=new OpenFileDialog{Filter="本地视频|*.mp4;*.flv;*.mkv;*.mov;*.webm;*.ts;*.m4v;*.avi"};
             if(dialog.ShowDialog()!=true)return;
-            if(source.Duration>0 && MessageBox.Show("换视频会清空当前选段和贴纸，继续吗？","打开本地视频",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return;
+            if(source.Duration>0 && MessageBox.Show("切换视频会关闭当前剪辑。请确认已保存所需内容，继续吗？","打开本地视频",MessageBoxButton.OKCancel)!=MessageBoxResult.OK)return;
             var session=editSession;
             try{
                 var path=dialog.FileName;
@@ -52,7 +55,8 @@ namespace kirakira.WPF.Pages
             public string Name=>Data.ToString();
             public string Badge=>Poster==null?Path.GetExtension(PathName).TrimStart('.').ToUpperInvariant():"";
             public System.Windows.Media.Imaging.BitmapSource? Poster { get; }
-            internal Asset(ClipLayer data){Data=data;Poster=LayerCanvas.Thumbnail(data);}
+            internal Asset(ClipLayer data):this(data,true){}
+            internal Asset(ClipLayer data,bool thumbnail){Data=data;if(thumbnail)Poster=LayerCanvas.Thumbnail(data);}
         }
         Asset? dragging;
         Point press;
@@ -99,14 +103,17 @@ namespace kirakira.WPF.Pages
             if(data.Caption && WithComments.IsChecked==true && data.FileName.Equals(commentFile,StringComparison.OrdinalIgnoreCase)){
                 ClipHint.Text="该文件已作为弹幕加载。";return;
             }
-            if(!data.Caption){
+            if(data.Sound){
+                data.Start=Math.Min(left,Math.Max(0,source.Duration-.1));
+                data.End=Math.Min(source.Duration,data.Start+data.SoundLength);
+            }else if(!data.Caption){
                 data.X+=.045*(LayerList.Items.Count%7);data.Y+=.04*(LayerList.Items.Count%7);
                 Layers.Resize(data,data.Width);
             }
             if(point.HasValue)Layers.PutAt(data,point.Value);
             Layers.Add(data);LayerList.Items.Add(data);LayerList.SelectedItem=data;
             LayerList.ScrollIntoView(data);
-            ClipHint.Text=data.Caption?"字幕按原视频时间显示。点「从入点」可从片段起点计时，出现后可拖动。":"拖动画面中的素材定位，滚轮缩放。选中图层按 Delete 只删这一层。";
+            ClipHint.Text=data.Sound?"音频从选段起点开始。专业模式下可调整音量、淡入淡出和时间。":data.Caption?"字幕按原视频时间显示。点「从入点」可从片段起点计时，出现后可拖动。":"拖动画面中的素材定位，滚轮缩放。选中图层按 Delete 只删这一层。";
         }
         void InsertAsset(object sender,RoutedEventArgs e){
             if(sender is Button button && button.DataContext is Asset asset)PlaceAsset(asset,null);
@@ -170,7 +177,8 @@ namespace kirakira.WPF.Pages
         void RemoveLayer(ClipLayer item){
             int index=LayerList.Items.IndexOf(item);
             if(index<0)return;
-            Layers.Remove(item);LayerList.Items.RemoveAt(index);
+            if(item==cueLayer)ClearCueSelection();
+            StopSound(item);Layers.Remove(item);LayerList.Items.RemoveAt(index);DrawLanes();
             if(LayerList.SelectedIndex<0 && LayerList.Items.Count>0)LayerList.SelectedIndex=Math.Min(index,LayerList.Items.Count-1);
             ClipHint.Text="已移除图层，素材库和原文件仍保留。";
         }
@@ -178,18 +186,22 @@ namespace kirakira.WPF.Pages
             scaling=true;LayerScale.Value=item.Width*100;scaling=false;
         }
         void ScaleLayer(object sender,RoutedPropertyChangedEventArgs<double> e){
-            if(!scaling && !exporting && LayerList?.SelectedItem is ClipLayer item && !item.Caption)
+            if(!scaling && !exporting && LayerList?.SelectedItem is ClipLayer item && !item.Caption && !item.Sound && !item.Zoom)
                 Layers.ScaleAtCenter(item,e.NewValue/100);
         }
 
         void SelectLayer(object sender,SelectionChangedEventArgs e)
         {
+            if(Layers.EndEditor!=LayerList.SelectedItem)Layers.EndEditor=null;
             Layers.Highlight(LayerList.SelectedItem as ClipLayer);
+            SyncCaptionSelection();
+            SyncTiming();DrawLanes();
             if(!(LayerList.SelectedItem is ClipLayer item)){
                 LayerTools.Visibility=Visibility.Collapsed;LayerTip.Text="从素材库拖到预览中";return;
             }
             LayerTools.Visibility=Visibility.Visible;
-            ScaleRow.Visibility=item.Caption?Visibility.Collapsed:Visibility.Visible;
+            WholeLayer.Visibility=ResetLayer.Visibility=item.Zoom||item.Sound?Visibility.Collapsed:Visibility.Visible;
+            ScaleRow.Visibility=item.Caption||item.Zoom||item.Sound?Visibility.Collapsed:Visibility.Visible;
             SyncScale(item);
             OnlyRange.Visibility=item.Caption?Visibility.Collapsed:Visibility.Visible;
             StartCaption.Visibility=item.Caption?Visibility.Visible:Visibility.Collapsed;
@@ -201,10 +213,11 @@ namespace kirakira.WPF.Pages
             if(exporting)return;
             if(sender is Button {Tag:"remove",DataContext:ClipLayer row}){RemoveLayer(row);return;}
             if(!(LayerList.SelectedItem is ClipLayer item))return;
+            if(!CommitOpenCue())return;
             switch(((Button)sender).Tag){
                 case "range":
                     if(!ValidRange()){ClipHint.Text="请先选好起止点。";return;}
-                    item.Start=left;item.End=right;break;
+                    item.Start=left;item.End=item.Sound?Math.Min(right,left+item.SoundLength):right;break;
                 case "offset":item.Start=left;item.End=0;break;
                 case "all":item.Start=item.End=0;break;
                 case "reset":
@@ -212,6 +225,8 @@ namespace kirakira.WPF.Pages
                     if(!item.Caption)Layers.Resize(item,.22);
                     break;
             }
+            if(item.End<=0 || ((Button)sender).Tag as string=="reset")item.ToX=item.ToY=null;
+            Layers.EndEditor=null;
             Layers.Refresh(item);
             SelectLayer(sender,null!);
         }

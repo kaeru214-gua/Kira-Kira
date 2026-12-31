@@ -24,6 +24,18 @@ namespace kirakira.WPF.Services
             var name = Path.GetFileName(dir);
             return name != "时间轴切片" && name != "歌舞切片" && !name.StartsWith(".") && Plain(dir);
         }
+        // An older upload can finish while the same room is recording a different show.
+        // If no active path is known, wait until we can positively distinguish the sessions.
+        internal static bool ProtectActiveSession(string input,string? active)
+        {
+            if(string.IsNullOrWhiteSpace(active) || !Path.IsPathRooted(active))return true;
+            var a=Path.GetDirectoryName(Path.GetFullPath(input));
+            var b=Path.GetDirectoryName(Path.GetFullPath(active));
+            if(string.IsNullOrEmpty(a)||string.IsNullOrEmpty(b)||!File.Exists(active))return true;
+            if(string.Equals(a,b,StringComparison.OrdinalIgnoreCase))return true;
+            return !string.Equals(Path.GetDirectoryName(a),Path.GetDirectoryName(b),StringComparison.OrdinalIgnoreCase)
+                || !Session(b);
+        }
         internal static bool IsComplete(string source)
         {
             var dir = Path.GetDirectoryName(source)!;
@@ -102,7 +114,8 @@ namespace kirakira.WPF.Services
                     bool Blocked() => busy(id) || (BiliUploadSettings.AutoUploadEnabled && !uploaded) ||
                         (!uploaded && !VideoCompressSettings.Current.AutoCompressEnabled) ||
                         MaterialSettings.Enabled != keep || MaterialSettings.ArchiveRoot != root;
-                    if (Blocked() || !IsComplete(source)) return;
+                    if (Blocked()) { Log.Debug("[素材] 场次占用或等待投稿，稍后复查 {File}",input); return; }
+                    if (!IsComplete(source)) { Log.Debug("[素材] 版本不全或时长不符，保留原片 {File}",input); return; }
                     if (File.Exists(xml) && !File.Exists(ass)) return;
                     if (File.Exists(flv) && File.Exists(video) && !CompressRecoveryService.IsFullVideo(flv,video)) return;
                     var suffixes = new[] {"【纯净版】","【弹幕版】"};

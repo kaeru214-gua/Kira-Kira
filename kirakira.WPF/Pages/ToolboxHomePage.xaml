@@ -13,12 +13,8 @@
 >
 
     <ui:Page.Resources>
-        <Style x:Key="ToolboxCardStyle" TargetType="Border">
+        <Style x:Key="ToolboxCardStyle" TargetType="Border" BasedOn="{StaticResource WorkspaceCard}">
             <EventSetter Event="MouseLeftButtonUp" Handler="ToolCard_MouseLeftButtonUp" />
-            <Setter Property="Background" Value="{DynamicResource MacCardBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource MacBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="10" />
             <Setter Property="Padding" Value="14" />
             <Setter Property="Margin" Value="0,0,14,14" />
             <Setter Property="Cursor" Value="Hand" />
@@ -41,37 +37,44 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="24,18,24,24" MaxWidth="1320">
-            <Border Margin="0,0,0,14" Padding="18,12" CornerRadius="12" Background="{DynamicResource MacCardBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1">
+            <Border Margin="0,0,0,12" Padding="16,14" Style="{StaticResource WorkspaceCard}">
                 <StackPanel>
                     <DockPanel>
-                        <TextBlock FontSize="17" FontWeight="SemiBold" Text="任务中心"/>
+                        <TextBlock Style="{StaticResource WorkspaceTitle}" Text="任务中心"/>
                         <TextBlock x:Name="TaskSummary" VerticalAlignment="Center" Margin="14,0" Foreground="{DynamicResource MacTextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
                     </DockPanel>
                     <ScrollViewer MaxHeight="212" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <ItemsControl x:Name="AllTasks">
                             <ItemsControl.ItemTemplate><DataTemplate>
-                                <DockPanel Margin="0,9,8,3">
+                                <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource MacSeparatorBrush}" Margin="0,10,8,0" Padding="0,10,0,2"><DockPanel>
                                     <Border CornerRadius="6" Background="{DynamicResource MacAccentSoftBrush}" Padding="9,4" VerticalAlignment="Top" Margin="0,0,12,0">
                                         <TextBlock Text="{Binding Category}" Foreground="{DynamicResource MacAccentTextBrush}" FontSize="12"/>
                                     </Border>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding CanResume}" VerticalAlignment="Center">
+                                        <Button Content="核对恢复" Click="ResumePostClick" Style="{StaticResource MacAccentButtonStyle}" Margin="6,0"/>
+                                        <Button Content="移除" Click="ForgetPostClick" Style="{StaticResource MacQuietButtonStyle}" ToolTip="仅移除定时记录，保留成片"/>
+                                    </StackPanel>
+                                    <Button DockPanel.Dock="Right" Content="优先导出" ToolTip="移到后台导出队首，不中断当前任务" Style="{StaticResource MacQuietButtonStyle}" Visibility="{Binding CanPromote}" Click="PromoteRender" VerticalAlignment="Center"/>
+                                    <Button DockPanel.Dock="Right" Content="取消定时" Style="{StaticResource MacQuietButtonStyle}" Visibility="{Binding CanStop}" Click="StopPendingPost" VerticalAlignment="Center"/>
                                     <Button DockPanel.Dock="Right" Content="重试" Style="{StaticResource MacQuietButtonStyle}" Visibility="{Binding CanRetry}" Click="RetryJob" Margin="10,0,0,0" VerticalAlignment="Center"/>
                                     <StackPanel>
                                         <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" TextTrimming="CharacterEllipsis"/>
                                         <TextBlock Text="{Binding Status}" ToolTip="{Binding Status}" TextTrimming="CharacterEllipsis" FontSize="12" Margin="0,3,0,0" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                                        <TextBlock Text="{Binding Advice}" Visibility="{Binding HasAdvice}" TextWrapping="Wrap" Foreground="{DynamicResource MacAccentTextBrush}" FontSize="12"/>
                                         <ProgressBar Visibility="{Binding Meter}" IsIndeterminate="{Binding Pending}" Value="{Binding Percent, Mode=OneWay}" Maximum="100" Height="4" Margin="0,6,0,0" Foreground="{DynamicResource MacAccentBrush}"/>
                                     </StackPanel>
-                                </DockPanel>
+                                </DockPanel></Border>
                             </DataTemplate></ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </ScrollViewer>
                 </StackPanel>
             </Border>
-            <Border Padding="20,16" CornerRadius="12" Background="{DynamicResource MacCardBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1">
+            <Border Padding="16,12" Style="{StaticResource WorkspaceCard}">
                 <StackPanel>
                     <DockPanel>
                         <Button x:Name="OpenCompression" DockPanel.Dock="Right" Style="{StaticResource MacAccentButtonStyle}" Padding="18,6" Click="OpenCompression_Click" Content="添加视频"/>
-                        <TextBlock DockPanel.Dock="Left" FontWeight="SemiBold" FontSize="19" VerticalAlignment="Center" Text="视频压制"/>
-                        <TextBlock x:Name="CompressionSummaryText" VerticalAlignment="Center" Margin="14,0" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource WorkspaceTitle}" Text="视频压制"/>
+                        <TextBlock x:Name="CompressionSummaryText" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" VerticalAlignment="Center" Margin="14,0" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
                     </DockPanel>
                     <StackPanel x:Name="CompressionProgressPanel" Visibility="Collapsed" Margin="0,14,0,0">
                         <DockPanel>
@@ -83,8 +86,8 @@
                     </StackPanel>
                 </StackPanel>
             </Border>
-            <TextBlock Text="录播与弹幕" FontSize="18" FontWeight="SemiBold" Margin="0,22,0,14"/>
-            <UniformGrid Columns="2" Margin="0,0,-14,0">
+            <TextBlock Text="录播与弹幕" Style="{StaticResource WorkspaceTitle}" Margin="0,20,0,12"/>
+            <UniformGrid Name="RecordTools" Columns="2" Margin="0,0,-14,0">
 <Border Style="{StaticResource ToolboxCardStyle}" Tag="ToolboxAutoFixPage">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -181,6 +184,9 @@
                                      Data="M 0,0 L 6,6.5 L 0,13 Z" />
                     </Grid>
                 </Border>
+            </UniformGrid>
+            <TextBlock Text="切片与剪辑" Style="{StaticResource WorkspaceTitle}" Margin="0,5,0,12"/>
+            <UniformGrid Name="CutTools" Columns="2" Margin="0,0,-14,0">
             <Border Style="{StaticResource ToolboxCardStyle}" Tag="SongCut">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -230,7 +236,7 @@
                     </Grid>
                 </Border>
 </UniformGrid>
-            <Border x:Name="CompressionPanel" Visibility="Collapsed" Padding="16,12" CornerRadius="10" Background="{DynamicResource MacCardBrush}">
+            <Border x:Name="CompressionPanel" Visibility="Collapsed" Padding="16,12" Style="{StaticResource WorkspaceCard}">
                 <StackPanel>
                     <TextBlock Text="压制队列" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6"/>
                     <ScrollViewer x:Name="CompressionScroll" MaxHeight="180" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">

@@ -11,6 +11,7 @@ namespace kirakira.WPF.Pages
         {
             this.InitializeComponent();
             this.VersionText.Text = "v" + kirakiraVersion.FullSemVer;
+            Changes.Text = string.Join("\n\n", Services.AnnouncementContent.ForUpgrade("2.0.6"));
         }
 
         private void Tutorial_Click(object sender, RoutedEventArgs e)

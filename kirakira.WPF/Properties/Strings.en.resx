@@ -632,11 +632,7 @@ Please click the Repair Failed? Button and send feedback to the developer</value
     <value>Export raw analysis data</value>
   </data>
   <data name="Toolbox_AutoFix_NotFixed_Description" xml:space="preserve">
-    <value>If repairing failed or output still has problems,
-please send feedback to rec@danmuji.org.
-Attach analysis data exported below as email attachment,
-please describe the problem and the version of this software.
-Please analyze the original file, not the output of auto repair.</value>
+    <value>Analyze the original recording. Include the Kira Kira version and steps to reproduce in your issue. Remove account details, credentials and local paths before sharing files.</value>
   </data>
   <data name="Toolbox_AutoFix_NotFixed_LearnMore" xml:space="preserve">
     <value>Click here to learn more</value>

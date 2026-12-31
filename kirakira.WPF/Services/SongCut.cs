@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -39,31 +39,12 @@ namespace kirakira.WPF.Services
         }
 
         // 4 kHz PCM, second-order Butterworth low-pass at 105 Hz. Keep only per-second energy.
-        internal static IEnumerable<SongCut> ScanSequential(string file,CancellationToken token,IProgress<string> progress)
-        {
-            var levels=new List<double>();var bass=new List<double>();
-            int through=0;
-            while(true){
-                token.ThrowIfCancellationRequested();
-                int before=levels.Count;
-                ReadAudio(file,before,levels,bass,token,progress,180);
-                bool final=levels.Count-before<180;
-                foreach(var cut in Detect(levels,bass).Where(x=>x.Start>=through && (final || x.End+24<=levels.Count))){
-                    var single=new List<SongCut>{cut};
-                    Identify(file,single,token);
-                    MatchLibrary(single,bass,token);
-                    through=cut.End;
-                    yield return cut;
-                }
-                if(final)yield break;
-            }
-        }
         public static List<SongCut> Scan(string file, CancellationToken token, IProgress<string> progress=null)
         {
             var level=new List<double>();
             var bass=new List<double>();
             ReadAudio(file,0,level,bass,token,progress);
-            var cuts=Detect(level,bass);
+            var cuts=DetectRecording(level,bass);
             Identify(file,cuts,token);
             MatchLibrary(cuts,bass,token);
             return cuts;
@@ -95,6 +76,29 @@ namespace kirakira.WPF.Services
                     if(level.Count%60==0) progress?.Report("已分析 "+level.Count/60+" 分钟录播");
                 }
             },token);
+        }
+
+        bool localLevelCandidate;
+        // Quiet performances following a loud song can fall below the global threshold.
+        // Only search uncovered gaps, and require review for these extra candidates.
+        static List<SongCut> DetectRecording(List<double> level,List<double> bass)
+        {
+            var hits=Detect(level,bass);
+            if(hits.Count==0)return hits;
+            var result=new List<SongCut>();
+            int start=0;
+            for(int i=0;i<=hits.Count;i++){
+                int end=i<hits.Count?hits[i].Start:level.Count;
+                int size=end-start;
+                if(size>=60){
+                    foreach(var extra in Detect(level.GetRange(start,size),bass.GetRange(start,size))){
+                        extra.Start+=start;extra.End+=start;extra.localLevelCandidate=true;
+                        result.Add(extra);
+                    }
+                }
+                if(i<hits.Count){result.Add(hits[i]);start=hits[i].End;}
+            }
+            return result;
         }
 
         static List<SongCut> Detect(List<double> level,List<double> bass)
@@ -134,7 +138,7 @@ namespace kirakira.WPF.Services
         {
             var dvr=Regex.Match(path??"", @"[\\/](\d+)[\\/]editor-[0-9a-f]+\.m3u8$",RegexOptions.IgnoreCase);
             if(dvr.Success)return dvr.Groups[1].Value;
-            var folder=Regex.Match(path??"", @"(?:^|[\\/])(\d{5,10})-[^\\/]+[\\/]",RegexOptions.RightToLeft);
+            var folder=Regex.Match(RoomPath(path), @"(?:^|[\\/])(\d{5,10})-[^\\/]+[\\/]",RegexOptions.RightToLeft);
             if(folder.Success)return folder.Groups[1].Value;
             return Themes.Keys.FirstOrDefault(id=>Regex.IsMatch(path??"", @"(?<!\d)"+id+@"(?!\d)")) ?? "";
         }
@@ -207,9 +211,17 @@ namespace kirakira.WPF.Services
         public bool Conflicting;
         public string Kind="待确认", Track="", Saved="";
         public bool Submitted;
+        // DVR exports use <room>-<name>/歌舞切片/yyyyMMdd-HHmmss/<start>-<end>.mp4.
+        // The timestamp looks like a room ID but belongs to the clip, not its owner.
+        private static string RoomPath(string path)
+        {
+            var normalized=(path??"").Replace('/','\\');
+            int marker=normalized.LastIndexOf(@"\歌舞切片\",StringComparison.Ordinal);
+            return marker<0?normalized:normalized.Substring(0,marker+1);
+        }
         private static string StreamerDirectory(string file)
         {
-            var dir=Path.GetDirectoryName(file);
+            var dir=Path.GetDirectoryName(RoomPath(file));
             var fallback=Path.GetDirectoryName(dir);
             for(int i=0;i<5 && !string.IsNullOrEmpty(dir);i++,dir=Path.GetDirectoryName(dir))
                 if(Regex.IsMatch(Path.GetFileName(dir),@"^\d{5,}-.+"))return dir;
@@ -394,18 +406,45 @@ namespace kirakira.WPF.Services
         {
             readonly List<double> levels=new List<double>(), lows=new List<double>();
             int through;
+            internal Task PendingWork {get;private set;}=Task.CompletedTask;
+            internal void QueueAnalysis(SongCut cut,string source,string raw,string stem,CancellationToken token,
+                bool manual=false,bool online=false,string key="")
+            {
+                // Only the extracted clip is needed for DVR analysis. Keep costly voice,
+                // lyric and lookup work serial without pausing the live audio reader.
+                var previous=PendingWork;
+                cut.Mark("片段已提取 · 等待分析");
+                PendingWork=Task.Run(async ()=>{
+                    try{
+                        await previous.ConfigureAwait(false);
+                        token.ThrowIfCancellationRequested();
+                        await cut.Prepare(source,raw,stem,token,manual,online,key).ConfigureAwait(false);
+                    }catch(OperationCanceledException) when(token.IsCancellationRequested){
+                        cut.Mark("分析已停止，可重新识别",File.Exists(raw));
+                    }catch(Exception ex){
+                        cut.Mark("分析失败 · "+ex.Message,File.Exists(raw));
+                        Serilog.Log.Warning(ex,"歌舞片段分析失败，继续检测后续片段 {File}",raw);
+                    }finally{
+                        if(manual)Notices.TryRemove(source,out _);
+                    }
+                });
+            }
             public int Seconds=>levels.Count;
             public List<SongCut> Poll(string file,bool final,CancellationToken token)
             {
                 var a=new List<double>(); var b=new List<double>();
                 ReadAudio(file,levels.Count,a,b,token,null);
                 levels.AddRange(a); lows.AddRange(b);
-                var ready=Detect(levels,lows).Where(c=>c.Start>=through && (final || c.End+20<=Seconds)).ToList();
+                // An earlier detection must not be re-merged with the next song as
+                // the overall level changes. Keep analysis in source coordinates.
+                var ready=Detect(levels.GetRange(through,Seconds-through),lows.GetRange(through,Seconds-through));
+                foreach(var cut in ready){cut.Start+=through;cut.End+=through;}
+                if(!final)ready.RemoveAll(c=>c.End+20>Seconds);
                 Identify(file,ready,token);
                 MatchLibrary(ready,lows,token);
                 return ready;
             }
-            public void Accept(SongCut cut) { through=cut.End; }
+            public void Accept(SongCut cut) { through=Math.Max(through,Math.Min(Seconds,cut.End)); }
         }
         public static Task<string> PublishAsync(string output,UploadOverrides options,IProgress<string> progress,CancellationToken token,Action beforeSubmit,IProgress<double> transfer=null)
         {

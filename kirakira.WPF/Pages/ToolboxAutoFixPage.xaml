@@ -39,7 +39,8 @@
                     <ui:FlyoutService.Flyout>
                         <ui:Flyout Placement="LeftEdgeAlignedTop">
                             <StackPanel l:ResxLocalizationProvider.DefaultDictionary="Strings">
-                                <TextBlock Text="{l:Loc Toolbox_AutoFix_NotFixed_Description}"/>
+                                <TextBlock Text="{l:Loc Toolbox_AutoFix_NotFixed_Description}" TextWrapping="Wrap" MaxWidth="350"/>
+                                <ui:HyperlinkButton Margin="0,8,0,0" Content="Kira Kira · GitHub Issues" NavigateUri="https://github.com/kaeru214-gua/Kira-Kira/issues"/>
                                 <Button Style="{StaticResource MacQuietButtonStyle}" Margin="0,15,0,10" HorizontalAlignment="Center" Click="Export_Button_Click">
                                     <StackPanel Orientation="Horizontal">
                                         <ui:PathIcon Margin="0,0,5,0" Style="{StaticResource PathIconDataExport}"/>

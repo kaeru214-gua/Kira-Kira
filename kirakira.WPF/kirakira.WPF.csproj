@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
   <PropertyGroup>
@@ -430,6 +430,21 @@
     <Compile Include="Pages\LayerCanvas.cs" />
     <Compile Include="Pages\PlaybackPage.Layers.cs" />
     <Compile Include="Pages\PlaybackPage.Editor.cs" />
+    <Compile Include="Pages\PlaybackPage.Workspace.cs" />
+    <Compile Include="Pages\PlaybackPage.Preferences.cs" />
+    <Compile Include="Pages\PlaybackPage.Project.cs" />
+    <Compile Include="Pages\PlaybackPage.Finder.cs" />
+    <Compile Include="Pages\PlaybackPage.Publishing.cs" />
+    <Compile Include="Pages\PlaybackPage.PostDraft.cs" />
+    <Compile Include="Pages\PlaybackPage.Recovery.cs" />
+    <Compile Include="Pages\PlaybackPage.Resume.cs" />
+    <Compile Include="Services\ClipDelivery.cs" />
+    <Compile Include="Services\ClipWave.cs" />
+    <Compile Include="Services\TimelineClip.Sequence.cs" />
+    <Compile Include="Pages\PlaybackPage.Tracks.cs" />
+    <Compile Include="Pages\PlaybackPage.Extras.cs" />
+    <Compile Include="Pages\PlaybackPage.Render.cs" />
+    <Compile Include="Services\ClipLayer.Effects.cs" />
     <Compile Include="Pages\VideoFeedPage.Library.cs" />
     <Compile Include="Pages\VideoFeedPage.Radio.cs" />
     <Compile Include="Pages\VideoFeedPage.Songs.cs" />
@@ -460,6 +475,13 @@
     <Compile Include="Services\CompressRecoveryService.cs" />
     <Compile Include="Services\ClipLayer.cs" />
     <Compile Include="Services\TimelineClip.cs" />
+    <Compile Include="Services\LiveClipComments.cs" />
+    <Compile Include="Services\ClipChat.cs" />
+    <Compile Include="Services\CaptionBook.cs" />
+    <Compile Include="Pages\PlaybackPage.Captions.cs" />
+    <Compile Include="Pages\PlaybackPage.CaptionFiles.cs" />
+    <Compile Include="Services\CaptionBook.Export.cs" />
+    <Compile Include="Pages\PlaybackPage.Chat.cs" />
     <Compile Include="Services\SongCut.Speakers.cs" />
     <Compile Include="Services\StoryDigest.cs" /><Compile Include="Services\ModelDepot.cs" /><Compile Include="Pages\ModelPanel.cs" />
     <Compile Include="Pages\PlaybackPage.Local.cs" />

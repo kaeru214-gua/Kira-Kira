@@ -590,11 +590,7 @@ Will use default setting and disable user input when checked.</comment>
     <value>導出原始分析數據</value>
   </data>
   <data name="Toolbox_AutoFix_NotFixed_Description" xml:space="preserve">
-    <value>如果修復出錯、或在修復後依舊有問題
-請發郵件到 rec@danmuji.org 反饋。
-在郵件內附上此處導出的分析數據，
-並儘量詳細描述視頻的問題、所使用的錄播姬版本。
-請分析未經修復的原始文件，而不是錄播姬修復後的文件</value>
+    <value>若修復失敗，請使用原始錄影分析。回報時請寫明版本與操作步驟，並先移除帳號、登入資訊與個人路徑。</value>
   </data>
   <data name="Toolbox_AutoFix_NotFixed_LearnMore" xml:space="preserve">
     <value>更多信息請點擊這裡</value>

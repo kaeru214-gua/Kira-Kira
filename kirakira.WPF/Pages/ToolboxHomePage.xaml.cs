@@ -5,6 +5,7 @@ using System.Windows.Input;
 using kirakira.WPF.Services;
 using System;
 using System.Windows.Threading;
+using System.Linq;
 
 #nullable enable
 namespace kirakira.WPF.Pages
@@ -17,18 +18,57 @@ namespace kirakira.WPF.Pages
         public ToolboxHomePage()
         {
             this.InitializeComponent();
+            SizeChanged+=(_,e)=>RecordTools.Columns=CutTools.Columns=e.NewSize.Width<640?1:2;
             boardTimer.Tick+=(_,__)=>RefreshBoard();
             this.Loaded += (s, e) => {AttachCompressionPanel();RefreshBoard();boardTimer.Start();};
             this.Unloaded += (s, e) => {boardTimer.Stop();DetachCompressionPanel();};
         }
 
         readonly DispatcherTimer boardTimer=new DispatcherTimer {Interval=TimeSpan.FromSeconds(1)};
+        int postRevision=-1;
+        bool refreshingPosts;
+        string? postError;
+        async System.Threading.Tasks.Task FetchPostsAsync(){
+            refreshingPosts=true;
+            int id=PlaybackPage.PostListChanged;
+            try{
+                var rows=await PlaybackPage.ListPostsAsync();
+                if(id==PlaybackPage.PostListChanged){pendingPosts=rows;postError=null;postRevision=id;}
+            }catch(Exception ex){postError=ex.Message;}
+            finally{refreshingPosts=false;}
+        }
+        TaskBoard.Row[] pendingPosts=Array.Empty<TaskBoard.Row>();
+        void ResumePostClick(object sender,RoutedEventArgs e){
+            if(sender is not FrameworkElement {DataContext:TaskBoard.Row {PostPath:string path}})return;
+            if(CompressSession.Instance.WaitingForUpdate){MessageBox.Show("正在准备更新，请稍后恢复");return;}
+            try{PlaybackPage.ResumePost(Window.GetWindow(this),path);}
+            catch(Exception ex){MessageBox.Show("无法恢复定时投稿。"+ex.Message);}
+            pendingPosts=Array.Empty<TaskBoard.Row>();postRevision=-1;RefreshBoard();
+        }
+        void ForgetPostClick(object sender,RoutedEventArgs e){
+            if(sender is not FrameworkElement {DataContext:TaskBoard.Row {PostPath:string path} row})return;
+            if(MessageBox.Show("移除这条定时记录？成片和投稿结果记录会保留。\n"+row.Title,
+                "移除定时记录",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            try{PlaybackPage.ForgetPost(path);}
+            catch(Exception ex){MessageBox.Show("移除失败。"+ex.Message);}
+            pendingPosts=Array.Empty<TaskBoard.Row>();postRevision=-1;RefreshBoard();
+        }
         private void RefreshBoard()
         {
             if(Mouse.Captured!=null)return;
-            var rows=TaskBoard.Snapshot(RootPage.Current?.Model.Recorder);
-            TaskSummary.Text=rows.Length==0?"暂无任务 · 录制、压制、上传和合并":$"本次运行 · {rows.Length} 条";
+            if(postRevision!=PlaybackPage.PostListChanged&&!refreshingPosts)_=FetchPostsAsync();
+            var rows=pendingPosts.Concat(TaskBoard.Snapshot(RootPage.Current?.Model.Recorder)).ToArray();
+            TaskSummary.Text=rows.Length==0?"暂无任务 · 录制、压制、上传和合并":$"共 {rows.Length} 条"+(pendingPosts.Length>0?$" · {pendingPosts.Length} 条定时投稿待确认":"");
+            if(postError!=null)TaskSummary.Text="定时记录读取失败 · "+postError;
             AllTasks.ItemsSource=rows;
+        }
+        void PromoteRender(object sender,RoutedEventArgs e){
+            if(sender is FrameworkElement { DataContext: TaskBoard.Row row })row.First?.Invoke();
+            RefreshBoard();
+        }
+        void StopPendingPost(object sender,RoutedEventArgs e){
+            if(sender is FrameworkElement { DataContext: TaskBoard.Row row })row.Stop?.Invoke();
+            RefreshBoard();
         }
         private void RetryJob(object sender,RoutedEventArgs e)
         {

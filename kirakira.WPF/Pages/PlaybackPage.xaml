@@ -25,14 +25,16 @@
             <Grid x:Name="Wall" Grid.RowSpan="2">
                 <TextBlock x:Name="WallEmpty" Text="已添加的房间暂无直播" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}" FontSize="15"/>
             </Grid>
-            <Grid x:Name="Clips" Grid.RowSpan="2" Grid.ColumnSpan="2" Visibility="Collapsed" IsVisibleChanged="EditorVisible" TextElement.Foreground="{DynamicResource MacTextPrimaryBrush}" TextElement.FontFamily="{DynamicResource MacFontFamily}">
+            <Grid Focusable="True" x:Name="Clips" Grid.RowSpan="2" Grid.ColumnSpan="2" Visibility="Collapsed" IsVisibleChanged="EditorVisible" TextElement.Foreground="{DynamicResource MacTextPrimaryBrush}" TextElement.FontFamily="{DynamicResource MacFontFamily}">
                 <Grid.Resources>
-                    <Style x:Key="EditCard" TargetType="Border">
-                        <Setter Property="CornerRadius" Value="12"/>
-                        <Setter Property="Background" Value="{DynamicResource MacCardBrush}"/>
-                        <Setter Property="BorderBrush" Value="{DynamicResource MacBorderBrush}"/>
-                        <Setter Property="BorderThickness" Value="1"/>
+                    <Style TargetType="ScrollBar" BasedOn="{StaticResource SlimBar}"/>
+                    <Style TargetType="Thumb" x:Key="SideGrip">
+                        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb">
+                            <Grid Background="Transparent"><Border Name="Grip" Width="3" Height="38" CornerRadius="1.5" Background="{DynamicResource MacBorderBrush}"/></Grid>
+                            <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource MacAccentBrush}"/></Trigger></ControlTemplate.Triggers>
+                        </ControlTemplate></Setter.Value></Setter>
                     </Style>
+                    <Style x:Key="EditCard" TargetType="Border" BasedOn="{StaticResource WorkspaceCard}"/>
                     <Style x:Key="EditHeading" TargetType="TextBlock">
                         <Setter Property="FontSize" Value="15"/><Setter Property="FontWeight" Value="SemiBold"/>
                         <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Foreground" Value="{DynamicResource MacTextPrimaryBrush}"/>
@@ -67,14 +69,90 @@
                     </Style>
                 </Grid.Resources>
                 <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="DetailWidth" Width="0"/></Grid.ColumnDefinitions>
-                <Grid.RowDefinitions><RowDefinition x:Name="DetailHeight" Height="0"/><RowDefinition/></Grid.RowDefinitions>
-                <DockPanel Grid.RowSpan="2" Margin="0,0,10,0">
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                <Grid.RowDefinitions><RowDefinition x:Name="DetailHeight" Height="0"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <StackPanel Grid.ColumnSpan="2" Grid.Row="2" Name="TimelineDock">
+                    <Thumb Name="HeightGrip" Height="9" Cursor="SizeNS" DragDelta="ResizeTimeline" DragCompleted="SaveLayout" ToolTip="上下拖动调整波形区高度">
+                        <Thumb.Template><ControlTemplate TargetType="Thumb">
+                            <Grid Background="Transparent"><Border Width="42" Height="3" CornerRadius="1.5" Background="{DynamicResource MacBorderBrush}"/></Grid>
+                        </ControlTemplate></Thumb.Template>
+                    </Thumb>
+                    <Border Name="TrackPanel" Style="{StaticResource EditCard}" Padding="9,0,9,8">
+                    <StackPanel Name="RangeTools">
+                        <DockPanel Margin="6,6,6,2"><StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                            <Button x:Name="PreviewPlay" Content="播放" Click="TogglePreview" Background="{DynamicResource MacAccentSoftBrush}" Foreground="{DynamicResource MacAccentTextBrush}" Style="{StaticResource EditButton}"/>
+                            <Button Content="预览选段" Click="PlayRange" Style="{StaticResource EditButton}" Margin="6,0"/>
+                            <Button x:Name="EditSound" Click="EditVolumeMenu" PreviewMouseWheel="EditVolumeWheel" ToolTip="试听音量 · 滚轮调节" Content="试听 60%" Style="{StaticResource EditButton}"/>
+                            <Button Name="PreviousFrame" Content="&#xE892;" FontFamily="Segoe MDL2 Assets" ToolTip="上一帧" AutomationProperties.Name="上一帧" Click="StepFrame" Tag="-1" Style="{StaticResource EditButton}"/>
+                            <Button Name="NextFrame" Content="&#xE893;" FontFamily="Segoe MDL2 Assets" ToolTip="下一帧" AutomationProperties.Name="下一帧" Click="StepFrame" Tag="1" Style="{StaticResource EditButton}" Margin="3,0"/>
+                            <Button Name="SourceMute" Click="ToggleSourceMute" ToolTip="原声音量会写入成片，点击静音或恢复" Content="原声 100%" Style="{StaticResource EditButton}" Margin="8,0,3,0"/>
+                            <Slider Name="OriginalVolume" Minimum="0" Maximum="150" Value="100" Width="88" SmallChange="1" LargeChange="10" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="OriginalVolumeChanged" Style="{StaticResource MacSliderStyle}" ToolTip="原声音量 · 影响预览、试听和导出" AutomationProperties.Name="原声音量"/>
+                            <StackPanel Orientation="Horizontal" Margin="5,0,0,0" Visibility="{Binding ElementName=ZoomRow,Path=Visibility}">
+                                <Button Content="−" Tag="-10" Click="NudgeSound" Style="{StaticResource EditButton}" ToolTip="原声提前 10 毫秒"/>
+                                <Button Name="AudioOffset" Content="对齐 0 ms" Tag="0" Click="NudgeSound" Style="{StaticResource EditButton}" ToolTip="点击恢复同步。波形左拖提前，右拖延后。" MinWidth="76"/>
+                                <Button Content="＋" Tag="10" Click="NudgeSound" Style="{StaticResource EditButton}" ToolTip="原声延后 10 毫秒"/>
+                            </StackPanel>
+                            </StackPanel><TextBlock x:Name="ClockLabel" FontFamily="Consolas" FontSize="12" Margin="5,4,0,4" VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
+                        </DockPanel>
+                        <Grid Name="TrackHost" Height="84" ClipToBounds="True">
+                            <Canvas Margin="16,0" PreviewMouseWheel="ZoomWheel" x:Name="Track" LostMouseCapture="EndDrag" Background="Transparent" SizeChanged="TimelineResize" PreviewMouseLeftButtonDown="TimelineDown" PreviewMouseMove="TimelineMove" PreviewMouseLeftButtonUp="TimelineUp" Cursor="Hand">
+                                <Border x:Name="Rail" Height="48" Canvas.Top="6" Background="{DynamicResource MacControlBrush}">
+                                    <UniformGrid x:Name="Filmstrip" Rows="1" IsHitTestVisible="False" ClipToBounds="True"/>
+                                </Border>
+                                <Border x:Name="BeforeBand" Height="48" Canvas.Top="6" Background="#78000000" IsHitTestVisible="False"/>
+                                <Border x:Name="AfterBand" Height="48" Canvas.Top="6" Background="#78000000" IsHitTestVisible="False"/>
+                                <Border x:Name="SelectionBand" Height="48" Canvas.Top="6" Background="{DynamicResource MacAccentSoftBrush}" BorderThickness="0,3" BorderBrush="{DynamicResource MacAccentBrush}"/>
+                                <Canvas Name="Heat" IsHitTestVisible="False" Canvas.Top="6"/>
+                                <Border Name="WaveHandle" Canvas.Top="58" Height="29" Background="{DynamicResource MacHoverBrush}" CornerRadius="5" Cursor="SizeWE" Visibility="{Binding ElementName=ZoomRow,Path=Visibility}" ToolTip="拖动原声波形对齐画面。左移提前，右移延后，双击归零。"/>
+                                <Path x:Name="Wave" IsHitTestVisible="False" Stroke="{DynamicResource MacAccentBrush}" StrokeThickness="1.4"/>
+                                <Canvas x:Name="Marks" IsHitTestVisible="False"/>
+                                <Border x:Name="Head" Width="3" Height="59" Background="White" IsHitTestVisible="False">
+                                    <Border.Effect><DropShadowEffect BlurRadius="3" ShadowDepth="0"/></Border.Effect>
+                                </Border>
+                                <Border x:Name="InGrip" Width="16" Height="52" Canvas.Top="4" CornerRadius="5,0,0,5" Background="{DynamicResource MacAccentBrush}" Cursor="SizeWE" ToolTip="拖动调整起点"><Border Width="3" Height="17" Background="{DynamicResource MacOnAccentBrush}" CornerRadius="1.5"/></Border>
+                                <Border x:Name="OutGrip" Width="16" Height="52" Canvas.Top="4" CornerRadius="0,5,5,0" Background="{DynamicResource MacAccentBrush}" Cursor="SizeWE" ToolTip="拖动调整终点"><Border Width="3" Height="17" Background="{DynamicResource MacOnAccentBrush}" CornerRadius="1.5"/></Border>
+                            </Canvas>
+                        </Grid>
+                        <ScrollViewer Name="LaneScroll" MaxHeight="87" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed" Margin="16,0,6,3">
+                            <Canvas Name="LaneSurface" Background="Transparent" SizeChanged="LaneSize" ClipToBounds="True" PreviewMouseLeftButtonDown="LaneDown" PreviewMouseMove="LaneMove" PreviewMouseLeftButtonUp="LaneUp" LostMouseCapture="LaneReleased"/>
+                        </ScrollViewer>
+
+                        <DockPanel Margin="6,0,6,0"><StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                            <Button Name="InButton" ToolTip="按 I 设为起点" Content="设为起点" Click="MarkIn" Style="{StaticResource EditButton}"/>
+                            <TextBox x:Name="StartSec" Width="84" TextAlignment="Center" VerticalContentAlignment="Center" Padding="3,4" Margin="4,0" ToolTip="起点，可输入秒数或 时:分:秒" PreviewKeyDown="BoundKey" LostKeyboardFocus="CommitBound"/>
+                            <TextBlock Text="至" VerticalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                            <TextBox x:Name="EndSec" Width="84" TextAlignment="Center" VerticalContentAlignment="Center" Padding="3,4" Margin="4,0" ToolTip="终点，可输入秒数或 时:分:秒" PreviewKeyDown="BoundKey" LostKeyboardFocus="CommitBound"/>
+                            <Button Name="OutButton" ToolTip="按 O 设为终点" Content="设为终点" Click="MarkOut" Style="{StaticResource EditButton}"/>
+                            <TextBlock x:Name="LengthLabel" Margin="6,0" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource MacAccentTextBrush}"/>
+                        </StackPanel>
+                        <DockPanel Name="ZoomRow" Margin="12,0,0,0">
+                            <Button DockPanel.Dock="Right" Content="全场" Click="FullScale" Style="{StaticResource EditButton}"/>
+                            <Slider DockPanel.Dock="Right" Style="{StaticResource MacSliderStyle}" Name="Zoom" Width="110" Minimum="0" Maximum="1" ToolTip="放大时间轴 · 也可以在缩略图上滚动鼠标滚轮" ValueChanged="ZoomChanged"/>
+                            <ScrollBar Name="Pan" Orientation="Horizontal" Height="16" VerticalAlignment="Center" ValueChanged="PanChanged"/>
+                        </DockPanel></DockPanel>
+                        <TextBlock Name="RangeHint" Visibility="Collapsed" Margin="4,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MacTextPrimaryBrush}" FontSize="12"/>
+                    </StackPanel>
+                    </Border>
+                </StackPanel>
+                <Thumb Name="RightGrip" Style="{StaticResource SideGrip}" Grid.RowSpan="2" Grid.Column="1" Width="10" HorizontalAlignment="Left" Margin="-10,0,0,0" Cursor="SizeWE" DragDelta="ResizeSide" DragCompleted="SaveLayout" Tag="right" ToolTip="拖动调整右栏宽度" Background="Transparent" Panel.ZIndex="2"/>
+                <Border Name="EditorHeader" Style="{StaticResource WorkspaceHeader}" Grid.RowSpan="2" VerticalAlignment="Top" Padding="12,4" Height="46" Margin="0,0,10,0">
+                    <DockPanel LastChildFill="True">
+                        <TextBlock x:Name="EditorTitle" DockPanel.Dock="Left" Style="{StaticResource WorkspaceTitle}" Margin="0,0,14,0" Text="直播剪辑"/>
                         <Button DockPanel.Dock="Right" Content="返回直播" Click="HideClips" x:Name="CloseEditor" Style="{StaticResource EditButton}"/>
-                        <Button DockPanel.Dock="Right" Content="更新范围" Click="RefreshClip" Style="{StaticResource EditButton}" Margin="0,0,8,0"/>
-                        <TextBlock x:Name="EditorTitle" Text="直播剪辑" FontSize="21" FontWeight="SemiBold" Foreground="{DynamicResource MacTextPrimaryBrush}" VerticalAlignment="Center"/>
+                        <Button Name="RefreshSource" DockPanel.Dock="Right" Content="更新范围" Click="RefreshClip" Style="{StaticResource EditButton}" Margin="0,2,8,2"/>
+                        <Border DockPanel.Dock="Left" Padding="3" CornerRadius="9" Background="{DynamicResource MacHoverBrush}" Margin="0,0,6,0">
+                            <UniformGrid Columns="2" Width="104">
+                                <RadioButton Name="EasyMode" Style="{StaticResource EditorMode}" Content="简易" IsChecked="True" Click="SwitchTools" ToolTip="选好起止时间即可导出"/>
+                                <RadioButton Name="ProMode" Style="{StaticResource EditorMode}" Content="专业" Click="SwitchTools" ToolTip="音频波形、逐帧、精华标签和多段编辑"/>
+                            </UniformGrid>
+                        </Border>
+                        <Button Name="UndoEdit" DockPanel.Dock="Left" Content="撤销" Click="UndoClick" ToolTip="撤销剪辑操作  Ctrl+Z" Style="{StaticResource EditButton}"/>
+                        <Button Name="RedoEdit" DockPanel.Dock="Left" Content="重做" Click="RedoClick" ToolTip="重做  Ctrl+Y" Style="{StaticResource EditButton}"/>
+                        <Button Name="ProjectButton" DockPanel.Dock="Left" Content="工程 ▾" Click="ProjectMenu" ToolTip="最近草稿、保存和打开工程、快捷键" Style="{StaticResource EditButton}" Margin="5,2"/>
+                        <TextBlock Name="SaveState" TextAlignment="Right" TextTrimming="CharacterEllipsis" Style="{StaticResource EditHint}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                     </DockPanel>
-                    <Border Name="LayerBar" DockPanel.Dock="Left" Width="202" Margin="0,0,10,0" Style="{StaticResource EditCard}" AllowDrop="True" PreviewDragOver="AssetOver" PreviewDrop="AssetDrop">
+                </Border>
+                <DockPanel Grid.RowSpan="2" Margin="0,56,10,0">
+                    <Border Name="LayerBar" DockPanel.Dock="Left" Width="202" Margin="0" Style="{StaticResource EditCard}" AllowDrop="True" PreviewDragOver="AssetOver" PreviewDrop="AssetDrop">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel Margin="10,10,10,12">
                                 <DockPanel>
@@ -85,6 +163,21 @@
                                     <Button Click="ImportLayers" Content="图片 / GIF" Padding="2,4" Style="{StaticResource EditButton}" ToolTip="添加图片、贴纸或 GIF 到素材库"/>
                                     <Button Click="ImportLayers" Tag="sub" Content="字幕" Style="{StaticResource EditButton}" ToolTip="添加 ASS 或 SRT 字幕"/>
                                 </UniformGrid>
+                                <UniformGrid Columns="2" Name="ExtraTools">
+                                    <Button Click="ImportSound" Content="音频" Style="{StaticResource EditButton}" ToolTip="添加音效或配乐到素材库"/>
+                                    <Button Click="FavoriteMenu" Content="常用 ▾" Style="{StaticResource EditButton}" ToolTip="收藏所选素材或再次导入收藏"/>
+                                    <Button Click="AddFocus" Content="局部放大" Style="{StaticResource EditButton}" ToolTip="放大当前选段，可调整放大位置"/>
+                                    <Button Click="ToggleProxy" Name="ProxyButton" Content="轻量预览" Style="{StaticResource EditButton}" ToolTip="生成本地低清副本，导出仍读取原片"/>
+                                </UniformGrid>
+                                <Button Style="{StaticResource EditButton}" Name="SpeechEditorButton" Content="语音字幕  ·  识别与编辑" Click="OpenCaptions" ToolTip="打开右侧字幕工作台，可对选段转写或编辑选中的字幕图层"/>
+                                <Expander Header="声音优化" Margin="0,5">
+                                    <StackPanel>
+                                        <CheckBox Name="BoostSpeech" Content="人声增强" Click="AudioChange" ToolTip="削弱低频噪声，突出原声中的对白"/>
+                                        <CheckBox Name="LevelAudio" Content="响度均衡" Click="AudioChange" ToolTip="减小混音后的音量起伏"/>
+                                        <Button Style="{StaticResource EditButton}" Content="试听前 10 秒" Click="ListenMix" Name="MixListen"/>
+                                        <TextBlock Text="效果用于试听和导出，普通预览保留原声。" Style="{StaticResource EditHint}" TextWrapping="Wrap" Margin="0,4"/>
+                                    </StackPanel>
+                                </Expander>
                                 <TextBlock Name="LibraryTip" TextWrapping="Wrap" Text="拖入文件，或点上方导入" Style="{StaticResource EditHint}"/>
                                 <ListBox Name="Library" MaxHeight="200" Style="{StaticResource EditList}" PreviewMouseLeftButtonDown="AssetDown" PreviewMouseMove="AssetMove" MouseDoubleClick="InsertAsset" KeyDown="LibraryKey">
                                     <ListBox.ItemTemplate>
@@ -101,7 +194,7 @@
                                     </ListBox.ItemTemplate>
                                 </ListBox>
                                 <Border Height="1" Background="{DynamicResource MacBorderBrush}" Margin="0,11,0,10"/>
-                                <TextBlock Text="画面图层" Style="{StaticResource EditHeading}"/>
+                                <TextBlock Text="图层与音轨" Style="{StaticResource EditHeading}"/>
                                 <TextBlock Name="LayerTip" TextWrapping="Wrap" Margin="0,4,0,5" Style="{StaticResource EditHint}" Text="从素材库拖到预览中"/>
                                 <ListBox Name="LayerList" MaxHeight="166" SelectionChanged="SelectLayer" Style="{StaticResource EditList}" KeyDown="LayerKey">
                                     <ListBox.ItemTemplate>
@@ -122,85 +215,223 @@
                                     <WrapPanel>
                                         <Button Click="LayerAction" Content="仅选段" Tag="range" Name="OnlyRange" ToolTip="只在当前选段显示这层" Style="{StaticResource EditButton}"/>
                                         <Button Click="LayerAction" Content="从入点" Tag="offset" Name="StartCaption" ToolTip="字幕从选段起点开始计时" Style="{StaticResource EditButton}"/>
-                                        <Button Click="LayerAction" Content="全程" Tag="all" Style="{StaticResource EditButton}"/>
-                                        <Button Click="LayerAction" Content="归位" Tag="reset" Style="{StaticResource EditButton}"/>
+                                        <Button Name="WholeLayer" Click="LayerAction" Content="全程" Tag="all" Style="{StaticResource EditButton}"/>
+                                        <Button Name="ResetLayer" Click="LayerAction" Content="归位" Tag="reset" Style="{StaticResource EditButton}"/>
                                     </WrapPanel>
+                                    <StackPanel Name="TimingTools">
+                                        <TextBlock Text="图层时间（秒）" Margin="0,8,0,3" Style="{StaticResource EditHint}"/>
+                                        <UniformGrid Columns="2">
+                                            <TextBox Name="LayerFrom" Margin="0,0,2,0" ToolTip="开始时间，支持秒数或分:秒"/>
+                                            <TextBox Name="LayerUntil" Margin="2,0,0,0" ToolTip="结束时间，留空至片尾"/>
+                                        </UniformGrid>
+                                        <Button Style="{StaticResource EditButton}" Click="SetLayerTime" Content="应用时间"/>
+                                        <StackPanel Name="SoundTools" Visibility="Collapsed">
+                                            <TextBlock Text="音频文件起点（秒）" Style="{StaticResource EditHint}"/>
+                                            <DockPanel Margin="0,3,0,4">
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource EditButton}" Click="SetLayerTime" Content="应用"/>
+                                                <TextBox Name="SoundInBox" AutomationProperties.Name="音频文件起点" ToolTip="跳过音频开头的秒数，可拖动音轨左端调整"/>
+                                            </DockPanel>
+                                            <TextBlock Name="GainLabel" Style="{StaticResource EditHint}"/>
+                                            <Slider Name="Gain" Minimum="0" Maximum="150" ValueChanged="GainChanged" Style="{StaticResource MacSliderStyle}"/>
+                                            <CheckBox Name="SoftAudio" Content="淡入淡出" Click="SoftClick"/>
+                                        </StackPanel>
+                                        <StackPanel Name="FocusTools" Visibility="Collapsed">
+                                            <TextBlock Name="FocusLabel" Style="{StaticResource EditHint}"/>
+                                            <Slider Name="Magnify" Minimum="1.1" Maximum="3" SmallChange="0.1" ValueChanged="FocusChanged" Style="{StaticResource MacSliderStyle}"/>
+                                            <TextBlock Text="水平位置" Style="{StaticResource EditHint}"/>
+                                            <Slider Name="FocusX" Maximum="100" ValueChanged="FocusChanged" Style="{StaticResource MacSliderStyle}"/>
+                                            <TextBlock Text="垂直位置" Style="{StaticResource EditHint}"/>
+                                            <Slider Name="FocusY" Maximum="100" ValueChanged="FocusChanged" Style="{StaticResource MacSliderStyle}"/>
+                                        </StackPanel>
+                                        <WrapPanel Name="MotionTools">
+                                            <Button Style="{StaticResource EditButton}" Click="EditMotion" Name="MotionButton" Content="设置终点" ToolTip="先摆好起始位置，再点此按钮，拖动贴纸确定结束位置"/>
+                                            <Button Style="{StaticResource EditButton}" Click="ClearMotion" Name="StopMotion" Content="取消移动"/>
+                                        </WrapPanel>
+                                    </StackPanel>
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
                     </Border>
-                    <Border DockPanel.Dock="Bottom" Style="{StaticResource EditCard}" Padding="9,0,9,8" Margin="0,9,0,0">
-                    <StackPanel Name="RangeTools">
-                        <WrapPanel Margin="0,7,0,4" HorizontalAlignment="Center">
-                            <Button x:Name="PreviewPlay" Content="播放" Click="TogglePreview" Background="{DynamicResource MacAccentSoftBrush}" Foreground="{DynamicResource MacAccentTextBrush}" Style="{StaticResource EditButton}"/>
-                            <Button Content="预览选段" Click="PlayRange" Style="{StaticResource EditButton}" Margin="6,0"/>
-                            <Button x:Name="EditSound" Click="EditVolumeMenu" PreviewMouseWheel="EditVolumeWheel" ToolTip="试听音量 · 滚轮调节" Content="音量 60%" Style="{StaticResource EditButton}"/>
-                            <Button Content="&#xE892;" FontFamily="Segoe MDL2 Assets" ToolTip="上一帧" AutomationProperties.Name="上一帧" Click="StepFrame" Tag="-1" Style="{StaticResource EditButton}"/>
-                            <Button Content="&#xE893;" FontFamily="Segoe MDL2 Assets" ToolTip="下一帧" AutomationProperties.Name="下一帧" Click="StepFrame" Tag="1" Style="{StaticResource EditButton}" Margin="3,0"/>
-                            <TextBlock x:Name="ClockLabel" FontFamily="Consolas" FontSize="12" Margin="5,4,0,4" VerticalAlignment="Center" TextAlignment="Right" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
-                        </WrapPanel>
-                        <Grid Height="84" ClipToBounds="True">
-                            <Canvas Margin="16,0" PreviewMouseWheel="ZoomWheel" x:Name="Track" LostMouseCapture="EndDrag" Background="Transparent" SizeChanged="TimelineResize" PreviewMouseLeftButtonDown="TimelineDown" PreviewMouseMove="TimelineMove" PreviewMouseLeftButtonUp="TimelineUp" Cursor="Hand">
-                                <Border x:Name="Rail" Height="48" Canvas.Top="6" Background="{DynamicResource MacControlBrush}">
-                                    <UniformGrid x:Name="Filmstrip" Rows="1" IsHitTestVisible="False" ClipToBounds="True"/>
-                                </Border>
-                                <Border x:Name="BeforeBand" Height="48" Canvas.Top="6" Background="#78000000" IsHitTestVisible="False"/>
-                                <Border x:Name="AfterBand" Height="48" Canvas.Top="6" Background="#78000000" IsHitTestVisible="False"/>
-                                <Border x:Name="SelectionBand" Height="48" Canvas.Top="6" Background="{DynamicResource MacAccentSoftBrush}" BorderThickness="0,3" BorderBrush="{DynamicResource MacAccentBrush}"/>
-                                <Canvas Name="Heat" IsHitTestVisible="False" Canvas.Top="6"/>
-                                <Canvas x:Name="Marks" IsHitTestVisible="False"/>
-                                <Border x:Name="Head" Width="3" Height="59" Background="White" IsHitTestVisible="False">
-                                    <Border.Effect><DropShadowEffect BlurRadius="3" ShadowDepth="0"/></Border.Effect>
-                                </Border>
-                                <Border x:Name="InGrip" Width="16" Height="52" Canvas.Top="4" CornerRadius="5,0,0,5" Background="{DynamicResource MacAccentBrush}" Cursor="SizeWE" ToolTip="拖动调整起点"><Border Width="3" Height="17" Background="{DynamicResource MacOnAccentBrush}" CornerRadius="1.5"/></Border>
-                                <Border x:Name="OutGrip" Width="16" Height="52" Canvas.Top="4" CornerRadius="0,5,5,0" Background="{DynamicResource MacAccentBrush}" Cursor="SizeWE" ToolTip="拖动调整终点"><Border Width="3" Height="17" Background="{DynamicResource MacOnAccentBrush}" CornerRadius="1.5"/></Border>
-                            </Canvas>
-                        </Grid>
-                        <DockPanel Margin="14,0,14,4">
-                            <Button DockPanel.Dock="Right" Content="全场" Click="FullScale" Style="{StaticResource EditButton}"/>
-                            <Slider DockPanel.Dock="Right" Style="{StaticResource MacSliderStyle}" Name="Zoom" Width="110" Minimum="0" Maximum="1" ToolTip="放大时间轴 · 也可以在缩略图上滚动鼠标滚轮" ValueChanged="ZoomChanged"/>
-                            <ScrollBar Name="Pan" Orientation="Horizontal" Height="16" VerticalAlignment="Center" ValueChanged="PanChanged"/>
-                        </DockPanel>
-                        <WrapPanel HorizontalAlignment="Center">
-                            <Button Content="设为起点" Click="MarkIn" Style="{StaticResource EditButton}"/>
-                            <TextBox x:Name="StartSec" Width="84" TextAlignment="Center" VerticalContentAlignment="Center" Margin="4,0" ToolTip="起点，可输入秒数或 时:分:秒" PreviewKeyDown="BoundKey" LostKeyboardFocus="CommitBound"/>
-                            <TextBlock Text="至" VerticalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
-                            <TextBox x:Name="EndSec" Width="84" TextAlignment="Center" VerticalContentAlignment="Center" Margin="4,0" ToolTip="终点，可输入秒数或 时:分:秒" PreviewKeyDown="BoundKey" LostKeyboardFocus="CommitBound"/>
-                            <Button Content="设为终点" Click="MarkOut" Style="{StaticResource EditButton}"/>
-                            <TextBlock x:Name="LengthLabel" Margin="6,0" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource MacAccentTextBrush}"/>
-                        </WrapPanel>
-                        <TextBlock Name="RangeHint" Visibility="Collapsed" Margin="4,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MacTextPrimaryBrush}" FontSize="12"/>
-                    </StackPanel>
+                    <Thumb Style="{StaticResource SideGrip}" DockPanel.Dock="Left" Width="10" Cursor="SizeWE" DragDelta="ResizeSide" DragCompleted="SaveLayout" Tag="left" ToolTip="拖动调整素材栏宽度" Background="Transparent"/>
+                    <Grid>
+                    <Border Name="StartEditing" Style="{StaticResource WorkspaceCard}" Visibility="Collapsed">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8">
+                            <Path Width="38" Height="34" Stretch="Uniform" Stroke="{DynamicResource MacAccentTextBrush}" StrokeThickness="2" StrokeLineJoin="Round" Data="M6,3 H34 Q38,3 38,7 V25 Q38,29 34,29 H6 Q2,29 2,25 V7 Q2,3 6,3 Z M17,10 L26,16 L17,22 Z M12,35 H28"/>
+                            <TextBlock Text="选择视频开始剪辑" Style="{StaticResource EditHeading}" HorizontalAlignment="Center" Margin="0,12,0,5"/>
+                            <TextBlock Style="{StaticResource EditHint}" Text="也可以从右侧选录播场次" HorizontalAlignment="Center"/>
+                            <WrapPanel HorizontalAlignment="Center" Margin="0,12,0,0">
+                                <Button Style="{StaticResource MacAccentButtonStyle}" Padding="12,5" Content="打开视频" Click="ImportVideo"/>
+                                <Button Style="{StaticResource EditButton}" Margin="8,0,0,0" Padding="12,5" Content="最近草稿" Click="OpenRecent"/>
+                            </WrapPanel>
+                        </StackPanel>
                     </Border>
+                    <Border Name="PreviewHost" Background="Black">
                     <vlc:VideoView x:Name="EditSurface" Background="Black" SnapsToDevicePixels="True">
                         <Grid Background="#02000000" MouseLeftButtonUp="TogglePreview" Name="PreviewArea" AllowDrop="True" PreviewDragOver="AssetOver" PreviewDrop="AssetDrop">
-                            <TextBlock Name="LiveCommentPreview" Foreground="White" Margin="20" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Top" IsHitTestVisible="False">
-                                <TextBlock.Effect><DropShadowEffect Color="Black" BlurRadius="4" ShadowDepth="1" Opacity="0.95"/></TextBlock.Effect>
-                            </TextBlock>
+                            <Canvas Name="LiveCommentPreview" ClipToBounds="True" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Top"/>
                             <local:LayerCanvas x:Name="Layers"/>
                             <Border x:Name="ScrubBadge" IsHitTestVisible="False" Visibility="Collapsed" Background="#C51B1B21" Padding="12,5" CornerRadius="7" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,12">
                                 <TextBlock x:Name="ScrubTime" FontFamily="Consolas" Foreground="White" FontSize="16"/>
                             </Border>
                         </Grid>
                     </vlc:VideoView>
+                    </Border></Grid>
                 </DockPanel>
-                <Border Grid.Column="1" Grid.Row="1" Style="{StaticResource EditCard}"><DockPanel>
+                <Border Name="EditorSidebar" Grid.Column="1" Grid.Row="1" Style="{StaticResource EditCard}"><DockPanel>
                     <StackPanel x:Name="ClipTransfer" DockPanel.Dock="Bottom" Visibility="Collapsed" Margin="14,8,14,12">
                         <TextBlock x:Name="ClipStage" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
                         <ProgressBar x:Name="ClipProgress" Margin="0,7,0,0" Maximum="100" Style="{StaticResource MacProgressBarStyle}"/>
                     </StackPanel>
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource MacSeparatorBrush}" BorderThickness="0,1,0,0" Padding="13,8,13,9">
+                    <StackPanel Name="ActionPanel">
+                        <TextBlock x:Name="ClipHint" FontSize="12" MaxHeight="52" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Margin="0,2,0,6" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                        <TextBlock Name="OutputInfo" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource MacAccentTextBrush}" Margin="0,0,0,4"/>
+                        <CheckBox Name="RunBehind" Content="后台导出，继续剪辑" Margin="0,2,0,4" Visibility="{Binding ElementName=Export, Path=Visibility}" ToolTip="按当前状态排队，前往任务中心看进度"/>
+                        <Button x:Name="Export" Content="导出到本地" Click="ExportClips" HorizontalAlignment="Stretch" Style="{StaticResource MacAccentButtonStyle}" Margin="0,4"/>
+                        <Button x:Name="CancelExport" Content="取消导出" Click="CancelClipExport" HorizontalAlignment="Stretch" Visibility="Collapsed" Style="{StaticResource EditButton}"/>
+                        <Button x:Name="PublishClip" Visibility="Collapsed" Content="核对并投稿" Click="ExportClips" HorizontalAlignment="Stretch" Style="{StaticResource MacAccentButtonStyle}" Margin="0,4"/>
+                    </StackPanel></Border>
+                <Grid>
+                <ScrollViewer Name="CaptionPane" VerticalScrollBarVisibility="Auto" Visibility="Collapsed" IsEnabled="{Binding ElementName=LayerBar,Path=IsEnabled}">
+                    <StackPanel Margin="13,9,13,14" TextBlock.Foreground="{DynamicResource MacTextPrimaryBrush}">
+                        <DockPanel>
+                            <Button Style="{StaticResource EditButton}" Content="返回剪辑" Click="CloseCaptions" DockPanel.Dock="Right"/>
+                            <TextBlock Text="语音字幕" Style="{StaticResource EditHeading}"/>
+                        </DockPanel>
+                        <TextBlock Text="识别选段后会新增一条字幕轨。" Style="{StaticResource EditHint}" TextWrapping="Wrap" Margin="0,4"/>
+                        <UniformGrid Columns="2">
+                            <Button Style="{StaticResource EditButton}" Content="识别选段" Click="TranscribeRange" Name="Transcribe"/>
+                            <Button Style="{StaticResource EditButton}" Content="手动加一句" Click="NewCue" Name="ManualCue"/>
+                        </UniformGrid>
+                        <CheckBox Content="尝试区分说话人" Name="DetectVoices" ToolTip="用已有声纹尝试标注贝拉、嘉然和乃琳。短于两秒的句子请手动填名字"/>
+                        <TextBlock Name="CaptionStatus" TextWrapping="Wrap" Style="{StaticResource EditHint}" Margin="0,3"/>
+                        <StackPanel Name="ConvertPanel" Visibility="Collapsed">
+                            <TextBlock Text="转为可编辑文字后会重新排版，原有特效不保留。可撤销，原文件不变。" Style="{StaticResource EditHint}" TextWrapping="Wrap" Margin="0,4"/>
+                            <Button Style="{StaticResource EditButton}" Content="编辑选中的字幕文件" Click="EditImported" />
+                        </StackPanel>
+                        <StackPanel Name="CuePanel" Visibility="Collapsed">
+                            <Expander Header="时间校准与字幕导出" Name="CaptionTools" Margin="0,2,0,4">
+                                <StackPanel Margin="0,5,0,4">
+                                    <TextBlock Text="整轨调整（秒）" Style="{StaticResource EditHint}" Margin="0,0,0,3"/>
+                                    <UniformGrid Columns="3">
+                                        <Button Style="{StaticResource EditButton}" Tag="earlier" Name="CaptionEarlier" Content="提前" Click="ShiftCaptions"/>
+                                        <TextBox Name="CaptionStep" Text="0.5" MaxLength="12" TextAlignment="Center" Margin="2,2" Padding="2" AutomationProperties.Name="整轨调整秒数"/>
+                                        <Button Style="{StaticResource EditButton}" Tag="later" Name="CaptionLater" Content="延后" Click="ShiftCaptions"/>
+                                    </UniformGrid>
+                                    <Button Style="{StaticResource EditButton}" Tag="align" Name="CaptionAlign" Content="本句对齐播放头" Click="ShiftCaptions" ToolTip="将选中句的开头移到当前画面，整轨一起移动"/>
+                                    <ComboBox Name="CaptionScope" SelectedIndex="1" HorizontalAlignment="Stretch" Margin="0,6,0,3" AutomationProperties.Name="字幕导出范围">
+                                        <ComboBoxItem Content="原片时间"/>
+                                        <ComboBoxItem Content="当前选段 · 从零开始"/>
+                                        <ComboBoxItem Content="按列表顺序拼接"/>
+                                    </ComboBox>
+                                    <UniformGrid Columns="2">
+                                        <Button Style="{StaticResource EditButton}" Content="导出 SRT" Tag="srt" Click="ExportCaptions" ToolTip="只保存当前轨的时间和文字"/>
+                                        <Button Style="{StaticResource EditButton}" Content="导出 ASS" Tag="ass" Click="ExportCaptions" ToolTip="保存当前轨的样式、位置和逐字高亮"/>
+                                    </UniformGrid>
+                                    <TextBlock Text="只导出当前字幕轨，保留原文件。" Style="{StaticResource EditHint}" TextWrapping="Wrap" Margin="0,3"/>
+                                </StackPanel>
+                            </Expander>
+                            <Border Background="{DynamicResource MacHoverBrush}" CornerRadius="8" Padding="4" Margin="0,5">
+                                <ListBox Name="CueList" MaxHeight="145" Style="{StaticResource EditList}" SelectionChanged="ChooseCue">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel>
+                                                <TextBlock Text="{Binding Time}" VerticalAlignment="Center" Foreground="{DynamicResource MacAccentTextBrush}" Margin="0,0,6,0" FontSize="12"/>
+                                                <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Border>
+                            <TextBox Name="CueText" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="53" MaxHeight="105" VerticalScrollBarVisibility="Auto" MaxLength="600" TextChanged="CueChanged" AutomationProperties.Name="字幕内容"/>
+                            <TextBlock Text="开始与结束时间（原视频）" Style="{StaticResource EditHint}" TextWrapping="Wrap" Margin="0,4"/>
+                            <UniformGrid Columns="2">
+                                <TextBox Name="CueStart" Margin="0,0,2,0" TextChanged="CueChanged" AutomationProperties.Name="字幕开始"/>
+                                <TextBox Name="CueEnd" Margin="2,0,0,0" TextChanged="CueChanged" AutomationProperties.Name="字幕结束"/>
+                            </UniformGrid>
+                            <TextBlock Text="说话人和本句颜色" Style="{StaticResource EditHint}" TextWrapping="Wrap" Margin="0,4"/>
+                            <UniformGrid Columns="2">
+                                <TextBox Name="CueSpeaker" MaxLength="32" Margin="0,0,3,0" TextChanged="CueChanged" ToolTip="可以留空，同名自动同色" AutomationProperties.Name="说话人"/>
+                                <ComboBox Name="CueColor" SelectedIndex="0" HorizontalContentAlignment="Stretch" SelectionChanged="CueChanged" AutomationProperties.Name="本句颜色">
+                                    <ComboBoxItem Content="自动"/><ComboBoxItem Content="白色"/><ComboBoxItem Content="粉色"/><ComboBoxItem Content="天蓝"/><ComboBoxItem Content="暖黄"/><ComboBoxItem Content="薄荷"/><ComboBoxItem Content="淡紫"/>
+                                </ComboBox>
+                            </UniformGrid>
+                            <UniformGrid Columns="3" Margin="0,4">
+                                <Button Style="{StaticResource EditButton}" Content="应用" Click="SaveCue" /><Button Style="{StaticResource EditButton}" Content="试听" Click="ListenCue" /><Button Style="{StaticResource EditButton}" Content="删除" Click="DeleteCue" />
+                            </UniformGrid>
+                            <TextBlock Name="CueWarning" TextWrapping="Wrap" Foreground="{DynamicResource MacAccentTextBrush}" FontSize="12" Margin="0,2"/>
+                            <Expander Header="整轨样式" Margin="0,4">
+                                <StackPanel Margin="0,4">
+                                    <ComboBox Name="CueStyle" SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.Name="字幕样式" SelectionChanged="BookStyleChanged">
+                                        <ComboBoxItem Content="经典描边"/><ComboBoxItem Content="半透明底"/><ComboBoxItem Content="加粗阴影"/>
+                                    </ComboBox>
+                                    <DockPanel Margin="0,5,0,0">
+                                        <TextBlock Text="{Binding ElementName=CueSize,Path=Value,StringFormat='字号 {0:0}'}" Margin="0,0,6,0"/>
+                                        <Slider Name="CueSize" Minimum="30" Maximum="90" Value="54" TickFrequency="2" IsSnapToTickEnabled="True" Style="{StaticResource MacSliderStyle}" ValueChanged="BookStyleChanged"/>
+                                    </DockPanel>
+                                    <WrapPanel>
+                                        <CheckBox Name="ColorVoices" Content="多人配色" Click="BookStyleChanged" IsChecked="True" Margin="0,0,8,0"/>
+                                        <CheckBox Name="ShowVoices" Content="显示名字" Click="BookStyleChanged"/>
+                                    </WrapPanel>
+                                    <CheckBox Name="GlowWords" Content="逐字高亮" Click="BookStyleChanged" ToolTip="按每句时长均分字速，非逐字语音对齐"/>
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                        <Expander Header="专属词库" Margin="0,5">
+                            <StackPanel>
+                                <TextBlock Text="每行一组，例如 家然=嘉然。识别时自动替换，点保存可跨工程使用。" Style="{StaticResource EditHint}" TextWrapping="Wrap" Margin="0,4"/>
+                                <TextBox Name="CorrectionText" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="74" MaxHeight="180" VerticalScrollBarVisibility="Auto" MaxLength="4096" AutomationProperties.Name="词库内容"/>
+                                <UniformGrid Columns="2">
+                                    <Button Style="{StaticResource EditButton}" Content="保存词库" Click="SaveCorrections" /><Button Style="{StaticResource EditButton}" Content="应用到整轨" Click="ReplaceWords" />
+                                </UniformGrid>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </ScrollViewer>
+                <ScrollViewer Name="OptionsScroll" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="14,10,14,16" TextBlock.Foreground="{DynamicResource MacTextPrimaryBrush}">
-                        <TextBlock Text="剪辑与导出" Style="{StaticResource EditHeading}" Margin="0,0,0,7"/>
-                        <TextBlock x:Name="LiveName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Name="Guide" Text="选段与导出" TextWrapping="Wrap" Style="{StaticResource EditHeading}" Margin="0,0,0,7"/>
+                        <TextBlock ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" x:Name="LiveName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                         <ComboBox x:Name="Sessions" Visibility="Collapsed" SelectionChanged="SelectSession" Margin="0,8,0,6" MaxDropDownHeight="360" HorizontalContentAlignment="Left"/>
                         <StackPanel Name="ClipOptions">
+                        <TextBlock Text="从播放位置往前选" Style="{StaticResource EditHint}" Margin="0,9,0,2"/>
+                        <UniformGrid Columns="3">
+                            <Button Content="30 秒" Tag="30" Click="LookBack" Style="{StaticResource EditButton}"/>
+                            <Button Content="1 分钟" Tag="60" Click="LookBack" Style="{StaticResource EditButton}"/>
+                            <Button Content="3 分钟" Tag="180" Click="LookBack" Style="{StaticResource EditButton}"/>
+                        </UniformGrid>
+                        <StackPanel Name="AdvancedTools">
+                        <CheckBox Name="SnapEnabled" IsChecked="True" Click="SnapClick" Content="磁吸对齐" Margin="0,8,0,0" ToolTip="吸附选段、播放头、图层边界及画面中心。按住 Shift 暂时关闭"/>
                         <UniformGrid Columns="2" Margin="0,9,0,4">
                             <Button Name="ScanButton" Content="精华标签" Click="ScanHighlights" Style="{StaticResource EditButton}"/>
-                            <Button Content="标记此刻" Click="BookmarkMoment" Style="{StaticResource EditButton}"/>
+                            <Button Name="MarkButton" Content="标记此刻" Click="BookmarkMoment" Style="{StaticResource EditButton}"/>
                         </UniformGrid>
                         <TextBlock Name="HeatHint" Text="开启后本地分析语音和弹幕，选择标签不会改变播放位置。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
                         <TextBlock Name="SpeechStatus" TextWrapping="Wrap" FontSize="12" Margin="0,3" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                        <Expander Header="找片段与查重" Name="Finder" Margin="0,6">
+                            <StackPanel Margin="0,5">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="搜台词" Click="FindSpeech" Style="{StaticResource EditButton}" IsDefault="False"/>
+                                    <TextBox Name="FindText" KeyDown="SpeechKey" MaxLength="90" VerticalContentAlignment="Center" ToolTip="搜索精华分析和已识别字幕的文字，回车查找" AutomationProperties.Name="台词关键词"/>
+                                </DockPanel>
+                                <UniformGrid Columns="2" Margin="0,5">
+                                    <ComboBox Name="FindType" SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.Name="推荐分类">
+                                        <ComboBoxItem Content="全部"/><ComboBoxItem Content="搞笑"/><ComboBoxItem Content="互动"/><ComboBoxItem Content="歌舞"/><ComboBoxItem Content="温情"/><ComboBoxItem Content="其他"/>
+                                    </ComboBox>
+                                    <Button Content="推荐片段" Click="Recommend" Style="{StaticResource EditButton}"/>
+                                    <Button Name="ScanQuiet" Content="检测静音" Click="FindQuiet" Style="{StaticResource EditButton}" ToolTip="查找原片中至少两秒的低音量区间，不自动删除"/>
+                                    <Button Content="片段查重" Click="FindRepeated" Style="{StaticResource EditButton}" ToolTip="按时间重叠和已识别对白比较列表中的片段"/>
+                                </UniformGrid>
+                                <TextBlock Name="FindStatus" Text="可先识别选段，或点「精华标签」分析全片。" Style="{StaticResource EditHint}" TextWrapping="Wrap"/>
+                                <ListBox Name="Picks" MaxHeight="184" SelectionChanged="ChoosePick" Style="{StaticResource EditList}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+                                    <ListBox.ItemTemplate><DataTemplate><StackPanel Margin="2,3" ToolTip="{Binding Detail}">
+                                        <TextBlock Text="{Binding Title}" Foreground="{DynamicResource MacAccentTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="39" FontSize="12"/>
+                                    </StackPanel></DataTemplate></ListBox.ItemTemplate>
+                                </ListBox>
+                                <UniformGrid Columns="2"><Button Content="选中范围" Click="TakePick" Style="{StaticResource EditButton}"/><Button Content="加入片段" Tag="add" Click="TakePick" Style="{StaticResource EditButton}"/></UniformGrid>
+                            </StackPanel>
+                        </Expander>
                         <StackPanel Name="PeakPanel" Visibility="Collapsed">
                             <ListBox Name="PeakList" Margin="0,6" MaxHeight="235" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0">
                                 <ListBox.ItemTemplate>
@@ -222,22 +453,91 @@
                                 <Button Content="下一个" Click="NextMoment" Style="{StaticResource EditButton}"/>
                             </UniformGrid>
                         </StackPanel>
+                            <UniformGrid Rows="1" Margin="0,4">
+                                <Button Content="前后各补 5 秒" Click="ExtendContext" ToolTip="给当前选段前后各加 5 秒，已选中列表片段时同步更新" Style="{StaticResource EditButton}"/>
+                                <Button Content="标记直播此刻" Click="MarkLiveEdge" Name="LiveBookmark" ToolTip="标记正在直播的位置，不打断回看" Style="{StaticResource EditButton}"/>
+                            </UniformGrid>
+                            <Expander Header="弹幕热度与搜索" Name="ChatSearch" Expanded="OpenChatSearch" Margin="0,4,0,6">
+                                <StackPanel Margin="2,5">
+                                    <TextBlock Style="{StaticResource EditHint}" TextWrapping="Wrap" Text="青色柱越高，弹幕越多。双击结果可定位，搜索不会开启弹幕压制。"/>
+                                    <DockPanel Margin="0,7,0,4">
+                                        <Button Content="搜索" Click="FindChat" DockPanel.Dock="Right" Style="{StaticResource EditButton}"/>
+                                        <TextBox Name="QueryChat" KeyDown="QueryKey" MaxLength="100" ToolTip="输入关键词后按回车，留空查看全部" VerticalContentAlignment="Center" AutomationProperties.Name="搜索弹幕"/>
+                                    </DockPanel>
+                                    <WrapPanel>
+                                        <CheckBox Content="只找 SC" Name="SearchSC" Click="FindChat" Margin="0,2,8,2"/>
+                                        <CheckBox Content="已移除" Name="SearchRemoved" Click="FindChat" Margin="0,2"/>
+                                    </WrapPanel>
+                                    <TextBlock Name="MatchInfo" Style="{StaticResource EditHint}" TextWrapping="Wrap" Margin="0,4"/>
+                                    <ListBox Name="Matches" Style="{StaticResource EditList}" MaxHeight="166" DisplayMemberPath="Label" MouseDoubleClick="GoChat" SelectionChanged="MatchChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                                    <TextBlock Name="MatchDetail" TextWrapping="Wrap" MaxHeight="60" TextTrimming="CharacterEllipsis" ToolTip="{Binding RelativeSource={RelativeSource Self},Path=Text}" Style="{StaticResource EditHint}"/>
+                                    <UniformGrid Columns="2" Margin="0,3">
+                                        <Button Content="上一页" Click="MatchPage" Name="EarlierMatches" Tag="-1" Style="{StaticResource EditButton}"/><Button Content="下一页" Click="MatchPage" Name="LaterMatches" Tag="1" Style="{StaticResource EditButton}"/>
+                                        <Button Content="定位" Click="GoChat"  Style="{StaticResource EditButton}"/><Button Content="移除单条" Click="ToggleMessage" Name="RemoveChat" ToolTip="只影响本次剪辑，原文件不变" Style="{StaticResource EditButton}"/>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
                         <CheckBox Name="WithComments" Content="显示并压制弹幕" Click="CommentsClick" Margin="0,10,0,3"/>
+                        <Border Name="LiveChatOptions" Visibility="Collapsed" Background="{DynamicResource MacHoverBrush}" CornerRadius="8" Padding="10,8" Margin="0,3,0,6">
+                            <StackPanel>
+                                <CheckBox Name="CustomChat" Content="重新排版与过滤" Click="SwitchLayout" Margin="0,2" ToolTip="关闭时按本地 ASS 原样显示。开启后按文字重新排版，原样式和图形不会带入。"/>
+                                <StackPanel Name="LayoutControls">
+                                <UniformGrid Columns="3" Margin="0,4,0,8">
+                                    <Button Content="标准" Click="UseChatPreset" Tag="0" Style="{StaticResource EditButton}"/><Button Content="清爽" Click="UseChatPreset" Tag="1" Style="{StaticResource EditButton}"/><Button Content="热闹" Click="UseChatPreset" Tag="2" Style="{StaticResource EditButton}"/>
+                                </UniformGrid>
+                                <DockPanel>
+                                    <TextBlock Text="顶部显示范围"/>
+                                    <TextBlock Text="{Binding ElementName=ChatArea,Path=Value,StringFormat={}{0:0}%}" TextAlignment="Right" FontWeight="SemiBold" Foreground="{DynamicResource MacAccentTextBrush}"/>
+                                </DockPanel>
+                                <Slider ValueChanged="StyleEdited" Name="ChatArea" Minimum="10" Maximum="100" Value="30" TickFrequency="10" IsSnapToTickEnabled="True" SmallChange="10" LargeChange="10" IsMoveToPointEnabled="True" Style="{StaticResource MacSliderStyle}" Margin="0,3,0,8" AutomationProperties.Name="顶部弹幕显示范围"/>
+                                <DockPanel>
+                                    <TextBlock Text="弹幕保留比例"/>
+                                    <TextBlock Text="{Binding ElementName=ChatDensity,Path=Value,StringFormat={}{0:0}%}" TextAlignment="Right" FontWeight="SemiBold" Foreground="{DynamicResource MacAccentTextBrush}"/>
+                                </DockPanel>
+                                <Slider ValueChanged="StyleEdited" Name="ChatDensity" Minimum="10" Maximum="100" Value="100" TickFrequency="10" IsSnapToTickEnabled="True" SmallChange="10" LargeChange="10" IsMoveToPointEnabled="True" Style="{StaticResource MacSliderStyle}" Margin="0,3,0,4" AutomationProperties.Name="弹幕保留比例"/>
+                                <TextBlock Text="自动防重叠，排满时跳过多余弹幕。" Style="{StaticResource EditHint}" TextWrapping="Wrap"/>
+                                <Expander Header="样式与过滤" Name="ChatStylePanel" Margin="0,6,0,0"><StackPanel>
+                                    <DockPanel Margin="0,5,0,0"><TextBlock Text="字号"/><TextBlock Text="{Binding ElementName=ChatSize,Path=Value,StringFormat={}{0:0}}" TextAlignment="Right" Foreground="{DynamicResource MacAccentTextBrush}"/></DockPanel>
+                                    <Slider Name="ChatSize" Minimum="28" Maximum="56" Value="40" TickFrequency="4" IsSnapToTickEnabled="True" ValueChanged="StyleEdited" Style="{StaticResource MacSliderStyle}" Margin="0,2,0,6" AutomationProperties.Name="字号"/>
+                                    <DockPanel Margin="0,5,0,0"><TextBlock Text="滚动速度"/><TextBlock Text="{Binding ElementName=ChatSpeed,Path=Value,StringFormat={}{0:0}}" TextAlignment="Right" Foreground="{DynamicResource MacAccentTextBrush}"/></DockPanel>
+                                    <Slider Name="ChatSpeed" Minimum="200" Maximum="400" Value="300" TickFrequency="100" IsSnapToTickEnabled="True" ValueChanged="StyleEdited" Style="{StaticResource MacSliderStyle}" Margin="0,2,0,6" AutomationProperties.Name="滚动速度"/>
+                                    <DockPanel Margin="0,5,0,0"><TextBlock Text="不透明度"/><TextBlock Text="{Binding ElementName=ChatOpacity,Path=Value,StringFormat={}{0:0}%}" TextAlignment="Right" Foreground="{DynamicResource MacAccentTextBrush}"/></DockPanel>
+                                    <Slider Name="ChatOpacity" Minimum="30" Maximum="100" Value="100" TickFrequency="10" IsSnapToTickEnabled="True" ValueChanged="StyleEdited" Style="{StaticResource MacSliderStyle}" Margin="0,2,0,6" AutomationProperties.Name="不透明度"/>
+                                    <CheckBox Name="ChatUnique" Content="5 秒内合并重复弹幕" Click="StyleEdited"/>
+                                    <WrapPanel>
+                                        <CheckBox Name="OnlySc" Content="仅 SC" Margin="0,2,8,2" Click="StyleEdited"/>
+                                        <CheckBox Name="HideSc" Content="隐藏 SC" Click="StyleEdited"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="屏蔽词，用逗号分隔" Style="{StaticResource EditHint}"/>
+                                    <TextBox Name="BlockWords" TextChanged="StyleEdited" MaxLength="200" Margin="0,4" AutomationProperties.Name="屏蔽词"/>
+                                    <UniformGrid Columns="2">
+                                        <Button Content="保存预设" Click="SaveChatPreset" ToolTip="保存当前样式和过滤条件，不含单条移除记录" Style="{StaticResource EditButton}"/><Button Content="我的预设" Click="UseChatPreset" Tag="3" Style="{StaticResource EditButton}"/>
+                                    </UniformGrid>
+                                </StackPanel></Expander>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <CheckBox Name="Portrait" Content="竖屏导出  9∶16" Margin="0,5,0,0" ToolTip="保留完整画面与字幕，上下用模糊背景填充。原片预览仍按原比例显示。" Click="PortraitChange"/>
+                        <TextBlock Text="1080 × 1920 · 居中保留原画，模糊填充背景" Visibility="Collapsed" TextWrapping="Wrap" Style="{StaticResource EditHint}" Name="PortraitHint"/>
                         <CheckBox Name="ExactFrames" Content="精确剪切" Margin="0,4" ToolTip="默认无弹幕、字幕和贴纸时直接复制，可能受关键帧限制。需要精确边界时开启。"/>
                         <TextBlock Name="CommentState" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
                         <Border Background="{DynamicResource MacHoverBrush}" Padding="3" CornerRadius="9" Margin="0,13,0,6"><UniformGrid Columns="2">
                             <RadioButton Name="SaveMode" Style="{StaticResource EditorMode}" Content="本地导出" IsChecked="True" Click="ModeClick"/>
-                            <RadioButton Name="SendMode" Style="{StaticResource EditorMode}" Content="上传投稿" Click="ModeClick"/>
+                            <RadioButton Name="SendMode" Style="{StaticResource EditorMode}" Content="B 站投稿" Click="ModeClick"/>
                         </UniformGrid></Border>
                         <StackPanel Name="PostFields" Visibility="Collapsed">
-                        <TextBlock Text="视频标题" Margin="0,14,0,5"/>
+                        <TextBlock Name="AccountHint" Margin="0,10,0,2" TextWrapping="Wrap" Style="{StaticResource EditHint}"/>
+                        <Button Content="根据选段起草投稿文案" Click="SuggestCopy" Style="{StaticResource EditButton}" ToolTip="根据已识别的对白或标记拟写，预览确认后才填入"/>
+                        <TextBlock Text="视频标题" Margin="0,10,0,5"/>
                         <TextBox x:Name="ClipTitle" MaxLength="80" TextAlignment="Center" VerticalContentAlignment="Center"/>
                         <TextBlock Text="简介" Margin="0,10,0,5"/>
                         <TextBox x:Name="ClipDescription" AcceptsReturn="True" TextWrapping="Wrap" Height="62" MaxLength="2000" VerticalScrollBarVisibility="Auto"/>
-                        <TextBlock Text="标签（逗号分隔）" Margin="0,10,0,5"/>
-                        <TextBox x:Name="ClipTags" TextAlignment="Left"/>
+                        <TextBlock Text="标签（最多 10 个，用逗号分隔）" Margin="0,10,0,5"/>
+                        <TextBox x:Name="ClipTags" MaxLength="4096" TextAlignment="Left"/>
                         <CheckBox Name="UseClipPlan" Content="导出后自动生成封面" IsChecked="True" Click="ChangeClipCover" Margin="0,10,0,4"/>
-                        <Button Content="编辑日常切片封面模板" Click="EditClipCover" Style="{StaticResource EditButton}"/>
+                        <Button Name="CoverTemplateButton" Content="编辑日常切片封面模板" Click="EditClipCover" Style="{StaticResource EditButton}"/>
+                        <Button Content="从选段挑选封面帧" Name="FrameChoices" Click="PickFrameGrid" Style="{StaticResource EditButton}" ToolTip="从当前起止点之间取六帧，可选择一张并加标题"/>
                         <Image Name="CoverPreview" MaxHeight="108" Margin="0,8" Stretch="Uniform"/>
                         <WrapPanel>
                             <Button Content="当前帧作封面" Click="FrameCover" Style="{StaticResource EditButton}"/>
@@ -247,11 +547,16 @@
                             <TextBlock Text="转载来源（本地视频）" Margin="0,8,0,4"/>
                             <TextBox Name="ClipSource" MaxLength="200" ToolTip="请填写实际来源或链接"/>
                         </StackPanel>
+                        <CheckBox Name="SchedulePost" Click="ScheduleChange" Content="定时开始上传" Margin="0,6"/>
+                        <StackPanel Name="ScheduleFields" Visibility="Collapsed">
+                            <TextBox Name="PostTime" MaxLength="16" AutomationProperties.Name="开始上传的本机日期时间"/>
+                            <TextBlock Style="{StaticResource EditHint}" TextWrapping="Wrap" Text="本机时间，按年-月-日 时:分填写。先导出并确认封面。请保持软件运行。退出后请到任务中心核对恢复。"/>
+                        </StackPanel>
                         <CheckBox Name="AuthorizePost" Margin="0,8"><TextBlock Text="已确认有权转载并公开投稿" TextWrapping="Wrap"/></CheckBox>
                         <CheckBox Name="RetryPost" Visibility="Collapsed"><TextBlock Text="已核对创作中心，确认上次未投稿" TextWrapping="Wrap"/></CheckBox>
                         </StackPanel>
                         </StackPanel>
-                        <Grid Margin="0,14,0,6"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <StackPanel Name="BatchTools"><Grid Margin="0,14,0,6"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
                             <Button Content="加入片段" Click="AddClip" HorizontalAlignment="Stretch" Style="{StaticResource EditButton}"/>
                             <Button Grid.Column="1" Content="移除选中" Click="RemoveClip" IsEnabled="{Binding ElementName=Segments,Path=HasItems}" HorizontalAlignment="Stretch" Style="{StaticResource EditButton}"/>
                         </Grid>
@@ -259,30 +564,40 @@
                         <Border.Style><Style TargetType="Border"><Style.Triggers>
                             <DataTrigger Binding="{Binding ElementName=Segments,Path=HasItems}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                         </Style.Triggers></Style></Border.Style>
-                        <ComboBox x:Name="Segments" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" SelectionChanged="ChooseSegment">
-                            <ComboBox.ItemTemplate>
+                        <ListBox x:Name="Segments" HorizontalContentAlignment="Stretch" Style="{StaticResource EditList}" MaxHeight="154" SelectionChanged="ChooseSegment">
+                            <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel Orientation="Horizontal" Margin="0,2">
-                                        <Image Width="46" Height="26" Stretch="UniformToFill" Source="{Binding Thumbnail}" Margin="0,0,6,0"/>
+                                        <Image Width="35" Height="22" Stretch="UniformToFill" Source="{Binding Thumbnail}" Margin="0,0,5,0"/>
                                         <TextBlock VerticalAlignment="Center" Text="{Binding Label}" FontFamily="Consolas" FontSize="12"/>
                                     </StackPanel>
                                 </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
                         </Border>
-                        <TextBlock Text="默认导出当前选段。加入多段后分别保存。" TextWrapping="Wrap" Margin="0,6" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                        <StackPanel Name="SequenceOptions" Visibility="Collapsed">
+                            <UniformGrid Columns="3">
+                                <Button Name="MoveEarlier" Content="上移" Tag="-1" Click="MoveSegment" Style="{StaticResource EditButton}"/>
+                                <Button Name="MoveLater" Content="下移" Tag="1" Click="MoveSegment" Style="{StaticResource EditButton}"/>
+                                <Button Content="新选段" Click="NewSegment" Style="{StaticResource EditButton}" ToolTip="退出已选片段的编辑，保留列表"/>
+                            </UniformGrid>
+                            <StackPanel Name="JoinOptions">
+                                <CheckBox Name="JoinParts" Content="按列表顺序拼成一条" Click="SequenceChanged" Margin="0,7,0,3"/>
+                                <CheckBox Name="FadeParts" Content="片段之间淡出再淡入" Click="SequenceChanged" Margin="0,3" ToolTip="衔接处音画淡出至黑场再淡入，单侧最长 0.25 秒，不缩短时长"/>
+                            </StackPanel>
+                        </StackPanel>
+                        <TextBlock Text="只导出列表中的片段。点选微调，点「新选段」另选范围。" TextWrapping="Wrap" Margin="0,6" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                        </StackPanel>
                         <DockPanel Visibility="{Binding Visibility, ElementName=Export}" IsEnabled="{Binding IsEnabled, ElementName=Export}" Margin="0,3">
                             <Button x:Name="ForgetExportFolder" DockPanel.Dock="Right" Content="取消记住" Style="{StaticResource EditButton}"
                                     Padding="6,3" Click="ForgetExportFolder_Click" ToolTip="下次导出时重新选择文件夹" Visibility="Collapsed"/>
                             <TextBlock x:Name="LocalFolderHint" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                                        Foreground="{DynamicResource MacTextSecondaryBrush}" Loaded="LocalFolderHint_Loaded"/>
                         </DockPanel>
-                        <Button x:Name="Export" Content="导出到本地" Click="ExportClips" HorizontalAlignment="Stretch" Style="{StaticResource MacAccentButtonStyle}" Margin="0,4"/>
-                        <Button x:Name="CancelExport" Content="取消导出" Click="CancelClipExport" HorizontalAlignment="Stretch" Visibility="Collapsed" Style="{StaticResource EditButton}"/>
-                        <Button x:Name="PublishClip" Visibility="Collapsed" Content="导出并确认投稿" Click="ExportClips" HorizontalAlignment="Stretch" Style="{StaticResource MacAccentButtonStyle}" Margin="0,4"/>
-                        <TextBlock x:Name="ClipHint" Margin="0,8" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+
                     </StackPanel>
                 </ScrollViewer>
+                </Grid>
                 </DockPanel></Border>
             </Grid>
         </Grid>

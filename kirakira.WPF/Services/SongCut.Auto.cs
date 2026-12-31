@@ -19,7 +19,7 @@ namespace kirakira.WPF.Services
         static readonly string Jobs=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             kirakiraVersion.ProfileName,"PerformanceJobs");
         static readonly ConcurrentDictionary<string,string> Notices=new ConcurrentDictionary<string,string>();
-        internal static string Notice(string source)=>Notices.TryGetValue(source,out var s)?s:"正在等待完整歌舞段";
+        internal static string Notice(string source)=>"持续检测中 · "+(Notices.TryGetValue(source,out var s)?s:"等待完整歌舞段");
         internal static bool IsLyricTask(string ass)=>ass!=null && ass.EndsWith(".kiralyrics.ass",StringComparison.OrdinalIgnoreCase);
         internal bool NeedsLyrics=>!SourceLyrics && Kind!="翻跳" && Kind!="舞蹈";
         internal static bool IsDance(string path)=>path!=null && path.EndsWith(".kiradance.mp4",StringComparison.OrdinalIgnoreCase);
@@ -69,9 +69,9 @@ namespace kirakira.WPF.Services
             if(Environment.GetEnvironmentVariable("KIRAKIRA_NO_BACKGROUND_TASKS")=="1" || !VideoCompressSettings.Current.AutoPerformances || !room.Recording || string.IsNullOrEmpty(path) ||
                 Room(path)=="" || !Following.TryAdd(path,0)) return;
             _=Task.Run(async ()=>{
+                var scan=new LiveScan();
                 try
                 {
-                    var scan=new LiveScan();
                     var ct=CancellationToken.None;
                     string dir=Path.Combine(Path.GetDirectoryName(path),"歌舞切片",Path.GetFileNameWithoutExtension(path));
                     while(VideoCompressSettings.Current.AutoPerformances)
@@ -92,8 +92,13 @@ namespace kirakira.WPF.Services
                                     if(!cut.Register(path,stem)){scan.Accept(cut);continue;}
                                     var raw=stem+".mp4";
                                     Notices[path]="提取片段 "+cut;
-                                    try{if(!File.Exists(raw)) cut.Export(path,raw,ct,true,true);
-                                    await cut.Prepare(path,raw,stem,ct);}catch(Exception ex){cut.Mark("分析失败 · "+ex.Message,File.Exists(raw));throw;}
+                                    try{
+                                        if(!File.Exists(raw)) cut.Export(path,raw,ct,true,true);
+                                        scan.QueueAnalysis(cut,path,raw,stem,ct);
+                                    }catch(Exception ex){
+                                        cut.Mark("提取失败 · "+ex.Message,File.Exists(raw));
+                                        Log.Warning(ex,"歌舞切片提取失败，继续检测 {Path}",stem);
+                                    }
                                 }
                                 scan.Accept(cut);
                             }
@@ -107,7 +112,10 @@ namespace kirakira.WPF.Services
                         await Task.Delay(12000);
                     }
                 }
-                finally { Following.TryRemove(path,out _); Notices.TryRemove(path,out _); }
+                finally {
+                    await scan.PendingWork.ConfigureAwait(false);
+                    Following.TryRemove(path,out _); Notices.TryRemove(path,out _);
+                }
             });
         }
 
@@ -131,7 +139,7 @@ namespace kirakira.WPF.Services
             }catch(Exception e) when(!ct.IsCancellationRequested){Log.Debug(e,"Outro frame check failed");return false;}
         }
 
-        async Task Prepare(string source,string raw,string stem,CancellationToken ct,bool manual=false,bool online=false,string key="")
+        async Task Prepare(string source,string raw,string stem,CancellationToken ct,bool manual=false,bool online=false,string key="",long autoOwner=0)
         {
             string room=Room(source);
             var config=VideoCompressSettings.Current;
@@ -181,6 +189,7 @@ namespace kirakira.WPF.Services
             SaveReview(source,stem,ass,ct);
             if(supportedLines>0)Recognition+=" · 复听 "+string.Join(", ",assistedAt.Select(t=>TimeSpan.FromMilliseconds(t*10).ToString(@"mm\:ss")));
             if(IsFollowing(source) && !manual && RecordingGroupTagService.Load(Path.GetDirectoryName(source))==null && Multi(source)){Review("等待下播后核对多人标签");return;}
+            if(localLevelCandidate){Review("低音量补检片段，请核对");return;}
             if(ReviewVoice || Conflicting || Kind=="待确认" || Kind=="演唱"){Review("表演类型待核对");return;}
             if(CastIssue!=""){Review(CastIssue);return;}
             if(string.IsNullOrWhiteSpace(Cast)){Review("待核对表演者");return;}
@@ -193,12 +202,14 @@ namespace kirakira.WPF.Services
             { Review("需要核对曲名、歌词或表演类型"); return; }
             var duration=MediaProbe.Probe(raw)?.DurationSec??0;
             if(Math.Abs(duration-(End-Start))>2) {Review("片段时长异常");return;}
-            if(manual || !config.AutoPerformances || Regex.IsMatch(source,"游戏|主线|看视频|一起看|谁是卧底|鉴赏|观影") || (config.PublishPerformances && (UserSessionStore.Load()?.Uid??0)<=0)){
+            // Manual imports require an explicit grant for this batch and the same signed-in account.
+            if((manual && (!online || !config.PublishPerformances || !SameOwner(autoOwner) || room=="")) ||
+                !config.AutoPerformances || Regex.IsMatch(source,"游戏|主线|看视频|一起看|谁是卧底|鉴赏|观影") || (config.PublishPerformances && (UserSessionStore.Load()?.Uid??0)<=0)){
                 Review("已识别，等待确认");return;
             }
-            await QueueClip(source,raw,stem,ass,false,config.PublishPerformances);
+            await QueueClip(source,raw,stem,ass,false,config.PublishPerformances,autoOwner);
         }
-        async Task QueueClip(string source,string raw,string stem,string ass,bool manual,bool upload)
+        async Task QueueClip(string source,string raw,string stem,string ass,bool manual,bool upload,long autoOwner=0)
         {
             var config=VideoCompressSettings.Current;
             var meta=Metadata(source,Track,Kind,Cast);
@@ -216,7 +227,7 @@ namespace kirakira.WPF.Services
             }
             Directory.CreateDirectory(Jobs);
             var job=new PerformanceJob { Cast=Cast, Direct=IsCaptioned(raw), Meta=meta, Input=raw, Subtitle=subtitle, Track=Track, Kind=Kind,
-                Source=source, OwnerUid=UserSessionStore.Load()?.Uid??0, Manual=manual, Upload=upload, Created=File.GetLastWriteTimeUtc(raw).Ticks };
+                Source=source, OwnerUid=autoOwner>0?autoOwner:(UserSessionStore.Load()?.Uid??0), Manual=manual, Upload=upload, Created=File.GetLastWriteTimeUtc(raw).Ticks };
             Saved=raw;PreparedAss=subtitle;CaptionLayer=null;
             Mark(upload?"排队压制 · 完成后投稿":"排队压制");
             var manifest=JobPath(raw);

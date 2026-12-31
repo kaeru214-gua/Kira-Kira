@@ -32,15 +32,44 @@ namespace kirakira.WPF.Pages
         private double? seekPending;
         private DateTime seekAfter;
         private bool resumeAfterDrag;
+        int originalDelayMs,dragAudioStart;
+        double audioGrabX;
+        internal static int DragOffset(int initial,double dx,double span,double width)=>
+            (int)Math.Round(Math.Max(-10000,Math.Min(10000,initial+dx*1000*span/Math.Max(1,width))));
+        void SetAudioOffset(int ms,bool apply){
+            originalDelayMs=Math.Max(-10000,Math.Min(10000,ms));
+            AudioOffset.Content=originalDelayMs==0?"对齐 0 ms":originalDelayMs.ToString("+0;-0")+" ms";
+            Canvas.SetLeft(Wave,Track.ActualWidth*(waveOrigin+originalDelayMs/1000d-Pan.Value)/SpanSeconds);
+            if(!apply)return;
+            StopAudioSample();
+            if(previewPlayer!=null)previewPlayer.SetAudioDelay(originalDelayMs*1000L);
+            StopWave();RequestWave();
+        }
+        void NudgeSound(object sender,RoutedEventArgs e){
+            if(exporting||source.Duration<=0)return;
+            int delta=int.Parse((string)((Button)sender).Tag,CultureInfo.InvariantCulture);
+            SetAudioOffset(delta==0?0:originalDelayMs+delta,true);Checkpoint();
+        }
+        double lastOriginal=100;
+        void OriginalVolumeChanged(object sender,RoutedPropertyChangedEventArgs<double> e){
+            if(SourceMute==null)return;
+            if(e.NewValue>0)lastOriginal=e.NewValue;
+            SourceMute.Content=e.NewValue==0?"原声静音":$"原声 {e.NewValue:0}%";
+            if(OriginalVolume!=null)SetEditVolume(editVolume);
+        }
+        void ToggleSourceMute(object sender,RoutedEventArgs e){
+            OriginalVolume.Value=OriginalVolume.Value>0?0:lastOriginal;
+            Checkpoint();
+        }
         private int editVolume=60;
         private CancellationTokenSource? frameJob;
         private double stripSpan;
         private static string FineTime(double value)=>TimeSpan.FromSeconds(Math.Max(0,value)).ToString(@"hh\:mm\:ss\.fff");
         private void SetEditVolume(int value)
         {
-            editVolume=Math.Max(0,Math.Min(100,value));
-            if(previewPlayer!=null)previewPlayer.Volume=editVolume;
-            EditSound.Content=editVolume==0?"已静音":$"音量 {editVolume}%";
+            StopAudioSample();editVolume=Math.Max(0,Math.Min(100,value));
+            if(previewPlayer!=null)previewPlayer.Volume=(int)Math.Round(editVolume*OriginalVolume.Value/100);
+            EditSound.Content=editVolume==0?"试听静音":$"试听 {editVolume}%";
         }
         private void EditVolumeWheel(object sender,MouseWheelEventArgs e)
         {
@@ -61,6 +90,7 @@ namespace kirakira.WPF.Pages
 
         private void StopFilmstrip()
         {
+            StopWave();
             frameJob?.Cancel();
             frameJob?.Dispose();
             frameJob=null;
@@ -127,6 +157,7 @@ namespace kirakira.WPF.Pages
             [Newtonsoft.Json.JsonIgnore] public System.Windows.Media.ImageSource? Thumbnail {get;private set;}
             [Newtonsoft.Json.JsonIgnore] public string Label=>ToString();
             public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+            private static readonly SemaphoreSlim frameSlots=new(2,2);
             private int version;
             public async void UpdateImage(string path,CancellationToken token)
             {
@@ -136,9 +167,13 @@ namespace kirakira.WPF.Pages
                     await Task.Delay(240,token);
                     if(job!=version)return;
                     var pos=(Start+End)/2;
-                    var image=await Task.Run(()=>ClipFrame(path,pos,token),token);
-                    if(job!=version || token.IsCancellationRequested)return;
-                    Thumbnail=image;
+                    await frameSlots.WaitAsync(token);
+                    try{
+                        if(job!=version)return;
+                        var image=await Task.Run(()=>ClipFrame(path,pos,token),token);
+                        if(job!=version || token.IsCancellationRequested)return;
+                        Thumbnail=image;
+                    }finally{frameSlots.Release();}
                     PropertyChanged?.Invoke(this,new System.ComponentModel.PropertyChangedEventArgs(nameof(Thumbnail)));
                 }
                 catch(OperationCanceledException){}
@@ -150,16 +185,34 @@ namespace kirakira.WPF.Pages
         private void LayoutEditor()
         {
             if (Clips?.Visibility != Visibility.Visible) return;
-            var w = Math.Min(340, Math.Max(232, ActualWidth * .265));
-            LayerBar.Width=Math.Max(154,Math.Min(216,ActualWidth*.195));
+            FitTrack();
+            var space=Math.Max(0,ActualWidth-48);
+            var w=Math.Max(220,Math.Min(space*.38,sideWidth??Math.Min(340,Math.Max(238,ActualWidth*.265))));
+            LayerBar.Width=Math.Max(156,Math.Min(space-w-330,libraryWidth??Math.Min(216,ActualWidth*.195)));
+            // Leave the live monitor in its native top-right slot.
+            bool full=editingLocal && _playbackServer==null;
+            double barWidth=full?space:space-w;
+            Grid.SetColumnSpan(EditorHeader,full?2:1);
+            EditorHeader.Margin=new Thickness(0,0,full?0:10,0);
+            EditorSidebar.Margin=new Thickness(0,full?56:8,0,0);
+            RightGrip.Margin=new Thickness(-10,full?56:0,0,0);
+            EditorTitle.Visibility=barWidth>555?Visibility.Visible:Visibility.Collapsed;
+            SaveState.Visibility=barWidth>640?Visibility.Visible:Visibility.Collapsed;
             DetailWidth.Width = EditWidth.Width = new GridLength(w);
-            DetailHeight.Height = MiniHeight.Height = new GridLength(editingLocal && _playbackServer==null?0:Math.Min(w*9/16, ActualHeight*.32));
+            FitMonitor();
+        }
+        void FitMonitor(){
+            double room=Math.Max(0,ActualHeight-16-TimelineDock.ActualHeight);
+            var h=editingLocal && _playbackServer==null?0:
+                Math.Min(DetailWidth.Width.Value*9/16,Math.Max(54,room-234));
+            DetailHeight.Height=MiniHeight.Height=new GridLength(h);
         }
         private async void ShowClip(object sender, RoutedEventArgs e)
         {
             if(_selectedRoom!=null && !_selectedRoom.Streaming){await OpenTimeline(_selectedRoom.RoomConfig.RoomId);return;}
             if (_selectedRoom == null || _playbackServer == null || editSession != null) return;
             fromTools=false;
+            ShowEditorStart(false);
             EditorTitle.Text="直播剪辑";CloseEditor.Content="返回直播";
             CleanOptions();
             editSessionId=Guid.NewGuid().ToString("N");
@@ -182,6 +235,7 @@ namespace kirakira.WPF.Pages
             else
             {
                 previewTimer.Stop();
+                StopSounds();
                 if (previewPlayer?.IsPlaying==true) previewPlayer.SetPause(true);
             }
         }
@@ -196,6 +250,7 @@ namespace kirakira.WPF.Pages
         }
         private void ReleasePreview()
         {
+            StopAudioSample();StopSounds();lastCrop="";attachedAss=false;
             StopFilmstrip();
             ScrubBadge.Visibility=Visibility.Collapsed;
             var old = previewPlayer;
@@ -206,7 +261,7 @@ namespace kirakira.WPF.Pages
             previewPlayer=null;
             editEngine=null;
             seekPending=null;
-            rangePlaying=false;
+            rangePlaying=false;cueStop=null;
             _ = Task.Run(() => {
                 try { old?.Stop(); }
                 finally { old?.Dispose(); engine?.Dispose(); RemoveSnapshot(input); }
@@ -215,6 +270,7 @@ namespace kirakira.WPF.Pages
         private void CloseClip()
         {
             if (editSession == null) return;
+            FinishProject();ResetProxy();
             ResetExport();
             revision++;
             grip=0;
@@ -239,6 +295,7 @@ namespace kirakira.WPF.Pages
             Clips.Visibility=Visibility.Collapsed;
             Grid.SetColumn(PlayerHost,0);
             Grid.SetRowSpan(PlayerHost,2);
+            requested=null;
             EditWidth.Width=MiniHeight.Height=new GridLength(0);
             Live?.EditMode(false);
             _=Task.Run(async ()=>{
@@ -253,6 +310,7 @@ namespace kirakira.WPF.Pages
             });
         }
         private void HideClips(object sender,RoutedEventArgs e){
+            if(songEdit!=null){Window.GetWindow(this)?.Close();return;}
             bool tools=editingLocal&&fromTools;
             CloseClip();
             if(tools)RootPage.Current?.NavigateToPage("ToolboxHomePage");
@@ -275,8 +333,9 @@ namespace kirakira.WPF.Pages
                 if (revision!=req) { RemoveSnapshot(next); return; }
                 if (next.Duration < 1) { RemoveSnapshot(next); throw new InvalidOperationException("缓存不足，请稍后更新范围"); }
                 bool keep=source.Duration>0 && next.Dvr==source.Dvr && (next.Dvr || source.Path==next.Path) && next.Duration>=right;
+                if(!keep){FinishProject();ClearMoments();ClearComments();removedChat.Clear();}
                 ReleasePreview();
-                if(!keep)ClearMoments();
+                ShowEditorStart(false);
                 source=next;
                 loadedDuration=source.Duration;
                 if (!keep)
@@ -285,9 +344,13 @@ namespace kirakira.WPF.Pages
                     right=Math.Floor(source.Duration);
                     left=editingLocal?0:Math.Max(0,right-30);
                     if(editingLocal)right=Math.Min(30,source.Duration);
+                    if(songEdit!=null){
+                        left=songEdit.Begin;right=Math.Min(songEdit.End,source.Duration);
+                        if(left>=right){source=default;throw new InvalidOperationException("原片长度已变化，请重新识别。");}
+                    }
                     cursor=left;
                 }
-                if(!keep){Zoom.Value=Pan.Value=0;fps=0;RangeMessage();}
+                if(!keep){Zoom.Value=Pan.Value=0;fps=0;Layers.Aspect=16d/9;RangeMessage();}
                 _=ReadRate(next.Path,req);
                 DrawScale();
                 Bounds();
@@ -295,7 +358,7 @@ namespace kirakira.WPF.Pages
                 editEngine=PlaybackEffects.Current.CreateEngine("--no-video-title-show","--quiet","--avcodec-threads=2");
                 previewPlayer=new MediaPlayer(editEngine);
                 EditSurface.MediaPlayer=previewPlayer;
-                using var media=new Media(editEngine,source.Path,FromType.FromPath);
+                using var media=new Media(editEngine,PreviewInput,FromType.FromPath);
                 PlaybackEffects.Current.Configure(previewPlayer);
                 // The editor owns subtitle selection. Auto-detected tracks would not appear in the export.
                 media.AddOption(":no-sub-autodetect-file");
@@ -307,10 +370,12 @@ namespace kirakira.WPF.Pages
                 previewTimer.Start();
                 ClipHint.Text=(editingLocal?"本地录播":source.Dvr ? "回放缓存" : "当前录制文件")+"  ·  "+Stamp(source.Duration)+"\n拖动手柄调整选段，拖动画面条定位。拖动时静音，松开后恢复。";
                 WithComments.IsEnabled=PublishClip.IsEnabled=Export.IsEnabled=true;
-                if(WithComments.IsChecked==true){
-                    if(keep && LiveComments)CommentState.Text="继续收集实时弹幕";
-                    else CommentsClick(this,new RoutedEventArgs());
+                if(!keep){
+                    if(songEdit!=null)ApplySongSelection();
+                    BeginProject();
                 }
+                if(req!=revision)return;
+                if(WithComments.IsChecked==true||ChatSearch.IsExpanded)CommentsClick(this,new RoutedEventArgs());
             }
             catch(Exception ex)
             {
@@ -341,10 +406,13 @@ namespace kirakira.WPF.Pages
         {
             var p=previewPlayer;
             if (p==null || source.Duration<=0) return;
-            Layers.ShowTime(seekPending??(grip!=0 || (frameHold && !p.IsPlaying)?cursor:p.Time/1000d));
+            var displayTime=seekPending??(grip!=0 || (frameHold && !p.IsPlaying)?cursor:p.Time/1000d);
+            Layers.ShowTime(displayTime);
+            PreviewExtras(displayTime);
             UpdateLiveHeat();
-            if(LiveComments && WithComments.IsChecked==true)
-                LiveCommentPreview.Text=CommentsAt(p.Time/1000.0);
+            IndexChat();
+            if(ComposedChat && WithComments.IsChecked==true)
+                DrawLiveComments(displayTime);
             if (!exporting && grip==0 && source.Dvr && DateTime.UtcNow>=nextRangeCheck)
             {
                 nextRangeCheck=DateTime.UtcNow.AddSeconds(6);
@@ -361,6 +429,7 @@ namespace kirakira.WPF.Pages
                     DrawScale();
                 }
             }
+            if(grip!=4 && p.IsPlaying && p.AudioDelay!=originalDelayMs*1000L)p.SetAudioDelay(originalDelayMs*1000L);
             if (seekPending.HasValue)
             {
                 if (cursor>=loadedDuration && source.Duration>loadedDuration+.5 && grip==0 && !exporting)
@@ -383,9 +452,9 @@ namespace kirakira.WPF.Pages
             if (p.State==VLCState.Error) { ClipHint.Text="预览读取失败，请更新范围"; previewTimer.Stop(); return; }
             if (p.State==VLCState.Ended) cursor=loadedDuration;
             else if (p.Time>=0 && (!frameHold||p.IsPlaying)) cursor=Math.Min(source.Duration,p.Time/1000d);
-            if (p.IsPlaying && cursor >= (rangePlaying ? right : source.Duration))
+            if (p.IsPlaying && cursor >= (cueStop ?? (rangePlaying ? right : source.Duration)))
             {
-                p.SetPause(true); rangePlaying=false;
+                p.SetPause(true); rangePlaying=false;cueStop=null;
             }
             PreviewPlay.Content=p.IsPlaying ? "暂停" : "播放";
             DrawTrack();
@@ -394,8 +463,8 @@ namespace kirakira.WPF.Pages
         {
             var p=previewPlayer;
             if (p==null) return;
-            rangePlaying=false;
-            if (p.IsPlaying) p.SetPause(true);
+            rangePlaying=false;cueStop=null;
+            StopAudioSample();if (p.IsPlaying) p.SetPause(true);
             else { if (cursor>=source.Duration-.2 || p.State==VLCState.Ended) Seek(0); p.Play(); }
         }
         private void PlayRange(object sender,RoutedEventArgs e)
@@ -406,7 +475,7 @@ namespace kirakira.WPF.Pages
         }
         private void Seek(double t)
         {
-            rangePlaying=false;frameHold=false;
+            StopAudioSample();rangePlaying=false;cueStop=null;frameHold=false;
             cursor=Math.Max(0,Math.Min(source.Duration,t));
             seekPending=cursor;
             // Keep the latest target; pointer events must not push the next seek into the future.
@@ -421,6 +490,9 @@ namespace kirakira.WPF.Pages
                 var f=await Task.Run(()=>MediaProbe.Probe(path));
                 if(id!=revision || f==null)return;
                 fps=f.Fps;
+                var shown=proxyEnabled?await Task.Run(()=>MediaProbe.Probe(PreviewInput)):f;
+                if(id!=revision)return;
+                frameW=shown?.Width??0;frameH=shown?.Height??0;
                 Layers.Aspect=f.Height>0?(double)f.Width/f.Height:16d/9;
             }
             catch(Exception ex){logger.Debug(ex,"读取帧率失败");}
@@ -450,8 +522,10 @@ namespace kirakira.WPF.Pages
         private void TimelineResize(object sender,SizeChangedEventArgs e) { DrawScale(); DrawTrack(); PaintHeat(); }
         private void DrawScale()
         {
+            DrawLanes();
             if (source.Duration<=0 || Track.ActualWidth<=0) return;
             double w=Rail.Width=Track.ActualWidth;
+            WaveHandle.Width=w;WaveHandle.Height=Math.Max(0,TrackHost.Height-84);
             int count=Math.Max(4,Math.Min(22,(int)Math.Round(w/82)));
             var span=SpanSeconds;
             changingScale=true;
@@ -462,8 +536,10 @@ namespace kirakira.WPF.Pages
                 StopFilmstrip();
                 stripSpan=span;stripOffset=Pan.Value;
                 frameJob=CancellationTokenSource.CreateLinkedTokenSource(editSession.Token);
-                _=FillFilmstrip(source.Path,span,count,frameJob.Token,stripOffset);
+                _=FillFilmstrip(PreviewInput,span,count,frameJob.Token,stripOffset);
+                RequestWave();
             }
+            PaintWave();
             Marks.Children.Clear();
             // Do not stretch older samples over newly recorded time.
             Rail.Width=w*stripSpan/span;
@@ -472,7 +548,7 @@ namespace kirakira.WPF.Pages
             {
                 var label=new TextBlock {Text=span<60?FineTime(Pan.Value+span*i/n):Stamp(Pan.Value+span*i/n),FontSize=11};
                 label.SetResourceReference(TextBlock.ForegroundProperty,"MacTextSecondaryBrush");
-                Canvas.SetTop(label,61); Canvas.SetLeft(label,Math.Max(0,w-78)*i/n);
+                Canvas.SetTop(label,TrackHost.Height-23); Canvas.SetLeft(label,Math.Max(0,w-78)*i/n);
                 Marks.Children.Add(label);
             }
         }
@@ -494,6 +570,7 @@ namespace kirakira.WPF.Pages
             Canvas.SetLeft(InGrip,l-InGrip.Width);
             Canvas.SetLeft(OutGrip,r);
             Canvas.SetLeft(Head,(cursor-Pan.Value)*scale-1);
+            if(laneHead!=null)Canvas.SetLeft(laneHead,(cursor-Pan.Value)*Track.ActualWidth/SpanSeconds);
             if(grip!=0)ScrubTime.Text=(grip==1?"起点  ":grip==2?"终点  ":"")+FineTime(cursor);
             ClockLabel.Text=FineTime(cursor)+"  /  "+Stamp(source.Duration);
             LengthLabel.Text=$"{right-left:0.#} 秒";
@@ -505,11 +582,17 @@ namespace kirakira.WPF.Pages
             EndSec.Text=right.ToString("0.######");
             updatingBounds=false;
             UpdateSelection();
+            UpdateOutput();
             DrawTrack();
         }
         private void EndDrag(object sender,MouseEventArgs e)
         {
             if(grip==0)return;
+            if(grip==4){
+                grip=0;SetAudioOffset(originalDelayMs,true);Checkpoint();
+                if(resumeAfterDrag)previewPlayer?.SetPause(false);
+                return;
+            }
             if(grip!=3 && Segments.SelectedItem is Segment selected && editSession!=null)
                 selected.UpdateImage(source.Path,editSession.Token);
             grip=0;
@@ -526,6 +609,15 @@ namespace kirakira.WPF.Pages
         private void TimelineDown(object sender,MouseButtonEventArgs e)
         {
             if(source.Duration<=0) return;
+            if(WaveHandle.IsMouseOver && !InGrip.IsMouseOver && !OutGrip.IsMouseOver){
+                e.Handled=true;
+                if(exporting)return;
+                if(e.ClickCount>1){SetAudioOffset(0,true);Checkpoint();return;}
+                if(!Track.CaptureMouse())return;
+                grip=4;audioGrabX=e.GetPosition(Track).X;dragAudioStart=originalDelayMs;
+                resumeAfterDrag=previewPlayer?.IsPlaying==true;previewPlayer?.SetPause(true);
+                StopAudioSample();return;
+            }
             dragEnd=right;dragLength=right-left;RangeMessage();
             grip=InGrip.IsMouseOver ? 1 : OutGrip.IsMouseOver ? 2 : 3;
             var x=e.GetPosition(Track).X;
@@ -548,6 +640,10 @@ namespace kirakira.WPF.Pages
         }
         private void DragTime(MouseEventArgs e)
         {
+            if(grip==4){
+                SetAudioOffset(DragOffset(dragAudioStart,e.GetPosition(Track).X-audioGrabX,SpanSeconds,Track.ActualWidth),false);
+                return;
+            }
             double t=Pan.Value+Math.Max(0,Math.Min(1,(e.GetPosition(Track).X-grabOffset)/Math.Max(1,Track.ActualWidth)))*SpanSeconds;
             if(fps>0)t=Math.Min(source.Duration,Math.Round(t*fps)/fps);
             if(grip==1){
@@ -650,6 +746,7 @@ namespace kirakira.WPF.Pages
         readonly List<Moment> moments=new List<Moment>();
         int heatVersion;
         void ClearMoments(){
+            ClearFindings();
             StopLiveHeat();StopSpeech();speechThrough=0;speech.Clear();speakers.Clear();SpeechStatus.Text="";frameHold=false;
             heatVersion++;ScanButton.IsEnabled=true;
             moments.Clear();PeakList.Items.Clear();Heat.Children.Clear();
@@ -747,7 +844,14 @@ namespace kirakira.WPF.Pages
             ScanButton.Content="停止分析";HeatHint.Text="正在比较各时段的弹幕密度和观众反应…";
             try{
                 bool live=heatRoom!=null;
-                var found=await Task.Run(()=>FindMoments(LiveComments?DvrRows():File.ReadLines(TimelineClip.LoadComments(input.Path,folder,ct)),input.Duration,ct),ct);
+                ClipMessage[]? snapshot=null;
+                if(chatReady)lock(liveMessages)snapshot=liveMessages.ToArray();
+                var found=await Task.Run(()=>{
+                    var raw=snapshot??TimelineClip.RecordedChat(input.Path,ct).ToArray();
+                    var rows=raw.Length>0?raw.Select(m=>$@"Dialogue: 0,{TimeSpan.FromSeconds(m.Time):h\:mm\:ss\.ff},,,,,,,,{m.Text}"):
+                        File.ReadLines(TimelineClip.LoadComments(input.Path,folder,ct));
+                    return FindMoments(rows,input.Duration,ct);
+                },ct);
                 if(ct.IsCancellationRequested||version!=heatVersion)return;
                 if(live){
                     foreach(var old in moments.Where(x=>!x.Manual))
@@ -906,9 +1010,14 @@ namespace kirakira.WPF.Pages
         }
         void BookmarkMoment(object sender,RoutedEventArgs e){
             if(previewPlayer==null||source.Duration<=0)return;
-            int sec=(int)cursor;
-            if(!moments.Any(m=>m.Manual&&m.Second==sec))moments.Add(new Moment{Manual=true,Second=sec});
-            RefreshMoments();HeatHint.Text="已标记 "+Stamp(sec)+" · 仅本次剪辑有效，加入选段后可导出。";
+            AddManual((int)cursor);
+            HeatHint.Text="已标记 "+Stamp(cursor)+" · 加入选段后可导出。";
+        }
+        void AddManual(int sec){
+            Checkpoint();
+            var marker=moments.FirstOrDefault(m=>m.Manual&&m.Second==sec);
+            if(marker==null){marker=new Moment{Manual=true,Second=sec};moments.Add(marker);}
+            RefreshMoments();PeakList.SelectedItem=marker;PeakList.ScrollIntoView(marker);Checkpoint();
         }
         void RefreshMoments(){
             var ordered=moments.OrderBy(x=>x.Second).ToArray();
@@ -925,6 +1034,7 @@ namespace kirakira.WPF.Pages
         void PaintHeat(){
             Heat.Children.Clear();
             if(source.Duration<=0)return;
+            PaintDensity();
             foreach(var m in moments){
                 var mark=new Border{Width=m.Manual?4:3,Height=m.Manual?46:Math.Min(44,8+m.Score*3),
                     Background=m.Manual?System.Windows.Media.Brushes.Gold:System.Windows.Media.Brushes.DeepPink};
@@ -957,15 +1067,18 @@ namespace kirakira.WPF.Pages
                 if(editSession!=null)added.UpdateImage(source.Path,editSession.Token);
             }
             Segments.SelectedIndex=-1;
+            UpdateOutput();
             ClipHint.Text=$"已加入 {Segments.Items.Count} 段 · 选择已有片段可修改";
         }
         private void RemoveClip(object sender,RoutedEventArgs e)
         {
             if(Segments.SelectedIndex>=0) Segments.Items.RemoveAt(Segments.SelectedIndex);
+            UpdateOutput();
         }
         private void ChooseSegment(object sender,SelectionChangedEventArgs e)
         {
-            if (Segments.SelectedItem is Segment seg) { left=seg.Start; right=seg.End; Bounds(); Seek(left); }
+            if (Segments.SelectedItem is Segment seg) { left=seg.Start; right=seg.End; Bounds(); Seek(left);CenterOn(left); }
+            UpdateSequenceControls();
         }
         private sealed class ClipReceipt
         {
@@ -978,10 +1091,11 @@ namespace kirakira.WPF.Pages
         {
             var identity=source.Dvr ? $"dvr-{_selectedRoom?.RoomConfig.RoomId}-{editSessionId}" :
                 source.Path + "|" + File.GetCreationTimeUtc(source.Path).Ticks;
-            if(WithComments.IsChecked==true)identity+="|danmaku";
+            if(WithComments.IsChecked==true)identity+=ComposedChat?"|chat-v3:"+Newtonsoft.Json.JsonConvert.SerializeObject(ChatState()):"|danmaku";
             if(ExactFrames.IsChecked==true)identity+="|exact";
-            var layers=Layers.Snapshot();
-            if(layers.Length>0)identity+=Newtonsoft.Json.JsonConvert.SerializeObject(layers.Select(x=>new{x,modified=File.GetLastWriteTimeUtc(x.FileName).Ticks}));
+            if(Joining)identity+="|join-v1:"+FadeParts.IsChecked;
+            var layers=OutputLayers();
+            if(layers.Length>0)identity+=Newtonsoft.Json.JsonConvert.SerializeObject(layers.Select(x=>new{x,modified=x.Zoom||x.Processing||x.Book!=null?0:File.GetLastWriteTimeUtc(x.FileName).Ticks}));
             var data=Newtonsoft.Json.JsonConvert.SerializeObject(new {identity,ranges});
             using var hash=System.Security.Cryptography.SHA256.Create();
             var key=BitConverter.ToString(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(data))).Replace("-","");
@@ -1010,10 +1124,10 @@ namespace kirakira.WPF.Pages
         private void ResetExport()
         {
             exporting=false;
-            RangeTools.IsEnabled=LayerBar.IsEnabled=Layers.IsHitTestVisible=Sessions.IsEnabled=ClipOptions.IsEnabled=true;
+            RunBehind.IsEnabled=ProjectButton.IsEnabled=BatchTools.IsEnabled=RangeTools.IsEnabled=LayerBar.IsEnabled=Layers.IsHitTestVisible=Sessions.IsEnabled=ClipOptions.IsEnabled=true;
             Export.IsEnabled=PublishClip.IsEnabled=CancelExport.IsEnabled=true;
             CancelExport.Visibility=ClipTransfer.Visibility=Visibility.Collapsed;
-            CloseEditor.IsEnabled=true;
+            CloseEditor.IsEnabled=true;Buttons();
         }
         private static string FolderPreference => Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -1076,9 +1190,15 @@ namespace kirakira.WPF.Pages
         private async void ExportClips(object sender,RoutedEventArgs e)
         {
             var server=_playbackServer;
-            if(editSession==null || exporting || source.Duration<=0)return;
+            if(editSession==null || exporting || source.Duration<=0 || projectBusy)return;
+            if(captionJob!=null){ClipHint.Text="请先等待识别完成或取消识别。";return;}
+            if(!CommitOpenCue())return;
+            StopAudioSample();
+            if(LayerList.Items.Cast<ClipLayer>().Any(x=>!x.Zoom&&x.Book==null&&!File.Exists(x.FileName))){
+                ClipHint.Text="有图层的原文件丢失，请重新导入或移除后再导出。";return;
+            }
             bool withDm=WithComments.IsChecked==true;
-            if(withDm && (loadingComments || (!LiveComments && !File.Exists(commentFile)))){
+            if(withDm && (loadingComments || (!chatReady || (!LiveComments && !File.Exists(commentFile))))){
                 ClipHint.Text=loadingComments?"正在加载弹幕，请稍候":"没有匹配的弹幕，请重试或关闭弹幕";return;
             }
             if (Segments.SelectedIndex>=0 && !ValidRange()) {ClipHint.Text="请检查选中片段起止时间";return;}
@@ -1088,22 +1208,40 @@ namespace kirakira.WPF.Pages
                 if (!ValidRange()) { ClipHint.Text="请检查起止时间"; return; }
                 ranges.Add(new Segment{Start=left,End=right});
             }
+            bool join=Joining,fade=join&&FadeParts.IsChecked==true;
+            var cuts=ranges.Select(r=>(r.Start,r.End)).ToArray();
+            var outputs=join?new List<Segment>{new Segment{Start=0,End=ranges.Sum(r=>r.End-r.Start)}}:ranges;
             bool publish=sender==PublishClip;
-            bool template=publish&&UseClipPlan.IsChecked==true;
-            if(publish && (SendMode.IsChecked!=true || (!template&&!File.Exists(cover)) || AuthorizePost.IsChecked!=true)){
-                ClipHint.Text="请选择封面并确认转载授权";return;
+            if(publish && songEdit!=null){
+                if(string.IsNullOrWhiteSpace(songEdit.Track)||string.IsNullOrWhiteSpace(songEdit.Cast)||
+                    !(songEdit.Kind=="翻唱"||songEdit.Kind=="翻跳"||songEdit.Kind=="唱跳")){
+                    ClipHint.Text="请返回歌舞页，核对曲名、表演者和类型后再投稿。";return;
+                }
+                if(songEdit.NeedsLyrics && !LayerList.Items.Cast<ClipLayer>().Any(l=>l.Caption&&l.Book==null&&
+                    ranges.All(r=>l.Start<r.End&&(l.End<=0||l.End>r.Start)))){
+                    ClipHint.Text="缺少歌舞歌词轨，请返回歌舞页核对分唱字幕或确认原画歌词。";return;
+                }
             }
+            bool template=publish&&UseClipPlan.IsChecked==true;
+            if(publish && SendMode.IsChecked!=true)return;
             var title=ClipTitle.Text.Trim();
             if(!publish && title.Length==0)title="时间轴切片";
-            if (title.Length==0) { ClipHint.Text="请填写视频标题"; return; }
+            if (title.Length==0) { ShowIssue(ClipTitle,"请填写视频标题"); return; }
             string? room=selectedFile?.Room??_selectedRoom?.RoomConfig.RoomId.ToString();
             string origin=string.IsNullOrWhiteSpace(room)?ClipSource.Text.Trim():"https://live.bilibili.com/"+room;
-            if(publish&&origin.Length==0){ClipOrigin.Visibility=Visibility.Visible;ClipHint.Text="请填写转载来源";return;}
-            var reviewFolder=CoverPlan.Scratch();
+            if(publish&&origin.Length==0){ClipOrigin.Visibility=Visibility.Visible;ShowIssue(ClipSource,"请填写转载来源");return;}
             var options=new UploadOverrides { CoverPath=template?null:cover,Title=title, Desc=ClipDescription.Text, Tags=ClipTags.Text,
                 Source=origin };
-            var cookie=publish ? UserSessionStore.Load()?.Cookie : null;
-            if (publish && string.IsNullOrWhiteSpace(cookie)) { ClipHint.Text="请先登录后投稿"; return; }
+            var account=publish?UserSessionStore.Load():null;
+            var cookie=account?.Cookie;
+            if(publish && !CheckPost(account,options,template,ranges))return;
+            DateTime? postAt=null;
+            if(publish&&SchedulePost.IsChecked==true){
+                if(!ClipDelivery.ParseTime(PostTime.Text,DateTime.Now,out var at)){
+                    ShowIssue(PostTime,"请填写未来的本机时间，例如 "+DateTime.Now.AddHours(1).ToString("yyyy-MM-dd HH:mm"));return;
+                }
+                postAt=at;
+            }
             string receiptPath;
             ClipReceipt receipt;
             try
@@ -1117,9 +1255,18 @@ namespace kirakira.WPF.Pages
                     RetryPost.Visibility=Visibility.Visible;
                     ClipHint.Text="上次结果未知，请核对创作中心后再确认";return;
                 }
-                if (receipt.Files==null || receipt.Files.Count>ranges.Count || receipt.Files.Any(f=>!File.Exists(f))) receipt.Files=new List<string>();
+                if (receipt.Files==null || receipt.Files.Count>outputs.Count || receipt.Files.Any(f=>!File.Exists(f))) receipt.Files=new List<string>();
             }
             catch(Exception ex) { ClipHint.Text="无法核对投稿记录："+ex.Message;return; }
+            if(Submitting.Contains(receiptPath)){ClipHint.Text="这组选段正在处理或等待定时上传，请查看任务中心。";return;}
+            if(publish && File.Exists(PostFile(receiptPath))){
+                ClipHint.Text="同一组选段有待恢复的定时记录，请到任务中心核对或移除。";return;
+            }
+            if(publish){
+                var before=editSession;var rev=revision;
+                if(!ConfirmPost(account!,options,template,ranges,receipt.Files.Count) || before!=editSession || rev!=revision)return;
+                if(UserSessionStore.Load()?.Cookie!=cookie){ClipHint.Text="登录账号已变更，请重新核对。";return;}
+            }
             string? destination=null;
             bool picked=false,remember=false;
             if(!publish){
@@ -1134,19 +1281,36 @@ namespace kirakira.WPF.Pages
                     }
                 }catch(Exception ex){ClipHint.Text="无法选择导出文件夹："+ex.Message;return;}
             }
+            var targetFolder=destination??(editingLocal?Path.Combine(Path.GetDirectoryName(source.Path)!,"时间轴切片"):
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),kirakiraVersion.ProfileName,"Clips"));
+            try{
+                if(receipt.Files.Count<outputs.Count){
+                    string warning=ClipDelivery.SpaceWarning(targetFolder,outputs.Skip(receipt.Files.Count).Sum(x=>x.End-x.Start),join,Portrait.IsChecked==true);
+                    if(warning.Length>0&&!EditorDialog("磁盘空间提醒",new TextBlock{Text=warning,TextWrapping=TextWrapping.Wrap},"继续导出"))return;
+                }
+            }catch(Exception ex){ClipHint.Text="检查输出目录失败，"+ex.Message;return;}
+            if(!publish&&RunBehind.IsChecked==true){
+                try{
+                    if(picked){SaveExportFolder(FolderPreference,remember?destination:null);ShowExportFolder(remember?destination:null);}
+                    QueueRender(destination!,title,receiptPath,cuts,join,fade,withDm);
+                }catch(Exception ex){ClipHint.Text=ex.Message;}
+                return;
+            }
+            var reviewFolder=CoverPlan.Scratch();
+            bool handedOff=false;
             using var scope=CancellationTokenSource.CreateLinkedTokenSource(editSession.Token);
             var ct=scope.Token;
             if (!Submitting.Add(receiptPath)) { ClipHint.Text="选段正在处理";return; }
             exportCancel=scope;
-            var layers=Layers.Snapshot();
-            RangeTools.IsEnabled=LayerBar.IsEnabled=Layers.IsHitTestVisible=Sessions.IsEnabled=ClipOptions.IsEnabled=false;
+            var layers=OutputLayers();
+            RunBehind.IsEnabled=ProjectButton.IsEnabled=BatchTools.IsEnabled=RangeTools.IsEnabled=LayerBar.IsEnabled=Layers.IsHitTestVisible=Sessions.IsEnabled=ClipOptions.IsEnabled=false;
             RetryPost.IsChecked=false;
             var files=publish ? receipt.Files : new List<string>();
-            exporting=true;
+            exporting=true;Buttons();
             ClipMeter("正在准备导出",0);
             cancelled=false;
             exportedCount=files.Count;
-            exportTotal=ranges.Count;
+            exportTotal=outputs.Count;
             Export.IsEnabled=PublishClip.IsEnabled=CloseEditor.IsEnabled=false;
             CancelExport.Visibility=ClipTransfer.Visibility=Visibility.Visible;
             try
@@ -1157,37 +1321,38 @@ namespace kirakira.WPF.Pages
                     {
                         var existing=files[k];
                         var duration=await Task.Run(()=>MediaProbe.Probe(existing)?.DurationSec ?? 0,ct);
-                        if(duration<.4 || Math.Abs(duration-(ranges[k].End-ranges[k].Start))>.5)
+                        if(duration<.4 || Math.Abs(duration-(outputs[k].End-outputs[k].Start))>.5)
                         { files.RemoveRange(k,files.Count-k);break; }
                     }
                     exportedCount=files.Count;
                 }
-                foreach(var seg in ranges.Skip(files.Count))
+                foreach(var seg in outputs.Skip(files.Count))
                 {
                     if(cancelled) throw new OperationCanceledException("已取消导出");
-                    ClipHint.Text=$"正在导出 {files.Count+1}/{ranges.Count}  ·  {seg}";
+                    ClipHint.Text=$"正在导出 {files.Count+1}/{exportTotal}  ·  {seg}";
                     var input=source;
                     if(source.Dvr){
                         input=server!.EditorSource();
                         if(!input.Dvr)throw new InvalidOperationException("直播来源已切换，请更新范围");
                     }
                     try{
-                        var folder=destination ?? (editingLocal?System.IO.Path.Combine(System.IO.Path.GetDirectoryName(input.Path)!,"时间轴切片"):
-                            System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),kirakiraVersion.ProfileName,"Clips"));
+                        var folder=targetFolder;
                         IEnumerable<string>? rows=null;
                         if(withDm){
-                            ClipHint.Text=$"截取弹幕并压制 · {files.Count+1}/{ranges.Count}";
-                            rows=LiveComments?DvrRows().ToArray():File.ReadLines(commentFile!);
+                            ClipHint.Text=$"截取弹幕并压制 · {files.Count+1}/{exportTotal}";
+                            rows=ComposedChat?DvrRows():File.ReadLines(commentFile!);
                         }
                         int index=exportedCount;
-                        string stage=(layers.Length>0?"正在合成画面":withDm?"正在导出 · 弹幕压制":ExactFrames.IsChecked==true?"正在导出 · 精确压制":"正在导出")+$"  {index+1}/{exportTotal}";
+                        string stage=(join?$"正在拼接 {cuts.Length} 段":layers.Length>0?"正在合成画面":withDm?"正在导出 · 弹幕压制":ExactFrames.IsChecked==true?"正在导出 · 精确压制":"正在导出")+$"  {index+1}/{exportTotal}";
                         ClipMeter(stage,100d*index/exportTotal);
                         var progress=new Progress<double>(fraction=>{
                             if(exportCancel!=scope || ct.IsCancellationRequested || index!=exportedCount)return;
                             ClipMeter(stage,Math.Max(ClipProgress.Value,(index+Math.Min(.999,fraction))*100/exportTotal));
                         });
                         var exact=ExactFrames.IsChecked==true;
-                        var file=await Task.Run(()=>TimelineClip.ExportLayers(input.Path,folder,title,seg.Start,seg.End,rows,ct,progress,exact,layers),ct);
+                        var file=await Task.Run(()=>join
+                            ? TimelineClip.ExportSequence(input.Path,folder,title,cuts,rows,ct,progress,layers,fade)
+                            : TimelineClip.ExportLayers(input.Path,folder,title,seg.Start,seg.End,rows,ct,progress,exact,layers),ct);
                         ct.ThrowIfCancellationRequested();
                         files.Add(file);
                     }finally{if(input.Dvr)RemoveSnapshot(input);}
@@ -1212,12 +1377,26 @@ namespace kirakira.WPF.Pages
                 if(template){
                     ClipMeter("正在生成切片封面",null);
                     var match=ClipContext(title);
-                    var plan=CoverPlan.Load(CoverScope.Clip);
+                    var plan=CoverPlan.Load(songEdit==null?CoverScope.Clip:CoverScope.Song);
                     var generated=await Task.Run(()=>plan.Generate(files[0],reviewFolder,match,ct),ct);
                     ClipMeter("等待封面确认",null);
                     options.CoverPath=await CoverReview.Choose(title,generated,reviewFolder,0,ct);
                 }
                 if(UserSessionStore.Load()?.Cookie!=cookie)throw new InvalidOperationException("账号已变化，请重新确认。");
+                if(postAt.HasValue){
+                    ct.ThrowIfCancellationRequested();
+                    if(postAt.Value<=DateTime.Now)throw new InvalidOperationException("预定时间已过，请重新选择时间。");
+                    if(!File.Exists(options.CoverPath))throw new IOException("已确认的封面已丢失。");
+                    Directory.CreateDirectory(reviewFolder);
+                    var still=Path.Combine(reviewFolder,Guid.NewGuid().ToString("N")+Path.GetExtension(options.CoverPath));
+                    File.Copy(options.CoverPath!,still);options.CoverPath=still;
+                    var intact=ClipDelivery.WatchFiles(files.Concat(new[]{still}).ToArray());
+                    QueuePost(postAt.Value,receiptPath,receipt,options,account!,reviewFolder,intact);
+                    handedOff=true;
+                    SchedulePost.IsChecked=AuthorizePost.IsChecked=false;ScheduleFields.Visibility=Visibility.Collapsed;PostTime.Clear();
+                    ClipHint.Text="已定时 "+postAt.Value.ToString("MM-dd HH:mm")+" 上传，可在任务中心取消。请保持软件运行。";
+                    return;
+                }
                 CancelExport.Visibility=Visibility.Collapsed;
                 string uploading="正在上传";
                 ClipMeter(uploading,0);
@@ -1245,10 +1424,12 @@ namespace kirakira.WPF.Pages
                 catch(Exception) { if(!ct.IsCancellationRequested) ClipHint.Text="已提交 "+bv+"，本地记录保存失败，请勿重复投稿"; return; }
                 if(!ct.IsCancellationRequested) ClipHint.Text="投稿已提交  "+bv;
             }
-            catch(Exception ex) { if (!ct.IsCancellationRequested) ClipHint.Text=ex.Message; }
+            catch(Exception ex) { if (!ct.IsCancellationRequested) {
+                if(publish && receipt.Pending){RetryPost.Visibility=Visibility.Visible;ClipHint.Text="投稿结果未知，请先到创作中心核对，避免重复投稿。"+ex.Message;}
+                else ClipHint.Text=(publish && files.Count>0?"已保留导出片段，重试时会核对并复用。\n":"")+ex.Message;
+            } }
             finally {
-                CoverPlan.Clean(reviewFolder);
-                Submitting.Remove(receiptPath);
+                if(!handedOff){CoverPlan.Clean(reviewFolder);Submitting.Remove(receiptPath);}
                 if(exportCancel==scope){
                     exportCancel=null;
                     if(editSession!=null){

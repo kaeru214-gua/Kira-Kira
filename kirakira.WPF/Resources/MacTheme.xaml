@@ -702,6 +702,25 @@
     <ControlTemplate x:Key="ScrollPageArea" TargetType="RepeatButton">
         <Border Background="Transparent"/>
     </ControlTemplate>
+    <!-- Common workspace surfaces for editing, jobs and utilities. -->
+    <Style x:Key="WorkspaceCard" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource MacCardBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource MacBorderBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="12"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+    </Style>
+    <Style x:Key="WorkspaceTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="18"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource MacTextPrimaryBrush}"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="WorkspaceHeader" TargetType="Border" BasedOn="{StaticResource WorkspaceCard}">
+        <Setter Property="Padding" Value="12,5"/>
+        <Setter Property="Margin" Value="0,0,0,10"/>
+    </Style>
     <Style x:Key="EditorAction" TargetType="Button" BasedOn="{StaticResource MacQuietButtonStyle}">
         <Setter Property="Background" Value="{DynamicResource MacHoverBrush}"/>
         <Setter Property="Padding" Value="9,5"/>

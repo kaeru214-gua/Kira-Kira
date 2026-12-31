@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Diagnostics;
@@ -84,7 +84,9 @@ namespace kirakira.WPF.Pages
             bool open=selected!=null;
             double available=Math.Max(160,ActualWidth-50);
             int columns=Math.Max(1,(int)(available/260));
-            Candidates.Tag=Math.Max(120,Math.Min(350,Math.Floor(available/columns)-32));
+            double width=Math.Max(120,Math.Min(408,Math.Floor(available/columns)-30));
+            Candidates.Tag=new Size(width,Math.Round(width*9/16));
+            FitPreview();
             Grid.SetColumn(Details,0);
             DetailWidth.Width=new GridLength(0);
             Layout.ColumnDefinitions[0].Width=new GridLength(1,GridUnitType.Star);
@@ -99,7 +101,7 @@ namespace kirakira.WPF.Pages
         }
         internal void OnlyPending(){FilterPending.IsChecked=true;Tick();}
         void Tick(){
-            if(room=="" && SongCut.BatchState!="" && scanWork==null)LiveState.Text=SongCut.BatchState;
+            if(room=="" && SongCut.BatchState!="" && scanWork==null && scanSource=="")LiveState.Text=SongCut.BatchState;
             var cards=SongCut.Board.Values.Where(c=>!c.Ignored && (FilterPending.IsChecked!=true||c.Pending) && (room==""||SongCut.Room(c.Source)==room))
                 .OrderByDescending(c=>c.Source==scanSource).ThenByDescending(c=>c.Source).ThenBy(c=>c.Start).ToList();
             var mark=string.Join("|",cards.Select(c=>c.Stem+"#"+c.Revision));
@@ -124,6 +126,7 @@ namespace kirakira.WPF.Pages
         }
         void SelectCut(object sender,SelectionChangedEventArgs e){
             if(setting || !(Candidates.SelectedItem is SongCut cut))return;
+            if(scanWork!=null && !cut.Ready){Candidates.SelectedItem=null;Status.Text="片段还在处理中，完成后即可编辑。";return;}
             selected=cut;playing=false;ClosePreview();Play.Content="播放";Status.Text="";Bind();ArrangeView();Details.ScrollToHome();if(Play.IsEnabled)PlayClick(s:Play,e:new RoutedEventArgs());
         }
         void Bind(){
@@ -148,7 +151,11 @@ namespace kirakira.WPF.Pages
             }
         }
         void ResizePreview(object sender,SizeChangedEventArgs e){
-            if(e.WidthChanged && e.NewSize.Width>0)Player.Height=Math.Max(110,Math.Min(ActualHeight*.53,e.NewSize.Width*9/16));
+            if(e.WidthChanged)FitPreview();
+        }
+        void FitPreview(){
+            if(Player.ActualWidth>0 && ActualHeight>0)
+                Player.Height=Math.Max(110,Math.Min(ActualHeight*.53,Player.ActualWidth*9/16));
         }
         void ClosePreview(){
             subtitlePulse.Stop();SongLayers.ClearLayers();
@@ -210,25 +217,33 @@ namespace kirakira.WPF.Pages
             LiveState.Text=Path.GetFileName(file);
             bool online=Online.IsChecked==true;key=KeyBox.Password;
             if(scanWork!=null)return;
+            long autoOwner=0;
+            if(online && DetectSongs.IsChecked==true && PostSongs.IsChecked==true){
+                var user=UserSessionStore.Load();
+                if(user!=null && user.Uid>0 && !string.IsNullOrWhiteSpace(user.Cookie)){
+                    var answer=MessageBox.Show(Window.GetWindow(this),
+                        "本次录播「"+Path.GetFileName(file)+"」是否允许账号 "+user.Username+" 自动公开投稿？\n"+
+                        "是 · 通过曲名、表演者、歌词等检查后自动压制并投稿，其他片段留待复核。\n否 · 全部留给你微调，不自动投稿。",
+                        "本次歌舞识别",MessageBoxButton.YesNoCancel,MessageBoxImage.Question,MessageBoxResult.No);
+                    if(answer==MessageBoxResult.Cancel)return;
+                    if(answer==MessageBoxResult.Yes)autoOwner=user.Uid;
+                }
+            }
             ShowList(sender,e);stamp="";scanSource=file;scanWork=new CancellationTokenSource();var ct=scanWork.Token;
             Open.IsEnabled=false;Stop.Visibility=Visibility.Visible;
             try{
-                LiveState.Text="检测伴奏…";
-                var progress=new Progress<string>(x=>LiveState.Text=x);
-                int n=0,failed=0;
-                using var cuts=SongCut.ScanSequential(file,ct,progress).GetEnumerator();
-                while(await Task.Run(()=>cuts.MoveNext(),ct)){
-                    var c=cuts.Current;
-                    ct.ThrowIfCancellationRequested();
-                    LiveState.Text="正在分析第 "+(++n)+" 段";
-                    try{await Task.Run(()=>c.Inspect(file,folder,online,ct,key),ct);}
-                    catch(Exception) when(!ct.IsCancellationRequested){failed++;}
-                    Tick();
-                }
-                LiveState.Text="分析完成 · "+SongCut.Board.Values.Count(c=>c.Source==file)+" 段"+(failed>0?" · "+failed+" 段未完成":"");
+                FilterPending.IsChecked=false;
+                LiveState.Text="正在扫描整场录播…";
+                var job=scanWork;
+                string latest="";
+                var progress=new Progress<string>(x=>{if(scanWork==job){latest=x;LiveState.Text=x;Tick();}});
+                int count=await Task.Run(()=>SongCut.ScanRecording(file,folder,online,key,ct,progress,autoOwner),ct);
+                ct.ThrowIfCancellationRequested();
+                LiveState.Text=latest.Length>0?latest:"全片分析完成 · "+count+" 段可复核";
+                Tick();
             }catch(OperationCanceledException){LiveState.Text="已取消扫描";}
             catch(Exception ex){LiveState.Text=ex.Message;}
-            finally{scanWork.Dispose();scanWork=null;Open.IsEnabled=work==null;if(work==null)Stop.Visibility=Visibility.Collapsed;}
+            finally{scanWork.Dispose();scanWork=null;Tick();Open.IsEnabled=work==null;if(work==null)Stop.Visibility=Visibility.Collapsed;}
         }
 
         internal async void Follow(IRoom host,LivePlaybackServer server,string root){
@@ -238,7 +253,9 @@ namespace kirakira.WPF.Pages
             Open.Visibility=Visibility.Collapsed;ReturnChat.Visibility=Visibility.Visible;
             Settings.IsExpanded=false;Tick();
             var scan=new SongCut.LiveScan();
-            var folder=Path.Combine(root,room+"-"+string.Join("_",(host.Name??"直播").Split(Path.GetInvalidFileNameChars())),"歌舞切片",DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            string generation="";
+            var baseFolder=Path.Combine(root,room+"-"+string.Join("_",(host.Name??"直播").Split(Path.GetInvalidFileNameChars())),"歌舞切片");
+            string folder="";
             try{
                 while(!ct.IsCancellationRequested){
                     if(!VideoCompressSettings.Current.AutoPerformances){
@@ -251,8 +268,18 @@ namespace kirakira.WPF.Pages
                     }else if(server!=null){
                         string temp=null;
                         try{
+                            if(server.DvrGeneration==0 && host.Streaming){
+                                LiveState.Text="正在重新连接回放缓存…";
+                                await server.StartDvrAsync(host.RoomConfig.RoomId);
+                                ct.ThrowIfCancellationRequested();
+                            }
                             var source=server.EditorSource();
                             if(source.Dvr)temp=source.Path;
+                            var current=source.Dvr?"dvr-"+server.DvrGeneration:source.Path;
+                            if(current!=generation || source.Duration+2<scan.Seconds){
+                                generation=current;scan=new SongCut.LiveScan();
+                                folder=Path.Combine(baseFolder,DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+                            }
                             LiveState.Text="持续检测中 · "+TimeSpan.FromSeconds((int)source.Duration).ToString(@"hh\:mm\:ss");
                             if(source.Duration>scan.Seconds+10){
                                 var cuts=await Task.Run(()=>scan.Poll(source.Path,false,ct),ct);
@@ -260,12 +287,22 @@ namespace kirakira.WPF.Pages
                                     if(!VideoCompressSettings.Current.AutoPerformances)break;
                                     bool online=Online.IsChecked==true;var token=KeyBox.Password;
                                     var dest=source.Dvr?folder:Path.Combine(Path.GetDirectoryName(source.Path),"歌舞切片",Path.GetFileNameWithoutExtension(source.Path));
-                                    await Task.Run(()=>cut.Inspect(source.Path,dest,online,ct,token),ct);
+                                    try{
+                                        await Task.Run(()=>cut.Inspect(source.Path,dest,online,ct,token,scan),ct);
+                                    }catch(Exception ex) when(!ct.IsCancellationRequested){
+                                        Serilog.Log.Warning(ex,"实时歌舞片段提取失败 {Start}",cut.Start);
+                                        Status.Text="有片段处理失败，仍在检测后续歌舞。";
+                                    }
                                     scan.Accept(cut);
                                 }
                             }
-                        }catch(Exception ex) when(!ct.IsCancellationRequested){LiveState.Text=ex.Message;}
-                        finally{if(temp!=null && File.Exists(temp))File.Delete(temp);}
+                        }catch(Exception ex) when(!ct.IsCancellationRequested){LiveState.Text="等待重试 · "+ex.Message;}
+                        finally{
+                            try{if(temp!=null)File.Delete(temp);}
+                            catch(Exception ex) when(ex is IOException || ex is UnauthorizedAccessException){
+                                Serilog.Log.Debug(ex,"回放快照暂时无法清理");
+                            }
+                        }
                     }else LiveState.Text="等待直播回放缓存";
                     await Task.Delay(10000,ct);
                 }
@@ -366,6 +403,25 @@ namespace kirakira.WPF.Pages
             try{Process.Start(new ProcessStartInfo(selected.PreparedAss){UseShellExecute=true});}catch(Exception ex){Status.Text=ex.Message;}
         }
         void Ignore(object s,RoutedEventArgs e){selected.SkipCard();ShowList(s,e);Tick();}
+        void FineEdit(object sender,RoutedEventArgs e){
+            try{
+                var c=selected;
+                if(c==null||!c.Ready||c.Processing||work!=null)return;
+                if(!TimeSpan.TryParse(Begin.Text,out var a)||!TimeSpan.TryParse(Finish.Text,out var b)||
+                    a.TotalSeconds<0||b<=a)throw new InvalidOperationException("请检查起点和终点。");
+                var cast=SongCut.NormalizeCast(Performers.Text);
+                bool original=KeepCaptions.IsChecked==true;
+                if(!original && Type!="翻跳" && Roles.Visibility==Visibility.Visible &&
+                    (RoleText.Text.Replace("\r","")!=c.RolesText || c.Singer.Count!=c.Rows.Count))
+                    throw new InvalidOperationException("请先保存分句歌手，再打开时间轴。");
+                if(!original && Type!="翻跳" && cast!="A-SOUL" && c.Singer.Values.Any(n=>n!="合唱"&&!cast.Contains(n)))
+                    throw new InvalidOperationException("表演者与逐句歌手不一致，请先核对。");
+                var selection=new PlaybackPage.SongSelection(c,a.TotalSeconds,b.TotalSeconds,
+                    Track.Text.Trim(),Type,cast,original);
+                ClosePreview();Review.Visibility=Visibility.Collapsed;
+                PlaybackPage.EditSong(Window.GetWindow(this),selection);
+            }catch(Exception ex){Status.Text=ex.Message;}
+        }
         void Dismiss(object s,RoutedEventArgs e)=>Review.Visibility=Visibility.Collapsed;
         void Confirm(object s,RoutedEventArgs e){
             try{

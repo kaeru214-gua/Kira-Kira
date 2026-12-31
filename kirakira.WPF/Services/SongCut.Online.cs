@@ -52,6 +52,10 @@ namespace kirakira.WPF.Services
         internal static string Clean(string s)
         {
             var text=Regex.Replace((s??"").Normalize(NormalizationForm.FormKC).ToLowerInvariant(),@"[^\p{L}\p{N}]","");
+            return SimplifyChinese(text);
+        }
+        internal static string SimplifyChinese(string text)
+        {
             if(!Regex.IsMatch(text,@"[\u4e00-\u9fff]")) return text;
             // Explicit source length means Windows does not append a NUL terminator.
             var buffer=new char[text.Length*2+1];
@@ -127,7 +131,7 @@ namespace kirakira.WPF.Services
             =>RecognizeVocal(file,ct,language,false);
 
         static readonly Dictionary<string,string> SpeechCache=new Dictionary<string,string>();
-        internal string RecognizeVocal(string file,CancellationToken ct,string language,bool isolated,bool quick=false,bool band=false)
+        internal string RecognizeVocal(string file,CancellationToken ct,string language,bool isolated,bool quick=false,bool band=false,double? clipFrom=null,double? clipUntil=null)
         {
             var dir=Path.Combine(AppContext.BaseDirectory,"lib","whisper");
             var model=(!quick && isolated && End-Start>=3 && ModelDepot.Installed(1))?ModelDepot.Existing(1):
@@ -135,22 +139,24 @@ namespace kirakira.WPF.Services
             string stem=Path.Combine(Path.GetTempPath(),"kira-"+Guid.NewGuid().ToString("N"));
             try
             {
-                Run(Path.GetDirectoryName(file),$"-ss {Start} -i \"{file}\" -t {End-Start} -vn {(band?"-af highpass=f=120,lowpass=f=4200":"")} -ar 16000 -ac 1 -c:a pcm_s16le \"{stem}.wav\"",s=>s.CopyTo(Stream.Null),ct);
+                var from=clipFrom??Start;
+                var length=(clipUntil??End)-from;
+                Run(Path.GetDirectoryName(file),$"-ss {ClipLayer.N(from)} -i \"{file}\" -t {ClipLayer.N(length)} -vn {(band?"-af highpass=f=120,lowpass=f=4200":"")} -ar 16000 -ac 1 -c:a pcm_s16le \"{stem}.wav\"",s=>s.CopyTo(Stream.Null),ct);
                 string cacheKey;
                 using(var hash=System.Security.Cryptography.SHA256.Create())
                 using(var audio=File.OpenRead(stem+".wav"))
-                    cacheKey=model+"-"+language+"-"+quick+BitConverter.ToString(hash.ComputeHash(audio));
+                    cacheKey=model+"-"+language+"-"+quick+"-"+clipFrom.HasValue+BitConverter.ToString(hash.ComputeHash(audio));
                 lock(SpeechCache)if(SpeechCache.TryGetValue(cacheKey,out var saved))return saved;
                 using(var p=Process.Start(new ProcessStartInfo(Path.Combine(dir,"whisper-cli.exe"),
-                    $"-m \"{model}\" -bs {(quick?1:3)} -bo {(quick?1:3)} -f \"{stem}.wav\" -of \"{stem}\" -osrt -l {language} -ml 24 -sow -sns -t {Math.Max(1,Math.Min(quick?5:6,Environment.ProcessorCount-1))} -np")
-                    {WorkingDirectory=dir,CreateNoWindow=true,UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true}))
-                using(ct.Register(()=>{try { p.Kill(); } catch(InvalidOperationException) {} }))
+                    $"-m \"{Path.GetFileName(model)}\" -bs {(quick?1:3)} -bo {(quick?1:3)} -f \"{stem}.wav\" -of \"{stem}\" -osrt -l {language} -ml 24 {(clipFrom.HasValue?"":"-sow")} -sns -t {Math.Max(1,Math.Min(quick?5:6,Environment.ProcessorCount-1))} -np")
+                    {WorkingDirectory=Path.GetDirectoryName(model),CreateNoWindow=true,UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true}))
+                using(ct.Register(()=>{try { p.Kill(); } catch(InvalidOperationException) {} catch(System.ComponentModel.Win32Exception) {} }))
                 {
                     var stdout=p.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
                     var stderr=p.StandardError.BaseStream.CopyToAsync(Stream.Null);
                     p.WaitForExit();
                     ct.ThrowIfCancellationRequested();
-                    if(p.ExitCode!=0) throw new IOException();
+                    if(p.ExitCode!=0 || !File.Exists(stem+".srt")) throw new IOException("语音识别失败，请检查本机模型和临时目录。错误码 "+p.ExitCode);
                     var result=File.ReadAllText(stem+".srt");
                     lock(SpeechCache){
                         if(SpeechCache.Count>=64)SpeechCache.Remove(SpeechCache.Keys.First());

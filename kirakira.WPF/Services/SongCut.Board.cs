@@ -71,7 +71,67 @@ namespace kirakira.WPF.Services
             }catch(Exception) when(!ct.IsCancellationRequested){}
         }
 
-        internal async Task Inspect(string source,string folder,bool online,CancellationToken ct,string key=""){
+        internal static async Task<int> ScanRecording(string file,string folder,bool online,string key,
+            CancellationToken ct,IProgress<string> progress,long autoOwner=0)
+        {
+            // Detect across the entire recording once. A slow lookup or a broken export must
+            // never keep later candidates from appearing in the list.
+            var cuts=Scan(file,ct,progress);
+            Directory.CreateDirectory(folder);
+            var pending=new System.Collections.Generic.List<SongCut>();
+            int failed=0,existing=0;
+            try{
+                foreach(var c in cuts){
+                    ct.ThrowIfCancellationRequested();
+                    var stem=Path.Combine(folder,c.Start+"-"+c.End);
+                    if(File.Exists(stem+".queued")||File.Exists(stem+".ignored")||File.Exists(stem+".submitted")||
+                        File.Exists(stem+".kiradance.submitted")||File.Exists(stem+".kiracaption.submitted")||
+                        !c.Register(file,stem)){existing++;continue;}
+                    pending.Add(c);
+                    c.Mark("等待提取");
+                }
+                progress.Report("全片扫描完成 · "+cuts.Count+" 个候选片段");
+                int index=0;
+                foreach(var c in pending){
+                    ct.ThrowIfCancellationRequested();
+                    progress.Report("正在提取 "+(++index)+" / "+pending.Count+" 段");
+                    try{
+                        if(c.IsOutro(file,ct)){c.Ignored=true;continue;}
+                        c.Mark("正在提取片段");
+                        c.Saved=c.Stem+".mp4";
+                        if(!File.Exists(c.Saved))c.Export(file,c.Saved,ct,true,true);
+                        c.MakePoster(c.Saved,ct);
+                        c.Mark("已提取 · 等待识别");
+                    }catch(Exception ex) when(!ct.IsCancellationRequested){
+                        failed++;c.Mark("提取失败 · "+ex.Message);
+                        Serilog.Log.Warning(ex,"歌舞片段提取失败，继续处理 {Stem}",c.Stem);
+                    }
+                }
+                var ready=pending.Where(c=>!c.Ignored&&File.Exists(c.Saved)).ToArray();
+                index=0;
+                foreach(var c in ready){
+                    ct.ThrowIfCancellationRequested();
+                    progress.Report("正在识别 "+(++index)+" / "+ready.Length+" 段");
+                    try{await c.Prepare(file,c.Saved,c.Stem,ct,true,online,key,autoOwner).ConfigureAwait(false);}
+                    catch(Exception ex) when(!ct.IsCancellationRequested){
+                        failed++;c.Mark("识别未完成 · 可手动复核",true);
+                        Serilog.Log.Warning(ex,"歌舞识别失败，继续处理 {Stem}",c.Stem);
+                    }
+                }
+                ct.ThrowIfCancellationRequested();
+                int queued=ready.Count(c=>File.Exists(c.Stem+".queued"));
+                progress.Report("全片分析完成 · "+(ready.Length-queued)+" 段可复核"+(queued>0?" · "+queued+" 段已排队":"")+
+                    (existing>0?" · "+existing+" 段已有记录":"")+(failed>0?" · "+failed+" 段需重试":""));
+                return ready.Length;
+            }finally{
+                foreach(var c in pending.Where(c=>!c.Ready && !c.Ignored)){
+                    if(ct.IsCancellationRequested && File.Exists(c.Saved))c.Mark("已停止 · 可重新识别",true);
+                    else Board.TryRemove(c.Stem,out _);
+                }
+            }
+        }
+
+        internal async Task Inspect(string source,string folder,bool online,CancellationToken ct,string key="",LiveScan live=null){
             if(IsOutro(source,ct))return;
             Directory.CreateDirectory(folder);
             var stem=Path.Combine(folder,Start+"-"+End);
@@ -80,8 +140,12 @@ namespace kirakira.WPF.Services
                 Saved=stem+".mp4";
                 if(!File.Exists(Saved))Export(source,Saved,ct,true,true);
                 if(Path.GetExtension(source).Equals(".m3u8",StringComparison.OrdinalIgnoreCase)){
+                    // The saved file starts at zero. Acknowledge the absolute end
+                    // before rebasing the card to this file's own clock.
+                    live?.Accept(this);
                     End-=Start;Start=0;Source=Saved;
-                    await Prepare(Saved,Saved,stem,ct,true,online,key).ConfigureAwait(false);
+                    if(live!=null)live.QueueAnalysis(this,Saved,Saved,stem,ct,true,online,key);
+                    else await Prepare(Saved,Saved,stem,ct,true,online,key).ConfigureAwait(false);
                 }else await Prepare(source,Saved,stem,ct,true,online,key).ConfigureAwait(false);
             }catch(Exception e){Mark("处理未完成 · "+e.Message,File.Exists(Saved));throw;}
         }

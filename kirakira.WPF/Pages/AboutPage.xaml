@@ -174,7 +174,7 @@
                     <TextBlock FontSize="16" FontFamily="{DynamicResource MacFontFamily}" Margin="0,14,0,0">
                         <Run Text="· "/>
                         <Run Text="biliup / biliup-rs" FontWeight="Bold"/>
-                        <Run Text=" 的自动上传"/>
+                        <Run Text=" 的投稿接口实现参考"/>
                     </TextBlock>
                     <StackPanel Orientation="Horizontal" Margin="18,4,0,0">
                         <TextBlock FontSize="16" FontFamily="{DynamicResource MacFontFamily}" Text="项目地址："
@@ -201,6 +201,19 @@
 
                 </StackPanel>
 
+                <StackPanel Margin="0,12,0,0">
+                        <TextBlock FontWeight="SemiBold" Text="剪辑、播放与界面"/>
+                        <TextBlock Margin="0,5,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Text="FFmpeg 负责波形采样、画面合成和音视频处理。LibVLCSharp 和 VLC 提供播放预览。ModernWpf 提供界面控件，CliWrap 用于调用媒体处理程序。"/>
+                        <WrapPanel>
+                            <ui:HyperlinkButton Content="FFmpeg" NavigateUri="https://ffmpeg.org/"/>
+                            <ui:HyperlinkButton Content="LibVLCSharp" NavigateUri="https://github.com/videolan/libvlcsharp"/>
+                            <ui:HyperlinkButton Content="VLC" NavigateUri="https://www.videolan.org/"/>
+                            <ui:HyperlinkButton Content="ModernWpf" NavigateUri="https://github.com/Kinnara/ModernWpf"/>
+                            <ui:HyperlinkButton Content="CliWrap" NavigateUri="https://github.com/Tyrrrz/CliWrap"/>
+                        </WrapPanel>
+                        <TextBlock Text="直播和投稿接口参考" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                        <ui:HyperlinkButton Content="bilibili-API-collect" NavigateUri="https://github.com/SocialSisterYi/bilibili-API-collect"/>
+                    </StackPanel>
                 <!-- ============ 联系方式 ============ -->
                 <TextBlock Text="联系方式" FontSize="26" FontWeight="Bold" FontFamily="{DynamicResource MacFontFamily}"
                            Margin="0,40,0,15"/>
@@ -213,11 +226,11 @@
                             FontFamily="{DynamicResource MacFontFamily}"/>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="18,8,0,0">
-                        <TextBlock FontSize="16" FontFamily="{DynamicResource MacFontFamily}" Text="主页："
+                        <TextBlock FontSize="16" FontFamily="{DynamicResource MacFontFamily}" Text="反馈："
                                    VerticalAlignment="Center"/>
                         <ui:HyperlinkButton Padding="0"
-                            Content="https://space.bilibili.com/26187233"
-                            NavigateUri="https://space.bilibili.com/26187233"
+                            Content="Kira Kira · GitHub Issues"
+                            NavigateUri="https://github.com/kaeru214-gua/Kira-Kira/issues"
                             FontFamily="{DynamicResource MacFontFamily}"/>
                     </StackPanel>
                 </StackPanel>

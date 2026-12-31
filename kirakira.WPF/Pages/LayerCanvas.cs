@@ -26,6 +26,13 @@ namespace kirakira.WPF.Pages
         internal Action<ClipLayer>? Scaled;
         readonly Border outline=new Border { IsHitTestVisible=false,BorderThickness=new Thickness(2),CornerRadius=new CornerRadius(4),Visibility=Visibility.Collapsed };
         ClipLayer? active;
+        internal bool Snap;
+        internal ClipLayer? EndEditor;
+        static double Align(double p,double size,double span){
+            foreach(double target in new[]{0,(1-size)/2,1-size})
+                if(Math.Abs(p-target)*span<6)return target;
+            return p;
+        }
         internal void Highlight(ClipLayer? data){
             active=data;
             var view=items.FirstOrDefault(i=>i.Data==active);
@@ -33,7 +40,7 @@ namespace kirakira.WPF.Pages
             else view.Place();
         }
         internal static BitmapSource? Thumbnail(ClipLayer data){
-            if(data.Caption)return null;
+            if(data.Caption||data.Sound||data.Zoom)return null;
             using var reader=new FrameReader(data,16d/9);
             return reader.Get(0,CancellationToken.None).source;
         }
@@ -41,6 +48,7 @@ namespace kirakira.WPF.Pages
             var r=Picture;
             if(r.Width<1||r.Height<1)return;
             double x=(point.X-r.X)/r.Width,y=(point.Y-r.Y)/r.Height;
+            if(data.Sound||data.Zoom)return;
             if(data.Caption){
                 data.X=Math.Max(-.4,Math.Min(.4,x-.5));
                 data.Y=Math.Max(-.82,Math.Min(.05,y-.9));
@@ -99,6 +107,10 @@ namespace kirakira.WPF.Pages
             item.Width=Math.Min(Math.Min(.95,.95*item.Aspect/aspect),Math.Max(.03,width));
             item.X=Math.Max(0,Math.Min(item.X,1-item.Width));
             item.Y=Math.Max(0,Math.Min(item.Y,1-item.Width*aspect/item.Aspect));
+            if(item.ToX.HasValue){
+                item.ToX=Math.Max(0,Math.Min(item.ToX.Value,1-item.Width));
+                item.ToY=Math.Max(0,Math.Min(item.ToY??0,1-item.Width*aspect/item.Aspect));
+            }
             ArrangePicture();
         }
 
@@ -127,7 +139,9 @@ namespace kirakira.WPF.Pages
                 owner=parent;Data=data;
                 SetZIndex(View,Data.Caption?2:1);
                 View.MouseLeftButtonDown+=(_,e)=>{
-                    origin=e.GetPosition(owner);initialX=Data.X;initialY=Data.Y;
+                    origin=e.GetPosition(owner);
+                    initialX=owner.EndEditor==Data?Data.ToX??Data.X:Data.X;
+                    initialY=owner.EndEditor==Data?Data.ToY??Data.Y:Data.Y;
                     View.CaptureMouse();owner.Selected?.Invoke(Data);e.Handled=true;
                 };
                 View.MouseMove+=(_,e)=>{
@@ -137,8 +151,13 @@ namespace kirakira.WPF.Pages
                     double w=Data.Caption?ink.Width:Data.Width;
                     double h=Data.Caption?ink.Height:Data.Width*owner.aspect/Data.Aspect;
                     double x=Data.Caption?ink.X:0,y=Data.Caption?ink.Y:0;
-                    Data.X=Math.Max(-x,Math.Min(1-x-w,initialX+delta.X/r.Width));
-                    Data.Y=Math.Max(-y,Math.Min(1-y-h,initialY+delta.Y/r.Height));
+                    double px=initialX+delta.X/r.Width+x,py=initialY+delta.Y/r.Height+y;
+                    if(owner.Snap && (Keyboard.Modifiers & ModifierKeys.Shift)==0){
+                        px=Align(px,w,r.Width);py=Align(py,h,r.Height);
+                    }
+                    px=Math.Max(0,Math.Min(1-w,px))-x;py=Math.Max(0,Math.Min(1-h,py))-y;
+                    if(owner.EndEditor==Data){Data.ToX=px;Data.ToY=py;}
+                    else {Data.X=px;Data.Y=py;}
                     Place();e.Handled=true;
                 };
                 View.MouseLeftButtonUp+=(_,e)=>{View.ReleaseMouseCapture();e.Handled=true;};
@@ -151,8 +170,9 @@ namespace kirakira.WPF.Pages
                 var r=owner.Picture;
                 View.Width=r.Width*(Data.Caption?ink.Width:Data.Width);
                 View.Height=Data.Caption?r.Height*ink.Height:View.Width/Data.Aspect;
-                SetLeft(View,r.Left+(Data.X+(Data.Caption?ink.X:0))*r.Width);
-                SetTop(View,r.Top+(Data.Y+(Data.Caption?ink.Y:0))*r.Height);
+                double time=owner.EndEditor==Data?Data.End:View.IsMouseCaptured?Data.Start:owner.clock;
+                SetLeft(View,r.Left+(Data.AtX(time)+(Data.Caption?ink.X:0))*r.Width);
+                SetTop(View,r.Top+(Data.AtY(time)+(Data.Caption?ink.Y:0))*r.Height);
                 if(owner.active==Data){
                     owner.outline.Width=View.Width+4;owner.outline.Height=View.Height+4;
                     SetLeft(owner.outline,GetLeft(View)-2);SetTop(owner.outline,GetTop(View)-2);
@@ -164,8 +184,10 @@ namespace kirakira.WPF.Pages
                 pipe?.Dispose(); pipe=null;shown=-1;failed=false;View.Source=null;
             }
             internal void Update(double time){
+                if(Data.Sound||Data.Zoom){View.Visibility=Visibility.Collapsed;return;}
                 if(!Data.Visible(time)){View.Visibility=Visibility.Hidden;if(owner.active==Data)owner.outline.Visibility=Visibility.Collapsed;return;}
                 if(View.Visibility!=Visibility.Visible){View.Visibility=Visibility.Visible;Place();}
+                else if(Data.ToX.HasValue)Place();
                 wanted=Data.Caption || Data.Loop>0?(int)((time-Data.Start)*FrameReader.Fps):0;
                 if(failed || reading!=null || View.IsMouseCaptured || !owner.IsVisible)return;
                 if(Data.Caption && pipe!=null && Math.Abs(pipe.Aspect-owner.aspect)>.001)Stop();

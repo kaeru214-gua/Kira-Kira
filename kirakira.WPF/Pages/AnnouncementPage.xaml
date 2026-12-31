@@ -26,6 +26,11 @@
             <Button Style="{StaticResource MacAccentButtonStyle}" Content="打开使用教程" HorizontalAlignment="Left" Margin="0,12,0,0"
                     Padding="16,7" Click="Tutorial_Click"/>
 
+            <Expander Margin="0,12,0,0" Header="查看本版更新和往期回顾">
+                <TextBlock Name="Changes" Margin="12,6,12,10" LineHeight="23" TextWrapping="Wrap"
+                           Foreground="{DynamicResource MacTextPrimaryBrush}"/>
+            </Expander>
+
             <!-- 录制、剪辑与公开投稿 -->
             <Border Background="{DynamicResource MacCardBrush}" BorderBrush="{DynamicResource MacBorderBrush}" BorderThickness="1"
                     CornerRadius="14" Padding="18,16" Margin="0,22,0,0">
@@ -50,7 +55,7 @@
                     <TextBlock Text="本地分析、模型下载与联网范围" FontSize="18" FontWeight="Bold" FontFamily="{DynamicResource MacFontFamily}"/>
                     <TextBlock Margin="0,10,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
-                               Text="房间、偏好、登录状态及任务记录保存在本机。语音转写、声纹比对和摘要在本机处理。声纹特征应当妥善保管，仅处理获准使用的素材。摘要可能误听或混淆说话人，请以原录音为准。检查更新会访问 GitHub，录制模式从安装包离线解压独立 Python 环境。可选模型通过 Hugging Face、hf-mirror.com 或 PyTorch 下载，下载请求不附带录播内容。查询直播、视频和日历时，客户端会访问相应的网络服务。请勿公开分享配置文件或登录信息。"/>
+                               Text="房间、偏好、登录状态及任务记录保存在本机。定时投稿会在本机保存账号 UID、上传时间、文案、封面和成片文件信息。等待期间退出后需到任务中心重新确认，取消等待或移除记录不会删除成片。智能推荐、查重和投稿文案仅供参考。语音字幕在本机识别，字幕文字及说话人名称随草稿和工程保存，专属词库单独保存在本机。剪辑工程和常用素材会记录本地文件路径，请保留原片与素材，分享工程前请检查路径和投稿信息。轻量预览会在本机临时创建视频副本。打开弹幕搜索或弹幕压制后，本次直播剪辑会收集弹幕供回看和定位。屏蔽词会随工程或自存预设保存在本机。语音转写、声纹比对和摘要在本机处理。声纹特征应当妥善保管，仅处理获准使用的素材。摘要可能误听或混淆说话人，请以原录音为准。检查更新会访问 GitHub，录制模式从安装包离线解压独立 Python 环境。可选模型通过 Hugging Face、hf-mirror.com 或 PyTorch 下载，下载请求不附带录播内容。查询直播、视频和日历时，客户端会访问相应的网络服务。请勿公开分享配置文件或登录信息。"/>
                     <TextBlock Margin="0,6,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
                                Text="启用联网识曲后，网易云接收音频指纹或曲名与歌手，AcoustID 接收音频指纹和时长，AudD 可能接收每段最多两次、每次 12 秒的原音频，LRCLIB 接收曲名和歌手。AcoustID 免费服务仅限非商业使用。请勿上传未获授权的素材。&#10;&#10;日程以主播公告为准。网络中断、平台接口变化和磁盘空间不足可能影响录制，请及时备份重要素材。"/>
@@ -83,7 +88,7 @@
                                Text="· ShanaEncoder：视频压制"/>
                     <TextBlock Margin="0,5,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
-                               Text="· biliup / biliup-rs：自动上传"/>
+                               Text="· biliup-rs 提供投稿接口实现参考"/>
                     <TextBlock Margin="0,5,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
                                Text="· 枝江日程表：A-SOUL / 闪耀舞台日历数据"/>
@@ -102,6 +107,19 @@
                                             Content="https://github.com/BililiveRecorder/BililiveRecorder"
                                             NavigateUri="https://github.com/BililiveRecorder/BililiveRecorder"/>
                     </StackPanel>
+                <StackPanel Margin="0,12,0,0">
+                        <TextBlock FontWeight="SemiBold" Text="剪辑、播放与界面"/>
+                        <TextBlock Margin="0,5,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Text="FFmpeg 负责波形采样、画面合成和音视频处理。LibVLCSharp 和 VLC 提供播放预览。ModernWpf 提供界面控件，CliWrap 用于调用媒体处理程序。"/>
+                        <WrapPanel>
+                            <ui:HyperlinkButton Content="FFmpeg" NavigateUri="https://ffmpeg.org/"/>
+                            <ui:HyperlinkButton Content="LibVLCSharp" NavigateUri="https://github.com/videolan/libvlcsharp"/>
+                            <ui:HyperlinkButton Content="VLC" NavigateUri="https://www.videolan.org/"/>
+                            <ui:HyperlinkButton Content="ModernWpf" NavigateUri="https://github.com/Kinnara/ModernWpf"/>
+                            <ui:HyperlinkButton Content="CliWrap" NavigateUri="https://github.com/Tyrrrz/CliWrap"/>
+                        </WrapPanel>
+                        <TextBlock Text="直播和投稿接口参考" FontWeight="SemiBold" Margin="0,8,0,0"/>
+                        <ui:HyperlinkButton Content="bilibili-API-collect" NavigateUri="https://github.com/SocialSisterYi/bilibili-API-collect"/>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
@@ -119,7 +137,8 @@
                     </StackPanel>
                     <TextBlock Margin="0,8,0,0" FontSize="13" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextTertiaryBrush}"
-                               Text="如有问题，请在项目仓库提交 Issue。"/>
+                               Text="提交问题时请注明版本和操作步骤，先遮住账号、登录信息和个人路径。"/>
+                    <ui:HyperlinkButton Content="向 Kira Kira 反馈问题" NavigateUri="https://github.com/kaeru214-gua/Kira-Kira/issues"/>
                 </StackPanel>
             </Border>
 

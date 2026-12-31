@@ -1519,11 +1519,7 @@ namespace kirakira.WPF.Properties {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to 如果修复出错、或在修复后依旧有问题
-        ///请发邮件到 rec@danmuji.org 反馈。
-        ///在邮件内附上此处导出的分析数据，
-        ///并尽量详细描述视频的问题、所使用的录播姬版本。
-        ///请分析未经修复的原始文件，而不是录播姬修复后的文件.
+        ///   Looks up a localized string similar to 若修复失败，请用原始录像做分析。反馈时请写清软件版本、症状和操作步骤。公开附件前请先移除账号、登录信息和个人路径。
         /// </summary>
         public static string Toolbox_AutoFix_NotFixed_Description {
             get {

@@ -10,26 +10,42 @@ using System.Text.RegularExpressions;
 namespace kirakira.WPF.Services
 {
     // Coordinates are fractions of the video itself (letterbox bars excluded).
-    internal sealed class ClipLayer
+    internal sealed partial class ClipLayer
     {
         public string FileName="", Ass="";
         public double X=.06,Y=.08,Width=.22,Aspect=1,Start,End,Loop;
+        [Newtonsoft.Json.JsonProperty(NullValueHandling=Newtonsoft.Json.NullValueHandling.Ignore)]
+        public double? ToX,ToY;
+        public double Fraction(double time)=>End>Start?Math.Min(1,Math.Max(0,(time-Start)/(End-Start))):0;
+        public double AtX(double time)=>X+((ToX??X)-X)*Fraction(time);
+        public double AtY(double time)=>Y+((ToY??Y)-Y)*Fraction(time);
+        string Coordinate(double p,double? target,double start){
+            if(target==null||End<=Start)return N(p);
+            return "("+N(p)+"+("+N(target.Value-p)+")*clip((t+("+N(start-Start)+"))/"+N(End-Start)+",0,1))";
+        }
+        internal CaptionBook? Book;
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling=Newtonsoft.Json.DefaultValueHandling.Ignore)]
+        public bool SpeechBoost,LevelMix,Vertical;
+        public double OriginalGain=1;
+        public int OriginalDelayMs;
+        internal bool Processing=>SpeechBoost||LevelMix||Vertical||OriginalGain!=1||OriginalDelayMs!=0;
         public bool Caption => Ass.Length!=0;
         public bool Visible(double time)=>time>=Start && (End<=0 || time<End);
         public ClipLayer Copy()=>(ClipLayer)MemberwiseClone();
-        public override string ToString() => Path.GetFileName(FileName);
+        public override string ToString() => Book!=null?"对话字幕":Zoom?"局部放大":Path.GetFileName(FileName);
         public static string N(double v)=>v.ToString("0.######",CultureInfo.InvariantCulture);
         public double Phase(double time)=>Loop>0 ? Math.Max(0,time-Start)%Loop : 0;
         public static ClipLayer Read(string file)
         {
             var ext=Path.GetExtension(file).ToLowerInvariant();
+            if(IsSound(file))return ReadSound(file);
             if(ext==".ass" || ext==".srt"){
                 var script=CaptionScript.Read(file);
                 if(!CaptionScript.HasLines(script))throw new InvalidDataException("没有找到带时间的字幕，请导入 ASS 或 SRT。");
                 return new ClipLayer{X=0,Y=0,Width=1,FileName=file,Ass=script};
             }
             if(!new[]{".png",".jpg",".jpeg",".gif",".webp",".bmp"}.Contains(ext))
-                throw new InvalidDataException("请选择图片、GIF 或字幕文件。");
+                throw new InvalidDataException("请选择图片、GIF、音频或字幕文件。");
             var meta=MediaProbe.Probe(file);
             if(meta==null || meta.Height<=0 || meta.Width<=0 || (long)meta.Width*meta.Height>40000000 ||
                 !new[]{"png","mjpeg","gif","webp","bmp"}.Contains(meta.VideoCodec.ToLowerInvariant()))
@@ -42,20 +58,24 @@ namespace kirakira.WPF.Services
             ?new[]{"-ignore_loop","1","-stream_loop","-1","-i",FileName}:new[]{"-i",FileName};
 
         public static void Compose(List<string> args,ClipLayer[] layers,string? dm,double start,double end,
-            string scratch,List<string> cleanup)
+            string scratch,List<string> cleanup,string fade="",MediaInfo? original=null,string audioFade="")
         {
             int input=0,n=0;
             var graph=new StringBuilder("[0:v:0]setpts=PTS-STARTPTS");
+            foreach(var zoom in layers.Where(l=>l.Zoom&&l.Start<end&&l.End>start))
+                zoom.AddZoom(graph,start,original?.Fps??0);
             if(dm!=null)graph.Append(",ass=").Append(Path.GetFileName(dm));
-            foreach(var layer in layers.Where(x=>x.Start<end && (x.End<=0 || x.End>start)).OrderBy(x=>x.Caption)){
+            foreach(var layer in layers.Where(x=>!x.Sound&&!x.Zoom&&!x.Processing&&x.Start<end && (x.End<=0 || x.End>start)).OrderBy(x=>x.Caption)){
                 var enable=":enable='gte(t,"+N(Math.Max(0,layer.Start-start))+")*lt(t,"+N(Math.Min(end,layer.End>0?layer.End:end)-start)+")'";
                 if(layer.Caption){
                     var path=scratch+"-"+(++n)+".ass";
                     cleanup.Add(path);
                     File.WriteAllText(path,CaptionScript.Shift(layer.Ass,layer.X,layer.Y),Encoding.UTF8);
+                    if(layer.End>0)graph.Append(",split[base").Append(n).Append("][cap").Append(n).Append("];[cap").Append(n).Append("]null");
                     graph.Append(",settb=AVTB,setpts=PTS+(").Append(N(start-layer.Start))
                         .Append(")/TB,ass=").Append(Path.GetFileName(path))
                         .Append(",setpts=PTS-STARTPTS");
+                    if(layer.End>0)graph.Append("[sub").Append(n).Append("];[base").Append(n).Append("][sub").Append(n).Append("]overlay=0:0").Append(enable);
                 }else{
                     args.AddRange(layer.ImageArgs());
                     string id=(++input).ToString(CultureInfo.InvariantCulture);
@@ -65,10 +85,16 @@ namespace kirakira.WPF.Services
                         .Append("/TB[img").Append(id).Append("];[img").Append(id).Append("][v").Append(id)
                         .Append("]scale2ref=w='max(1,round(iw*").Append(N(layer.Width)).Append("))':h=ow/mdar")
                         .Append("[s").Append(id).Append("][b").Append(id).Append("];[b").Append(id).Append("][s").Append(id)
-                        .Append("]overlay=x=round(W*").Append(N(layer.X)).Append("):y=round(H*").Append(N(layer.Y)).Append(")").Append(enable);
+                        .Append("]overlay=x='round(W*").Append(layer.Coordinate(layer.X,layer.ToX,start))
+                        .Append(")':y='round(H*").Append(layer.Coordinate(layer.Y,layer.ToY,start)).Append(")'").Append(enable);
                 }
             }
-            graph.Append(",format=yuv420p[composed]");
+            if(layers.Any(l=>l.Vertical)){
+                graph.Append(",split[art][front];[art]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,setsar=1,boxblur=12:2,eq=brightness=-0.15,scale=1080:1920[back]")
+                    .Append(";[front]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[fit];[back][fit]overlay=(W-w)/2:(H-h)/2:shortest=1");
+            }
+            graph.Append(fade).Append(",format=yuv420p[composed]");
+            if(NeedsMix(layers,original))Mix(graph,args,ref input,layers,original,start,end,audioFade);
             args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",graph.ToString(),"-map","[composed]"});
         }
     }

@@ -278,6 +278,16 @@ namespace kirakira.WPF.Services
             }
         }
 
+        internal long DvrGeneration {
+            get {
+                lock(dvrLock) {
+                    try {
+                        return dvrRoomId==CurrentRoomId && dvrProcess!=null && !dvrProcess.HasExited
+                            ? dvrStartedAt.Ticks : 0;
+                    }catch(InvalidOperationException){return 0;}
+                }
+            }
+        }
         public async Task StartDvrAsync(int roomId)
         {
             try
@@ -291,7 +301,7 @@ namespace kirakira.WPF.Services
                 lock (this.dvrLock)
                 {
                     if (this.cts.IsCancellationRequested) return;
-                    if (this.dvrRoomId == roomId && this.dvrProcess != null && !this.dvrProcess.HasExited)
+                    if (this.dvrRoomId == roomId && DvrGeneration!=0)
                         return;
                     this.StopDvrLocked();
                     var dir = Path.Combine(DvrRoot, roomId.ToString(CultureInfo.InvariantCulture));
@@ -324,10 +334,10 @@ namespace kirakira.WPF.Services
                     {
                         if (e.Data != null) logger.Debug("[DVR-FFmpeg] {Line}", e.Data);
                     };
+                    process.Start();
                     this.dvrProcess = process;
                     this.dvrRoomId = roomId;
                     this.dvrStartedAt = DateTime.Now;
-                    process.Start();
                     process.BeginErrorReadLine();
                     // 不读取 stdout 会阻塞 FFmpeg；这里持续清空。
                     _ = process.StandardOutput.ReadToEndAsync();

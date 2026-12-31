@@ -627,11 +627,7 @@ Will use default setting and disable user input when checked.</comment>
     <value>喵喵喵喵喵喵喵喵</value>
   </data>
   <data name="Toolbox_AutoFix_NotFixed_Description" xml:space="preserve">
-    <value>喵喵喵喵喵~喵喵喵喵喵喵喵喵喵喵喵
-喵喵喵喵喵 rec@danmuji.org 喵喵~
-喵喵喵喵喵喵喵喵喵喵喵喵喵喵喵~
-喵喵喵喵喵喵喵喵喵喵喵喵~喵喵喵喵喵喵喵喵喵~
-喵喵喵喵喵喵喵喵喵喵喵喵~喵喵喵喵喵喵喵喵喵喵喵喵</value>
+    <value>请用原始录像分析并写明版本和操作步骤，公开反馈前先删去个人信息喵。</value>
   </data>
   <data name="Toolbox_AutoFix_NotFixed_LearnMore" xml:space="preserve">
     <value>喵喵喵喵喵喵喵喵喵</value>

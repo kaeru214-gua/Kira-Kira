@@ -1653,7 +1653,8 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             return RecordingArchive.Finish(work!, path, id => Dispatcher.HasShutdownStarted ||
                 Dispatcher.Invoke(() => !RecordingModeSettings.AutoRecordEnabled ||
                     RecordingModeSettings.RecordingDirectory != work || Model.Recorder == null ||
-                    Model.Recorder.Rooms.Any(r=>r.RoomConfig.RoomId==id && (r.Recording || r.Streaming)) ||
+                    Model.Recorder.Rooms.Any(r=>r.RoomConfig.RoomId==id && (r.Recording || r.Streaming) &&
+                        (!r.Recording || RecordingArchive.ProtectActiveSession(path,r.CurrentRecordFilePath))) ||
                     IsCompressionInProgress(path)));
         }
 

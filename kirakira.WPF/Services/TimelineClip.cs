@@ -12,7 +12,7 @@ using CliWrap.Buffered;
 
 namespace kirakira.WPF.Services
 {
-    internal sealed class TimelineClip
+    internal sealed partial class TimelineClip
     {
         internal string PathName="", Room="", Anchor="", Title="";
         internal DateTime Date;
@@ -82,9 +82,9 @@ namespace kirakira.WPF.Services
         }
 
         // An active recording's XML is still open. Consume complete messages only.
-        internal static List<(double Time,string Text)> RecordedChat(string file,CancellationToken ct)
+        internal static List<ClipMessage> RecordedChat(string file,CancellationToken ct)
         {
-            var messages=new List<(double Time,string Text)>();
+            var messages=new List<ClipMessage>();
             var xml=Path.ChangeExtension(file,".xml");
             if (!File.Exists(xml)) return messages;
             using var stream=File.Open(xml,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
@@ -95,12 +95,14 @@ namespace kirakira.WPF.Services
                 while(reader.Read())
                 {
                     ct.ThrowIfCancellationRequested();
-                    if(reader.NodeType!=System.Xml.XmlNodeType.Element || reader.Name!="d")continue;
-                    var value=reader.GetAttribute("p")?.Split(',')[0];
+                    if(reader.NodeType!=System.Xml.XmlNodeType.Element || (reader.Name!="d"&&reader.Name!="sc"))continue;
+                    bool sc=reader.Name=="sc";
+                    var value=sc?reader.GetAttribute("ts")?.Replace(',','.'):reader.GetAttribute("p")?.Split(',')[0];
+                    double.TryParse(reader.GetAttribute("price")?.Replace(',','.'),NumberStyles.Float,Inv,out double price);
                     if(!double.TryParse(value,NumberStyles.Float,Inv,out double t) || !(t>=0 && t<86400))continue;
                     var text=reader.ReadString();
                     if(reader.NodeType==System.Xml.XmlNodeType.EndElement && !string.IsNullOrWhiteSpace(text))
-                        messages.Add((t,text));
+                        messages.Add(new ClipMessage(t,text,sc,price));
                 }
             }
             catch(System.Xml.XmlException) when(stream.Position==stream.Length) { /* Open document or incomplete last tag. */ }
@@ -158,6 +160,12 @@ namespace kirakira.WPF.Services
         internal static async Task<string> ExportLayers(string input,string folder,string title,double start,double end,
             IEnumerable<string>? comments,CancellationToken ct,IProgress<double>? progress,bool exact,ClipLayer[] layers)
         {
+            return await Encode(input,folder,title,start,end,comments,ct,progress,exact,layers,false,false,false).ConfigureAwait(false);
+        }
+        static async Task<string> Encode(string input,string folder,string title,double start,double end,
+            IEnumerable<string>? comments,CancellationToken ct,IProgress<double>? progress,bool exact,ClipLayer[] layers,
+            bool join,bool fadeIn,bool fadeOut)
+        {
             Directory.CreateDirectory(folder);
             foreach(char c in Path.GetInvalidFileNameChars())title=title.Replace(c,'_');
             title=title.Trim().Trim('.');
@@ -170,16 +178,22 @@ namespace kirakira.WPF.Services
             string video=tmp+".mp4",ass=tmp+".ass";
             var cleanup=new List<string>{video,ass};
             try{
-                if(comments!=null && Slice(comments,ass,start,end,ct)==0)
+                bool hasChat=comments!=null && Slice(comments,ass,start,end,ct)>0;
+                if(comments!=null && !hasChat && !join)
                     throw new InvalidOperationException("选段内没有弹幕，请调整范围或关闭弹幕。");
                 var args=new List<string>{"-nostdin","-hide_banner","-loglevel","error","-progress","pipe:1","-nostats","-n","-ss",start.ToString("0.000",Inv),
                     "-i",input};
-                if(layers.Length>0)ClipLayer.Compose(args,layers,comments==null?null:ass,start,end,tmp,cleanup);
+                var fade=Fade(start,end,fadeIn,fadeOut,false);
+                var original=layers.Any(l=>l.Sound||l.Processing||l.Zoom)?MediaProbe.Probe(input)??throw new InvalidDataException("无法读取源视频参数"):null;
+                bool mix=ClipLayer.NeedsMix(layers,original);
+                if(layers.Length>0||fade.Length>0)ClipLayer.Compose(args,layers,hasChat?ass:null,start,end,tmp,cleanup,fade,original,Fade(start,end,fadeIn,fadeOut,true));
                 else {
                     args.AddRange(new[]{"-map","0:v:0"});
-                    if(comments!=null)args.AddRange(new[]{"-vf","setpts=PTS-STARTPTS,ass="+Path.GetFileName(ass)});
+                    if(hasChat)args.AddRange(new[]{"-vf","setpts=PTS-STARTPTS,ass="+Path.GetFileName(ass)});
                 }
-                args.AddRange(new[]{"-t",(end-start).ToString("0.000",Inv),"-map","0:a:0?","-sn"});
+                args.AddRange(new[]{"-t",(end-start).ToString("0.000",Inv),"-map",mix?"[mixed]":"0:a:0?","-sn"});
+                if(!mix&&fade.Length>0)args.AddRange(new[]{"-af",Fade(start,end,fadeIn,fadeOut,true).TrimStart(',')});
+                if(join)args.AddRange(new[]{"-pix_fmt","yuv420p","-video_track_timescale","90000"});
                 if(layers.Length>0||comments!=null||exact)args.AddRange(new[]{"-c:v","libx264","-threads","4","-preset","veryfast","-crf","18","-c:a","aac","-b:a","192k"});
                 else args.AddRange(new[]{"-c","copy"});
                 args.AddRange(new[]{"-movflags","+faststart",video});

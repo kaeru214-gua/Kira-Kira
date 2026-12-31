@@ -48,7 +48,9 @@ namespace kirakira.WPF.Pages
         public PlaybackPage()
         {
             InitializeComponent();
+            InitializeWorkspace();
             NativeLiveWindow.FollowVideoVisibility(EditSurface, LiveCommentPreview);
+            TimelineDock.SizeChanged+=(_,__)=>{if(Clips.Visibility==Visibility.Visible)FitMonitor();};
             SizeChanged += (_,__) => LayoutEditor();
             previewTimer.Tick += PreviewTick;
             Loaded += OnLoaded;
@@ -59,6 +61,7 @@ namespace kirakira.WPF.Pages
         }
         private async void OnLoaded(object sender, RoutedEventArgs e)
         {
+            if(songEdit!=null){if(editSession==null)await OpenTimeline(null);return;}
             if(timelineRequested){timelineRequested=false;await OpenTimeline(null);return;}
             _refreshTimer.Start();
             var pending = _pendingRoomId;

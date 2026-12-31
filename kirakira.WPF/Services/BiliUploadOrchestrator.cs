@@ -513,7 +513,6 @@ namespace kirakira.WPF.Services
         public static bool HasFangzhuang(string flvPath)
         {
             var dir = Path.GetDirectoryName(flvPath) ?? string.Empty;
-            var streamerFolder = Path.GetDirectoryName(dir) ?? dir;
             return RecordingIntro(dir) != null;
         }
 
@@ -527,7 +526,24 @@ namespace kirakira.WPF.Services
                 var clip = Path.Combine(Path.GetDirectoryName(folder) ?? folder, "A-SOUL团播防撞", "防撞.mp4");
                 if (File.Exists(clip)) return clip;
             }
-            return FindFangzhuang(folder);
+            var local = FindFangzhuang(folder);
+            if (local != null) return local;
+            // Shared intros must match this room exactly. Never pick the first video
+            // in a collection or guess by partial streamer names.
+            var root = Path.GetDirectoryName(folder);
+            if (root == null || !RecordingArchive.Room(folder, out var roomId)) return null;
+            var shared = Path.Combine(root, "防撞");
+            var name = Path.GetFileName(folder).Split(new[]{'-'},2)[1];
+            var alias = roomId switch {
+                22632424 => "贝拉", 22637261 => "嘉然", 22625027 => "乃琳",
+                30849777 => "心宜", 30858592 => "思诺", _ => ""
+            };
+            foreach (var key in new[]{ roomId.ToString(), name, alias }) {
+                if (string.IsNullOrWhiteSpace(key)) continue;
+                var file = Path.Combine(shared, key + "防撞.mp4");
+                if (File.Exists(file) && new FileInfo(file).Length > 0) return file;
+            }
+            return null;
         }
 
         private static string? FindFangzhuang(string folder)

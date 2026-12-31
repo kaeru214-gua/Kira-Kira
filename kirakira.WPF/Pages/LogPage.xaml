@@ -47,11 +47,11 @@
                     </StackPanel>
                     <StackPanel>
                         <TextBlock Text="{l:Loc About_Website}"/>
-                        <TextBlock Text="kirakira 运行日志"/>
+                        <ui:HyperlinkButton Content="gua_02014 · B 站主页" NavigateUri="https://space.bilibili.com/26187233"/>
                     </StackPanel>
                     <StackPanel>
                         <TextBlock Text="{l:Loc About_Contact}"/>
-                        <ui:HyperlinkButton Content="rec@danmuji.org" NavigateUri="mailto:rec@danmuji.org"/>
+                        <ui:HyperlinkButton Content="Kira Kira · GitHub Issues" NavigateUri="https://github.com/kaeru214-gua/Kira-Kira/issues"/>
                     </StackPanel>
                 </StackPanel>
             </Border>

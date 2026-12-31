@@ -18,6 +18,39 @@ namespace kirakira.WPF.Services
         double? percent;
         bool done;
         Action? retry;
+        Action? stop;
+        static readonly List<TaskBoard> waiting=new();
+        static TaskBoard? running;
+        TaskCompletionSource<bool>? permit;
+        internal void OnStop(Action? action){lock(jobs)stop=action;}
+        internal Task EnterRender(){
+            lock(jobs){
+                if(running==null){running=this;return Task.CompletedTask;}
+                permit=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                waiting.Add(this);
+                return permit.Task;
+            }
+        }
+        void Promote(){
+            lock(jobs)if(waiting.Remove(this))waiting.Insert(0,this);
+        }
+        internal void LeaveRender(){
+            lock(jobs){
+                if(running!=this)return;
+                running=waiting.FirstOrDefault();
+                if(running!=null){
+                    waiting.RemoveAt(0);
+                    running.permit!.TrySetResult(true);
+                    running.permit=null;
+                }
+            }
+        }
+        static Row DescribeJob(TaskBoard job){
+            int n=waiting.IndexOf(job);
+            var row=new Row(job.Kind,job.Name,n>=0?"排队第 "+(n+1)+" 位":job.status,job.percent,!job.done){Retry=job.retry,Stop=job.stop};
+            if(n>0)row.First=job.Promote;
+            return row;
+        }
 
         internal TaskBoard(string kind,string title,string id)
         {
@@ -36,7 +69,7 @@ namespace kirakira.WPF.Services
         {
             lock(jobs)
             {
-                done=true; status=message;retry=next;
+                done=true;stop=null;status=message;retry=next;
                 if(message.StartsWith("完成"))percent=100;
             }
         }
@@ -65,8 +98,8 @@ namespace kirakira.WPF.Services
             int count=BiliUploadQueue.Instance.PendingCount;
             if(count>0)list.Add(new Row("上传",count+" 项等待中","按队列顺序处理",null,false));
             lock(jobs)
-                foreach(var job in jobs.OrderBy(j=>j.done))
-                    list.Add(new Row(job.Kind,job.Name,job.status,job.percent,!job.done){Retry=job.retry});
+                foreach(var job in jobs.OrderBy(j=>j.done?int.MaxValue:waiting.IndexOf(j)))
+                    list.Add(DescribeJob(job));
             return list.ToArray();
         }
 
@@ -79,7 +112,13 @@ namespace kirakira.WPF.Services
             public double Percent {get;}
             public Visibility Meter {get;}
             public Visibility CanRetry=>Retry==null?Visibility.Collapsed:Visibility.Visible;
-            internal Action? Retry;
+            public Visibility CanPromote=>First==null?Visibility.Collapsed:Visibility.Visible;
+            internal string? PostPath;
+            public Visibility CanResume=>PostPath==null?Visibility.Collapsed:Visibility.Visible;
+            public Visibility CanStop=>Stop==null?Visibility.Collapsed:Visibility.Visible;
+            public string Advice=>ClipDelivery.Advice(Status);
+            public Visibility HasAdvice=>Advice.Length==0?Visibility.Collapsed:Visibility.Visible;
+            internal Action? Retry,First,Stop;
             internal Row(string kind,string title,string message,double? amount,bool running)
             {
                 Category=kind;Title=title;Status=message+(amount.HasValue && running?$"    {amount:0.0}%":"");

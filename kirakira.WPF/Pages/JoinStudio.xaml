@@ -5,32 +5,30 @@
  AllowDrop="True" Background="Transparent" PreviewDrop="Dropped" PreviewDragOver="Dragging" FontSize="13">
  <UserControl.Resources>
   <Style TargetType="ScrollBar" BasedOn="{StaticResource SlimBar}"/>
-  <Style TargetType="Button" BasedOn="{StaticResource MacQuietButtonStyle}">
+  <Style TargetType="Button" BasedOn="{StaticResource EditorAction}">
    <Setter Property="Padding" Value="9,5"/><Setter Property="MinWidth" Value="0"/>
   </Style>
-  <Style x:Key="Card" TargetType="Border">
-   <Setter Property="Background" Value="{DynamicResource MacCardBrush}"/>
-   <Setter Property="BorderBrush" Value="{DynamicResource MacBorderBrush}"/>
-   <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="12"/>
+  <Style x:Key="Card" TargetType="Border" BasedOn="{StaticResource WorkspaceCard}">
    <Setter Property="Padding" Value="12,9"/>
   </Style>
+  <Style TargetType="CheckBox" BasedOn="{StaticResource EditorCheck}"/>
   <Style x:Key="Muted" TargetType="TextBlock">
    <Setter Property="Foreground" Value="{DynamicResource MacTextSecondaryBrush}"/>
    <Setter Property="VerticalAlignment" Value="Center"/><Setter Property="FontSize" Value="12"/>
    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
   </Style>
  </UserControl.Resources>
- <Grid Margin="16,8,16,8">
+ <Grid Margin="14,8">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2.45*"/><RowDefinition Height="*" MaxHeight="212" MinHeight="146"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <DockPanel Margin="0,0,0,8">
+  <Border Style="{StaticResource WorkspaceHeader}"><DockPanel>
    <Button Click="Back" ToolTip="返回录播修复，后台任务继续" Content="← 录播修复"/>
    <Button DockPanel.Dock="Right" x:Name="Export" Style="{StaticResource MacAccentButtonStyle}" Padding="16,6" Click="Save" Content="导出 MP4" IsEnabled="False"/>
    <Button DockPanel.Dock="Right" x:Name="Cancel" Click="CancelWork" Content="取消导出" Visibility="Collapsed"/>
    <Button DockPanel.Dock="Right" x:Name="StopDetection" Visibility="Collapsed" Content="停止检测" Click="StopScan"/>
    <Button DockPanel.Dock="Right" x:Name="Retry" Visibility="Collapsed" Content="重新检测" Click="Changed"/>
    <CheckBox DockPanel.Dock="Right" x:Name="Detect" VerticalAlignment="Center" Margin="4,0,12,0" IsChecked="True" Click="Changed" Content="自动去重 · 画质优先" ToolTip="比对完整音画，重叠时优先保留高画质片段。关闭后按列表顺序拼接。"/>
-   <TextBlock FontSize="17" Margin="8,0" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="多段录播修复"/>
-  </DockPanel>
+   <TextBlock Style="{StaticResource WorkspaceTitle}" Margin="12,0" Text="多段录播修复"/>
+  </DockPanel></Border>
   <Grid Grid.Row="1">
    <Grid.ColumnDefinitions><ColumnDefinition Width="0.34*" MinWidth="196" MaxWidth="340"/><ColumnDefinition Width="0.66*"/></Grid.ColumnDefinitions>
    <Border Style="{StaticResource Card}" Margin="0,0,10,0" Padding="8">
