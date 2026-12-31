@@ -84,14 +84,20 @@
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="剪本地视频时会自动保存草稿。重新打开同一视频可继续，点「工程 → 最近草稿」还能找回上一次自动保存的版本。草稿只保留最新和前一次，重要节点请按 Ctrl+S 另存 .kkclip 工程。直播临时缓存只支持当次编辑和撤销，想跨次剪辑请先保存录播。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="移动文件后，可从「工程」打开草稿或工程，按提示重新指定原片和缺失素材。原片需与记录的大小、修改时间和扩展名一致。素材请选择原来的同格式文件，重复使用的图层会一起更新。请预览后另存工程，手动保存的旧工程不会自动改写。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="专业模式下，拖动视频下方的原声波形对口型。声音太早往右拖，太晚往左拖。放大时间轴后更容易精调，也可用减号和加号每次调整 10 毫秒，点击偏移数字归零。调整范围为前后 10 秒，作用于整个原视频，不改变选段。时间轴旁的「试听」只影响播放。「原声」滑块调整成片的原声音量，点击原声按钮静音或恢复。拖动新增音轨中间可移动，左右边缘可裁剪。选中音轨后，可在左侧设置文件起点、音量和淡入淡出。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点「一键粗剪」，根据标记、互动和已有对白按时间追加最多五段，没有线索时寻找音量突变。空列表首次加入多段会勾选拼接。请试听后微调，支持撤销。不会自动投稿或修改原片。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="专业模式下，暂停在拍手或敲击画面，点「声音对齐」在前后 1.5 秒找单次响声。不是自动对口型，找不到时可手拖波形。点「切点检查」查看列表里的长静音、重复和可能切断的台词。检测断句前请先识别字幕。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="时间轴剪辑和直播剪辑都能加字幕。专业模式下，底部时间轴横跨整个工作区，音频、字幕和贴纸按轨道排列，拖动轨道条可调整出现时间。先选好起止点，点左侧「语音字幕 · 识别与编辑 → 识别选段」。软件在本机听写并新建字幕轨。也可以把播放头移到目标位置，点「手动加一句」。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="录制模式下勾选「尝试区分说话人」后再识别，没录入声纹也能按声音编号。编号仅在本轨有效，短于两秒或声音混杂时可能留空。先试听，再选中一句，展开「说话人资料库」填名字、应援色和字幕样式，点「应用到本组」。选中未分组的句子时只改这一句。整轨样式里可开关显示名字和多人配色。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点「新建」可添加其他主播。导入获授权的单人声音样本，开头 8～32 秒应清晰、无伴奏。点「保存资料」后，下次识别时会尝试自动匹配。声纹加密保留在当前 Windows 账号下，可删除。只存样式也可以。分组与匹配可能出错，投稿前请核对。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="勾选「疑难句复听」后，每 90 秒最多复听两句把握较低的对话。点标有 [复听] 的句子，试听后可选「采用复听结果」。原句不会自动替换。歌舞歌词仍单独处理。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="中断后重新打开原视频，选相同范围再识别，可复用已完成的段落。转写和摘要在本机加密缓存 7 天，可在「模型管理」清除。千问只负责摘要，按可用显存自动分配，空闲 30 秒后释放。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点列表里的一句，改文字、说话人和起止时间，点「应用」或切换到另一句保存。时间按原视频计算。点「试听」核对这句。拖动预览中的字幕可移动整轨，拖动时间轴上的字幕轨可改变起始时间。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「图层与音轨」选中已添加的 ASS 或 SRT，打开语音字幕，点「编辑选中的字幕文件」。转换会重新排版，原特效不会保留，原文件不变。想保留特效可直接使用原字幕，或撤销转换。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="选中可编辑字幕轨，展开「时间校准与字幕导出」。字幕慢半秒就填 0.5，点「提前」。也可先选一句，再把播放头移到开口的画面，点「本句对齐播放头」。整轨一起移动，调错可以撤销。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="单独保存当前轨时，给原视频用就选「原片时间」，给一段切片用就选「当前选段 · 从零开始」。多段剪成一条时选「按列表顺序拼接」，中间没说话的时间也会保留。分开保存的视频请逐段选中后分别导出字幕。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="SRT 保存文字和时间，ASS 还会保留编辑器里的位置、配色和高亮。需要人名请先在「整轨样式」勾选「显示名字」。字幕会另存为新文件，不会自动投稿。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「专属词库」每行写一组错字和正确写法，如 家然=嘉然。点「应用到整轨」修正已有文字，点「保存词库」让以后的识别也使用这份词库。应用前请核对替换范围。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="「尝试区分说话人」需要本机声纹，支持贝拉、嘉然、乃琳，短于两秒或未匹配的句子可手填名字。展开「整轨样式」选择描边、底色或阴影，打开多人配色后同名自动同色。逐字高亮按句长均分时间，请试听核对。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="展开「整轨样式」选择描边、底色或阴影。开启多人配色后优先显示本句手选颜色，再使用资料中的应援色。逐字高亮按句长均分时间，请试听核对。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="遮挡提醒会估算当前句和贴图、弹幕区域、其他字幕的位置与时间。它不检测人物面部，移动贴图和特殊排版也可能漏报，导出前请预览。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="展开左侧「声音优化」，可勾选「人声增强」突出原片对白，或用「响度均衡」减小混音后的音量起伏。点「试听前 10 秒」听选段开头。普通预览保留原声，导出使用勾选的效果。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="本地视频预览卡顿时，切到「专业」，点左侧「轻量预览」生成临时副本。生成时仍可剪辑，点「切回原片」可对照细节。导出始终使用原视频。"/>

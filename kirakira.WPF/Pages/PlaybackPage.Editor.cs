@@ -905,11 +905,7 @@ namespace kirakira.WPF.Pages
                 token.ThrowIfCancellationRequested();
                 if(text!=null){m.ModelText=text;m.Summary="本地摘要 · "+text;}
             }
-            for(int i=0;i<pending.Length;){
-                int jobs=StoryDigest.Capacity(VideoCompressService.IsRunning||Recorder?.Rooms.Any(room=>room.Recording)==true);
-                await Task.WhenAll(pending.Skip(i).Take(jobs).Select(Summarize));
-                i+=jobs;
-            }
+            foreach(var moment in pending)await Summarize(moment);
         }
         static (Dictionary<int,string> lines,Dictionary<int,string> names) SpeechChunk(string path,int start,int end,CancellationToken token,bool quick=false,bool detailed=false){
             string raw=new SongCut{Start=start,End=end}.RecognizeVocal(path,token,"auto",detailed,quick);

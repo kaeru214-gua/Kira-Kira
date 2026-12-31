@@ -27,6 +27,7 @@ namespace kirakira.WPF.Pages
             if(exporting||editSession==null||source.Duration<=0){ClipHint.Text="请先打开视频。";return;}
             OptionsScroll.Visibility=Visibility.Collapsed;
             CaptionPane.Visibility=Visibility.Visible;
+            if(ProfileList.Items.Count==0)ReloadProfiles();
             if(!wordsLoaded){
                 try{
                     if(File.Exists(CorrectionsFile))CorrectionText.Text=File.ReadAllText(CorrectionsFile);
@@ -69,17 +70,24 @@ namespace kirakira.WPF.Pages
             cueBusy=true;
             try{
                 CuePanel.Visibility=Visibility.Visible;
-                CueList.ItemsSource=book.Lines.Select(c=>new{Time=Stamp(layer.Start+c.Start),Label=c.ToString()}).ToArray();
+                CueList.ItemsSource=book.Lines.Select(c=>new{Time=Stamp(layer.Start+c.Start),Label=(c.Alternative.Length>0?"[复听] ":"")+c.ToString()}).ToArray();
                 CueStyle.SelectedIndex=book.Style;CueSize.Value=book.Size;
                 ColorVoices.IsChecked=book.Colors;ShowVoices.IsChecked=book.Names;GlowWords.IsChecked=book.Highlight;
                 cueIndex=Math.Max(0,Math.Min(index,book.Lines.Length-1));
                 CueList.SelectedIndex=cueIndex;
                 CueList.ScrollIntoView(CueList.SelectedItem);
                 var line=book.Lines[cueIndex];
+                ReviewChoice.Visibility=line.Alternative.Length>0?Visibility.Visible:Visibility.Collapsed;
+                ReviewLabel.Text="采用复听结果 · "+line.Alternative;
                 CueStart.Text=FineTime(layer.Start+line.Start);CueEnd.Text=FineTime(layer.Start+line.End);
                 CueText.Text=line.Text;CueSpeaker.Text=line.Speaker;CueColor.SelectedIndex=line.Color;
                 cueDirty=false;CheckOcclusion();
             }finally{cueBusy=false;}
+        }
+        void UseAlternative(object sender,RoutedEventArgs e){
+            if(cueLayer?.Book==null||cueIndex<0||cueIndex>=cueLayer.Book.Lines.Length)return;
+            var alternative=cueLayer.Book.Lines[cueIndex].Alternative;
+            if(alternative.Length>0)CueText.Text=alternative;
         }
         void CueChanged(object sender,RoutedEventArgs e){
             if(cueBusy||cueLayer==null)return;
@@ -134,6 +142,8 @@ namespace kirakira.WPF.Pages
                 foreach(var c in book.Lines)c.Start+=layer.Start-origin;
                 foreach(var c in book.Lines)c.End+=layer.Start-origin;
                 line.Start=start-origin;line.End=end-origin;line.Text=CueText.Text.Trim().Replace("\r","");
+                if(line.Text==line.Alternative)line.Alternative="";
+                if(line.Speaker!=CueSpeaker.Text.Trim()){line.Ink="";line.Effect=0;}
                 line.Color=Math.Max(0,CueColor.SelectedIndex);line.Speaker=CueSpeaker.Text.Trim();
                 // Keep object identity for an in-flight list selection when times reorder.
                 var old=layer.Book.Lines;
@@ -254,23 +264,25 @@ namespace kirakira.WPF.Pages
             var input=source;var server=_playbackServer;
             double from=left,until=right;
             bool identify=DetectVoices.IsChecked==true;
+            bool review=ReviewSpeech.IsChecked==true;
             string rules=CorrectionText.Text;
             using var job=CancellationTokenSource.CreateLinkedTokenSource(session.Token);
             captionJob=job;Transcribe.Content="取消识别";
             CaptionStatus.Text="正在本机识别，可继续剪辑…";
             bool Current()=>editSession==session&&revision==rev&&captionJob==job;
-            IProgress<int> progress=new Progress<int>(value=>{if(Current())CaptionStatus.Text="正在本机识别 "+value+"%";});
+            IProgress<int> progress=new Progress<int>(value=>{if(Current())CaptionStatus.Text=value<0?"正在按声音分组…":"正在本机识别 "+value+"%";});
             try{
                 var book=await Task.Run(()=>{
                     var clip=input.Dvr&&server!=null?server.EditorSource():input;
                     try{
-                        return CaptionBook.Recognize(clip.Path,from,until,rules,identify,job.Token,(a,b)=>progress.Report(a*100/b));
+                        return CaptionBook.RecognizeWithReview(clip.Path,from,until,rules,identify,job.Token,(a,b)=>progress.Report(a*100/b),review,()=>progress.Report(-1));
                     }finally{if(clip.Path!=input.Path)RemoveSnapshot(clip);}
                 },job.Token);
                 job.Token.ThrowIfCancellationRequested();
                 if(!Current()||!CommitOpenCue())return;
                 var message="识别到 "+book.Lines.Length+" 句，请核对文字和时间。"+
-                    (!identify?"":book.Lines.Any(c=>c.Speaker.Length>0)?"说话人仅供参考。":"未匹配到声纹，可手填名字。");
+                    (book.Lines.Any(c=>c.Alternative.Length>0)?"标有 [复听] 的句子可对照候选。":"")+
+                    book.VoiceStatus;
                 bool focus=CaptionPane.Visibility==Visibility.Visible;
                 CreateTrack(book,from,until,focus:focus);
                 if(focus)CaptionStatus.Text=message;

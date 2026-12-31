@@ -434,6 +434,7 @@
     <Compile Include="Pages\PlaybackPage.Preferences.cs" />
     <Compile Include="Pages\PlaybackPage.Project.cs" />
     <Compile Include="Pages\PlaybackPage.Finder.cs" />
+    <Compile Include="Pages\PlaybackPage.Assist.cs" />
     <Compile Include="Pages\PlaybackPage.Publishing.cs" />
     <Compile Include="Pages\PlaybackPage.PostDraft.cs" />
     <Compile Include="Pages\PlaybackPage.Recovery.cs" />
@@ -483,6 +484,10 @@
     <Compile Include="Services\CaptionBook.Export.cs" />
     <Compile Include="Pages\PlaybackPage.Chat.cs" />
     <Compile Include="Services\SongCut.Speakers.cs" />
+    <Compile Include="Services\SpeakerLibrary.cs" />
+    <Compile Include="Pages\PlaybackPage.Profiles.cs" />
+    <Compile Include="Services\LocalInference.cs" />
+    <Compile Include="Services\RecognitionCache.cs" />
     <Compile Include="Services\StoryDigest.cs" /><Compile Include="Services\ModelDepot.cs" /><Compile Include="Pages\ModelPanel.cs" />
     <Compile Include="Pages\PlaybackPage.Local.cs" />
     <Compile Include="Services\RecordingRepair.cs" />

@@ -11,6 +11,7 @@ namespace kirakira.WPF.Pages
     internal sealed class ModelPanel:ScrollViewer
     {
         readonly TextBlock[] status=new TextBlock[5];
+        readonly TextBlock runtime;
         readonly Button[] action=new Button[5],remove=new Button[5];
         readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
         public ModelPanel()
@@ -24,6 +25,21 @@ namespace kirakira.WPF.Pages
                 panel.Children.Add(t);return t;
             }
             Label("模型管理",26);
+            var hardware=Label("检测千问加速设备…",14);
+            runtime=Label(LocalInference.Status,13);
+            Label("连续摘要共用一次加载，空闲 30 秒后释放。转写与摘要结果在本机加密缓存 7 天。中断后用相同选区和模型重新识别，可复用已完成的片段。",13);
+            var clear=new Button{Content="清除识别缓存",HorizontalAlignment=HorizontalAlignment.Left,Padding=new Thickness(12,5,12,5)};
+            panel.Children.Add(clear);
+            clear.Click+=async(s,e)=>{
+                clear.IsEnabled=false;
+                try{await Task.Run(RecognitionCache.Clear);clear.Content="已清除识别缓存";}
+                catch(Exception){clear.Content="清除失败，点击重试";}
+                finally{clear.IsEnabled=true;}
+            };
+            Loaded+=async(s,e)=>{
+                var plan=await Task.Run(LocalInference.Detect);
+                hardware.Text="千问摘要 · "+plan+"（检测时）";
+            };
             var cores=Environment.ProcessorCount;
             Label($"本机 {cores} 个逻辑处理器  ·  "+(cores<6?"建议使用内置基础转写，精细复听仅用于短片段。":cores<12?"推荐增强转写，复听时再选精细模型。":"推荐增强转写和智能摘要，长录播可分段分析。"),14);
             Label("基础语音识别已内置。录制模式会自动准备离线 Python 环境。观看模式不启动该环境。可选模型保存在当前用户目录，升级后继续使用。",14);
@@ -61,6 +77,7 @@ namespace kirakira.WPF.Pages
             Unloaded+=(s,e)=>timer.Stop();
         }
         void Refresh(){
+            runtime.Text=LocalInference.Status;
             for(int i=0;i<5;i++){
                 bool active=ModelDepot.Running(i),installed=ModelDepot.Installed(i);
                 bool paused=i!=4&&File.Exists(Path.Combine(ModelDepot.Home,ModelDepot.Names[i]+".partial"));

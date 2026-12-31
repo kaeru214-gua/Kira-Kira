@@ -22,6 +22,8 @@ namespace kirakira.WPF.Pages
         CancellationTokenSource? quietJob;
         void ClearFindings(){
             quietJob?.Cancel();
+            assistJob?.Cancel();
+            AssistHint.Text="";
             Picks.ItemsSource=null;FindText.Clear();FindType.SelectedIndex=0;
             FindStatus.Text="可先识别选段，或点「精华标签」分析全片。";
         }

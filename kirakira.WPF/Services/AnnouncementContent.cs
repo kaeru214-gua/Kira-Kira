@@ -4,8 +4,8 @@ namespace kirakira.WPF.Services
 {
     public static class AnnouncementContent
     {
-        public const string Version = "2.0.10";
-        public const string Headline = "全宽时间轴、整场歌舞识别与投稿恢复";
+        public const string Version = "2.0.11";
+        public const string Headline = "一键粗剪、说话人资料库与本机模型加速";
         public const string Intro = "在「工具箱 → 时间轴剪辑」打开本地视频。初次剪辑可先用「简易」，需要编排多段或调整音轨时切到「专业」。";
         public const string Footer = "更多操作请查看使用教程。";
         public static string[] Items => ForUpgrade(AnnouncementState.PreviousVersion);
@@ -13,6 +13,12 @@ namespace kirakira.WPF.Services
         internal static string[] ForUpgrade(string previous)
         {
             var items = new List<string> {
+                "一键粗剪可根据标记、互动和已识别对白生成可编辑片段。没有线索时按音量变化推荐。专业模式下可检查断句、重复和长静音。",
+                "声音对齐适合拍手、敲击等清楚的动作。暂停在动作发生的画面再点对齐，找不到明确声音时保留原偏移。",
+                "录制模式下，语音字幕支持按声音分组。说话人资料库可保存任意主播的名字、应援色、字幕样式和授权声音样本的声纹。结果仅供参考，支持整组改名。歌舞歌词沿用独立流程。",
+                "千问摘要自动选择显卡或处理器，连续任务复用模型。新增疑难句复听，本机加密缓存已完成的转写和摘要，同一范围重新识别时可复用。",
+            };
+            var prior = new List<string> {
                 "时间轴、音轨、字幕轨和贴纸轨统一放在剪辑区底部。工具箱分组更清楚，歌舞切片的预览跟随窗口大小调整。",
                 "歌舞切片先扫描整场录播，再逐段提取和识别。单段处理失败会继续尝试后续片段，请核对曲名和起止时间。",
                 "歌舞片段可打开时间轴微调，沿用分唱配色和特效歌词，独立保存草稿。手动导入录播时，高置信自动公开投稿需单独确认本场授权。",
@@ -41,6 +47,7 @@ namespace kirakira.WPF.Services
                 if (version.Major == 2 && version.Build < 0 && version.Minor >= 6)
                     version = new System.Version(2, 0, version.Minor);
             } else version = new System.Version(0, 0);
+            if (version < new System.Version(2, 0, 10))items.AddRange(prior);
             if (version < new System.Version(2, 0, 9))
                 items.Add("2.0.9 回顾 · 改进选段起止点和素材拖放。录播封面优先使用录像目录中的 cover 或 covr 图片，手动选图优先。");
             if (version < new System.Version(2, 0, 7))

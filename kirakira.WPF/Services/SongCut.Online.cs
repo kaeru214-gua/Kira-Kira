@@ -130,12 +130,23 @@ namespace kirakira.WPF.Services
         string Voice(string file,CancellationToken ct,string language="auto")
             =>RecognizeVocal(file,ct,language,false);
 
-        static readonly Dictionary<string,string> SpeechCache=new Dictionary<string,string>();
-        internal string RecognizeVocal(string file,CancellationToken ct,string language,bool isolated,bool quick=false,bool band=false,double? clipFrom=null,double? clipUntil=null)
+        internal static Dictionary<int,double> Uncertain(string json)
+        {
+            var scores=new Dictionary<int,double>();
+            foreach(var row in JObject.Parse(json)["transcription"]??new JArray()){
+                var words=(row["tokens"]??new JArray()).Where(t=>
+                    !((string?)t["text"]??"").StartsWith("[_")&&Regex.IsMatch((string?)t["text"]??"",@"[\p{L}\p{N}\uFFFD]"))
+                    .Select(t=>(double?)t["p"]??1).ToArray();
+                if(words.Length>=2&&(words.Average()<.64||words.Count(p=>p<.40)>=2)&&
+                    int.TryParse(row["offsets"]?["from"]?.ToString(),out var offset))scores[offset]=words.Average();
+            }
+            return scores;
+        }
+        internal string RecognizeVocal(string file,CancellationToken ct,string language,bool isolated,bool quick=false,bool band=false,double? clipFrom=null,double? clipUntil=null,Dictionary<int,double>? weak=null,bool secondPass=false)
         {
             var dir=Path.Combine(AppContext.BaseDirectory,"lib","whisper");
-            var model=(!quick && isolated && End-Start>=3 && ModelDepot.Installed(1))?ModelDepot.Existing(1):
-                !quick && End-Start>=12 && ModelDepot.Installed(0)?ModelDepot.Existing(0):Path.Combine(dir,"ggml-base.bin");
+            var model=(!quick && isolated && (End-Start>=3||secondPass) && ModelDepot.Installed(1))?ModelDepot.Existing(1):
+                !quick && (End-Start>=12||secondPass) && ModelDepot.Installed(0)?ModelDepot.Existing(0):Path.Combine(dir,"ggml-base.bin");
             string stem=Path.Combine(Path.GetTempPath(),"kira-"+Guid.NewGuid().ToString("N"));
             try
             {
@@ -144,11 +155,23 @@ namespace kirakira.WPF.Services
                 Run(Path.GetDirectoryName(file),$"-ss {ClipLayer.N(from)} -i \"{file}\" -t {ClipLayer.N(length)} -vn {(band?"-af highpass=f=120,lowpass=f=4200":"")} -ar 16000 -ac 1 -c:a pcm_s16le \"{stem}.wav\"",s=>s.CopyTo(Stream.Null),ct);
                 string cacheKey;
                 using(var hash=System.Security.Cryptography.SHA256.Create())
-                using(var audio=File.OpenRead(stem+".wav"))
-                    cacheKey=model+"-"+language+"-"+quick+"-"+clipFrom.HasValue+BitConverter.ToString(hash.ComputeHash(audio));
-                lock(SpeechCache)if(SpeechCache.TryGetValue(cacheKey,out var saved))return saved;
+                using(var audio=File.OpenRead(stem+".wav")){
+                    ct.ThrowIfCancellationRequested();
+                    if(RecognitionCache.Silent(audio))return "";
+                    audio.Position=0;
+                    cacheKey=RecognitionCache.Key("whisper-v1|"+RecognitionCache.Version(model)+"|"+
+                        RecognitionCache.Version(Path.Combine(dir,"whisper-cli.exe"))+"|"+language+"|"+quick+"|"+clipFrom.HasValue+"|"+BitConverter.ToString(hash.ComputeHash(audio)));
+                }
+                var scoresKey=RecognitionCache.Key("weak-v1|"+cacheKey);
+                if(RecognitionCache.TryRead(cacheKey,out var saved)){
+                    if(weak==null)return saved;
+                    if(RecognitionCache.TryRead(scoresKey,out var scores)){
+                        foreach(var pair in Newtonsoft.Json.JsonConvert.DeserializeObject<Dictionary<int,double>>(scores)??new Dictionary<int,double>())weak[pair.Key]=pair.Value;
+                        return saved;
+                    }
+                }
                 using(var p=Process.Start(new ProcessStartInfo(Path.Combine(dir,"whisper-cli.exe"),
-                    $"-m \"{Path.GetFileName(model)}\" -bs {(quick?1:3)} -bo {(quick?1:3)} -f \"{stem}.wav\" -of \"{stem}\" -osrt -l {language} -ml 24 {(clipFrom.HasValue?"":"-sow")} -sns -t {Math.Max(1,Math.Min(quick?5:6,Environment.ProcessorCount-1))} -np")
+                    $"-m \"{Path.GetFileName(model)}\" -bs {(quick?1:3)} -bo {(quick?1:3)} -f \"{stem}.wav\" -of \"{stem}\" -osrt {(clipFrom.HasValue?"-ojf":"")} -l {language} -ml 24 {(clipFrom.HasValue?"":"-sow")} -sns -t {Math.Max(1,Math.Min(quick?5:6,Environment.ProcessorCount-1))} -np")
                     {WorkingDirectory=Path.GetDirectoryName(model),CreateNoWindow=true,UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true}))
                 using(ct.Register(()=>{try { p.Kill(); } catch(InvalidOperationException) {} catch(System.ComponentModel.Win32Exception) {} }))
                 {
@@ -158,14 +181,19 @@ namespace kirakira.WPF.Services
                     ct.ThrowIfCancellationRequested();
                     if(p.ExitCode!=0 || !File.Exists(stem+".srt")) throw new IOException("语音识别失败，请检查本机模型和临时目录。错误码 "+p.ExitCode);
                     var result=File.ReadAllText(stem+".srt");
-                    lock(SpeechCache){
-                        if(SpeechCache.Count>=64)SpeechCache.Remove(SpeechCache.Keys.First());
-                        SpeechCache[cacheKey]=result;
+                    ct.ThrowIfCancellationRequested();
+                    if(clipFrom.HasValue&&File.Exists(stem+".json")){
+                        try{
+                            var scores=Uncertain(File.ReadAllText(stem+".json"));
+                            if(weak!=null)foreach(var pair in scores)weak[pair.Key]=pair.Value;
+                            RecognitionCache.Save(scoresKey,Newtonsoft.Json.JsonConvert.SerializeObject(scores));
+                        }catch(Newtonsoft.Json.JsonException){ /* SRT remains usable without token scores. */ }
                     }
+                    if(result.Contains("-->"))RecognitionCache.Save(cacheKey,result);
                     return result;
                 }
             }
-            finally { File.Delete(stem+".wav"); File.Delete(stem+".srt"); }
+            finally { File.Delete(stem+".wav"); File.Delete(stem+".srt"); File.Delete(stem+".json"); }
         }
 
         // Align in performance order, allowing gaps on either side for interludes and omitted verses.

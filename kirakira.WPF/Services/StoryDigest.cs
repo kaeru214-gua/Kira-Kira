@@ -13,8 +13,7 @@ namespace kirakira.WPF.Services
     internal static class StoryDigest
     {
         static readonly string Root=Path.Combine(AppContext.BaseDirectory,"lib","Story");
-        static readonly SemaphoreSlim Gate=new SemaphoreSlim(Environment.ProcessorCount>=8?2:1);
-        internal static int Capacity(bool busy)=>busy||Environment.ProcessorCount<8?1:2;
+        internal static readonly SemaphoreSlim Gate=new SemaphoreSlim(1,1);
         static readonly string Cli=Path.Combine(Root,"llama-completion.exe");
         static string Model=>ModelDepot.Existing(2);
         internal static bool Ready=>File.Exists(Cli)&&File.Exists(Model);
@@ -69,9 +68,10 @@ namespace kirakira.WPF.Services
         internal static bool CanSummarize(KeyValuePair<int,string>[] lines,int second)=>
             lines.Length>=3&&lines.Any(x=>Math.Abs(x.Key-second)<14)&&Extract(lines,second).Length>0;
 
-        static string RunModel(string file,CancellationToken token){
-            var info=new ProcessStartInfo(Cli,$"-m \"{Model}\" -ngl 0 -t 2 -c 1024 -n 70 --temp 0 --no-warmup -tb 2 --no-display-prompt -no-cnv --simple-io -f \"{file}\""){
-                WorkingDirectory=Root,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,
+        static string RunModel(string model,string file,CancellationToken token){
+            var threads=LocalInference.Threads;
+            var info=new ProcessStartInfo(Cli,$"-m \"{Path.GetFileName(model)}\" -ngl 0 -t {threads} -c 1024 -n 70 --temp 0 --no-warmup -tb {threads} --no-display-prompt -no-cnv --simple-io -f \"{file}\""){
+                WorkingDirectory=Path.GetDirectoryName(model),UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,
                 StandardOutputEncoding=System.Text.Encoding.UTF8};
             token.ThrowIfCancellationRequested();
             using(var proc=Process.Start(info))
@@ -89,26 +89,37 @@ namespace kirakira.WPF.Services
             var focus=lines.Where(x=>Math.Abs(x.Key-second)<=18&&x.Value.Distinct().Count()>2).ToArray();
             var named=speakers??new Dictionary<int,string>();
             var nearby=named.Where(x=>Math.Abs(x.Key-second)<=12).GroupBy(x=>x.Value).OrderByDescending(x=>x.Count()).ToArray();
-            string subject=nearby.Length==1&&nearby[0].Count()>=2?nearby[0].Key:"说话人";
+            if(nearby.Length==1&&nearby[0].Count()<2)return null;
+            string subject=nearby.Length==1?nearby[0].Key:"";
             var transcript=string.Join("，",(focus.Length>=5?focus:lines).OrderBy(x=>Math.Abs(x.Key-second)).Take(20).OrderBy(x=>x.Key)
                 .Select(x=>(named.TryGetValue(x.Key,out var who)?who+"：":"")+(x.Value.Length>32?x.Value.Substring(0,32):x.Value).Replace("<","＜").Replace(">","＞")).Distinct());
-            var prompt="<|im_start|>system\n请把下面的口语转写改写成一条简短的中文事件摘要。转写中有同音错字。请用一句自然的话概括最具体的一件事，保留动作、对象和结果，不要罗列，不要虚构。冒号前是已核验的发言人姓名。多人交谈要正确区分发言人，只有明确在回应对方时才能写谁对谁说了什么。不能添加未提到的人名、歌名、理由、后续结果。没有明确情节时只输出未知。<|im_end|>\n<|im_start|>user\n"+transcript+"<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"+subject;
+            var instruction=nearby.Length==0?"用第三人称，不写姓名。":"保留冒号前的发言人原名，区分不同发言人。";
+            var prompt="<|im_start|>system\n用一句简短的中文概括转写中最具体的一件事，保留动作、对象和结果。不要虚构，不要列举，没有明确情节只写未知。"+instruction+"<|im_end|>\n<|im_start|>user\n"+transcript+"<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"+subject;
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
             await Gate.WaitAsync(token).ConfigureAwait(false);
-            timeout.CancelAfter(45000);
+            timeout.CancelAfter(100000);
             string file=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".txt");
             try{
-                File.WriteAllText(file,prompt,new System.Text.UTF8Encoding(false));
-                var answer=await Task.Run(()=>RunModel(file,timeout.Token),timeout.Token).ConfigureAwait(false);
+                var model=Model;
+                var id=RecognitionCache.Version(model);
+                var cacheKey=RecognitionCache.Key("qwen-v1|"+id+"|"+prompt);
+                if(RecognitionCache.TryRead(cacheKey,out var saved))return saved;
+                var answer=await LocalInference.Complete(model,id,prompt,timeout.Token).ConfigureAwait(false);
+                if(answer==null){
+                    File.WriteAllText(file,prompt,new System.Text.UTF8Encoding(false));
+                    answer=await Task.Run(()=>RunModel(model,file,timeout.Token),timeout.Token).ConfigureAwait(false);
+                }
+                if(subject.Length==0&&nearby.Length==0&&answer.StartsWith("我")&&!answer.StartsWith("我们")&&transcript.Contains("我"))
+                    answer="说话人"+answer.Substring(1);
                 if(!Supported(answer,transcript))return null;
                 if(nearby.Length>1){
                     if(!nearby.Any(g=>answer.StartsWith(g.Key)))return null;
                     if(Regex.IsMatch(answer,"回应|回答|对.+说|问了|反驳")&&nearby.Count(g=>answer.Contains(g.Key))<2)return null;
-                    return answer;
                 }
-                if(nearby.Length==1&&subject=="说话人")return null;
-                if(subject!="说话人"&&answer.StartsWith(subject))return answer;
-                return subject+answer;
+                if(!answer.StartsWith(subject))answer=subject+answer;
+                token.ThrowIfCancellationRequested();
+                RecognitionCache.Save(cacheKey,answer);
+                return answer;
             }catch(Exception)when(!token.IsCancellationRequested){return null;}
             finally{Gate.Release();try{File.Delete(file);}catch(IOException){}}
         }

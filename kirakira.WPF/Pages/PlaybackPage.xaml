@@ -303,7 +303,35 @@
                             <Button Style="{StaticResource EditButton}" Content="识别选段" Click="TranscribeRange" Name="Transcribe"/>
                             <Button Style="{StaticResource EditButton}" Content="手动加一句" Click="NewCue" Name="ManualCue"/>
                         </UniformGrid>
-                        <CheckBox Content="尝试区分说话人" Name="DetectVoices" ToolTip="用已有声纹尝试标注贝拉、嘉然和乃琳。短于两秒的句子请手动填名字"/>
+                        <CheckBox Content="尝试区分说话人" Name="DetectVoices" ToolTip="录制模式下按声音分组，已录入声纹的主播可自动匹配名字。短句和多人同时说话时可能留空。"/>
+                        <CheckBox Content="疑难句复听" Name="ReviewSpeech" ToolTip="每 90 秒最多复听两句低把握的语音。保留原句，点候选文字可采用。"/>
+                        <Expander Header="说话人资料库" Margin="0,4">
+                            <StackPanel Margin="0,5,0,4">
+                                <TextBlock Text="先在字幕列表选一句。可给整组改名，未分组时只改这一句。" TextWrapping="Wrap" Style="{StaticResource EditHint}"/>
+                                <StackPanel Name="ProfileForm">
+                                    <DockPanel Margin="0,5">
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource EditButton}" Content="新建" Click="NewProfile"/>
+                                        <ComboBox Name="ProfileList" HorizontalAlignment="Stretch" SelectionChanged="PickProfile" AutomationProperties.Name="已保存的主播"/>
+                                    </DockPanel>
+                                    <TextBlock Style="{StaticResource EditHint}" Text="名字和应援色（#RRGGBB）"/>
+                                    <UniformGrid Columns="2" Margin="0,3">
+                                        <TextBox Name="ProfileName" MaxLength="32" Margin="0,0,3,0" AutomationProperties.Name="主播名字"/>
+                                        <TextBox Name="ProfileRgb" Text="#FFFFFF" MaxLength="7" AutomationProperties.Name="应援色"/>
+                                    </UniformGrid>
+                                    <ComboBox Name="ProfileEffect" SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.Name="说话人字幕样式">
+                                        <ComboBoxItem Content="跟随整轨样式"/><ComboBoxItem Content="加粗描边"/><ComboBoxItem Content="立体阴影"/>
+                                    </ComboBox>
+                                    <Button Style="{StaticResource EditButton}" Click="ApplyGroup" Content="应用到本组" Margin="0,5"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource EditHint}" TextWrapping="Wrap" Text="可选已获授权的单人录音，开头 8～32 秒。只在本机保存声纹，不复制原片。"/>
+                                <Button Name="SampleButton" Style="{StaticResource EditButton}" Click="ImportSample" Content="导入声音样本" Margin="0,4"/>
+                                <UniformGrid Name="ProfileActions" Columns="2">
+                                    <Button Style="{StaticResource EditButton}" Click="SaveProfile" Content="保存资料"/>
+                                    <Button Style="{StaticResource EditButton}" Click="RemoveProfile" Content="删除资料"/>
+                                </UniformGrid>
+                                <TextBlock Name="ProfileHint" TextWrapping="Wrap" Margin="0,4" Style="{StaticResource EditHint}"/>
+                            </StackPanel>
+                        </Expander>
                         <TextBlock Name="CaptionStatus" TextWrapping="Wrap" Style="{StaticResource EditHint}" Margin="0,3"/>
                         <StackPanel Name="ConvertPanel" Visibility="Collapsed">
                             <TextBlock Text="转为可编辑文字后会重新排版，原有特效不保留。可撤销，原文件不变。" Style="{StaticResource EditHint}" TextWrapping="Wrap" Margin="0,4"/>
@@ -344,6 +372,9 @@
                                 </ListBox>
                             </Border>
                             <TextBox Name="CueText" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="53" MaxHeight="105" VerticalScrollBarVisibility="Auto" MaxLength="600" TextChanged="CueChanged" AutomationProperties.Name="字幕内容"/>
+                            <Button Name="ReviewChoice" Style="{StaticResource EditButton}" Visibility="Collapsed" Click="UseAlternative">
+                                <TextBlock Name="ReviewLabel" TextWrapping="Wrap"/>
+                            </Button>
                             <TextBlock Text="开始与结束时间（原视频）" Style="{StaticResource EditHint}" TextWrapping="Wrap" Margin="0,4"/>
                             <UniformGrid Columns="2">
                                 <TextBox Name="CueStart" Margin="0,0,2,0" TextChanged="CueChanged" AutomationProperties.Name="字幕开始"/>
@@ -400,7 +431,13 @@
                             <Button Content="1 分钟" Tag="60" Click="LookBack" Style="{StaticResource EditButton}"/>
                             <Button Content="3 分钟" Tag="180" Click="LookBack" Style="{StaticResource EditButton}"/>
                         </UniformGrid>
+                        <Button Name="AutoDraft" Content="一键粗剪" Tag="draft" Click="Assist" Style="{StaticResource EditButton}" Margin="0,6,0,2" ToolTip="根据标记、互动和已识别对白追加最多五段。没有线索时按原声音量变化选片。"/>
+                        <TextBlock Name="AssistHint" Style="{StaticResource EditHint}" TextWrapping="Wrap"/>
                         <StackPanel Name="AdvancedTools">
+                        <UniformGrid Columns="2" Margin="0,5,0,0">
+                            <Button Content="声音对齐" Click="Assist" Tag="sync" Style="{StaticResource EditButton}" ToolTip="先暂停在拍手或敲击瞬间，再点这里自动寻找附近的声音。"/>
+                            <Button Content="切点检查" Click="Assist" Tag="check" Style="{StaticResource EditButton}" ToolTip="检查片段列表的断句、长静音和重复内容。没有列表时检查当前选段。"/>
+                        </UniformGrid>
                         <CheckBox Name="SnapEnabled" IsChecked="True" Click="SnapClick" Content="磁吸对齐" Margin="0,8,0,0" ToolTip="吸附选段、播放头、图层边界及画面中心。按住 Shift 暂时关闭"/>
                         <UniformGrid Columns="2" Margin="0,9,0,4">
                             <Button Name="ScanButton" Content="精华标签" Click="ScanHighlights" Style="{StaticResource EditButton}"/>

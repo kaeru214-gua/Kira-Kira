@@ -18,11 +18,16 @@ namespace kirakira.WPF.Services
             var labels=new Dictionary<int,string>();
             string db=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"kirakira","Speakers","trio.npz");
             string folder=Path.Combine(AppContext.BaseDirectory,"lib","perform");
-            if(!File.Exists(db)||!File.Exists(Python())||!File.Exists(Path.Combine(folder,"speakers.py"))||!spans.Any(x=>x[1]-x[0]>=2))return labels;
+            if((centiseconds&&!File.Exists(db))||!File.Exists(Python())||!File.Exists(Path.Combine(folder,"speakers.py"))||!spans.Any(x=>x[1]-x[0]>=2))return labels;
             try{
-                string key=JsonConvert.SerializeObject(new{file,start,duration,spans,centiseconds,source=File.GetLastWriteTimeUtc(file),profile=File.GetLastWriteTimeUtc(db)});
+                string key=JsonConvert.SerializeObject(new{file,start,duration,spans,centiseconds,source=File.GetLastWriteTimeUtc(file),profile=File.GetLastWriteTimeUtc(db),library=SpeakerLibrary.Revision});
                 lock(LabelCache)if(LabelCache.TryGetValue(key,out var cached))return cached;
-                using(var limit=CancellationTokenSource.CreateLinkedTokenSource(token)){
+                if(!centiseconds){
+                    var lines=spans.Select(x=>new CaptionBook.Cue{Start=x[0],End=x[1]}).ToArray();
+                    SpeakerLibrary.Identify(file,start,lines,false,token);
+                    token.ThrowIfCancellationRequested();
+                    foreach(var line in lines.Where(c=>c.Speaker.Length>0))labels[start+(int)Math.Floor(line.Start)]=line.Speaker;
+                }else using(var limit=CancellationTokenSource.CreateLinkedTokenSource(token)){
                     limit.CancelAfter(TimeSpan.FromSeconds(60));
                     using(var p=Process.Start(new ProcessStartInfo(Python(),"-B -s speakers.py"){
                         WorkingDirectory=folder,CreateNoWindow=true,UseShellExecute=false,

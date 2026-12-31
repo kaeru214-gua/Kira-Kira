@@ -19,11 +19,15 @@ namespace kirakira.WPF.Services
         {
             public double Start,End;
             public string Text="",Speaker="";
+            public string Ink="";
+            public int Effect;
+            [Newtonsoft.Json.JsonIgnore] public string Alternative="";
             public int Color;
             internal Cue Copy()=> (Cue)MemberwiseClone();
             public override string ToString()=>(Speaker.Length>0?Speaker+"  ·  ":"")+Text.Replace('\n',' ');
         }
         public Cue[] Lines=Array.Empty<Cue>();
+        internal string VoiceStatus="";
         public int Size=54,Style;
         public bool Highlight,Names,Colors=true;
         internal CaptionBook Copy()=>new(){Size=Size,Style=Style,Highlight=Highlight,Names=Names,Colors=Colors,
@@ -36,7 +40,8 @@ namespace kirakira.WPF.Services
         internal void Validate(){
             if(Size<30||Size>90||Style<0||Style>2||Lines==null||Lines.Length<1||Lines.Length>5000||
                 Lines.Any(c=>c==null||!(c.Start>=0&&c.End-c.Start>=.00999&&c.End<86400)||
-                string.IsNullOrWhiteSpace(c.Text)||c.Text.Length>600||c.Speaker==null||c.Speaker.Length>32||c.Color<0||c.Color>=Palette.Length))
+                string.IsNullOrWhiteSpace(c.Text)||c.Text.Length>600||c.Speaker==null||c.Speaker.Length>32||c.Color<0||c.Color>=Palette.Length||
+                c.Effect<0||c.Effect>2||c.Ink==null||c.Ink.Length!=0&&!Regex.IsMatch(c.Ink,@"\A[0-9A-F]{6}\z")))
                 throw new InvalidDataException("请检查字幕时间和内容。每句最多 600 字，每轨最多 5000 句。");
         }
         internal static CaptionBook Import(string ass){
@@ -73,7 +78,9 @@ namespace kirakira.WPF.Services
             return s=>regex.Replace(s,m=>table[m.Value]);
         }
         internal static CaptionBook Recognize(string path,double from,double until,string rules,bool identify,
-            CancellationToken token,Action<int,int> report){
+            CancellationToken token,Action<int,int> report)=>RecognizeWithReview(path,from,until,rules,identify,token,report,false);
+        internal static CaptionBook RecognizeWithReview(string path,double from,double until,string rules,bool identify,
+            CancellationToken token,Action<int,int> report,bool review,Action? grouping=null){
             var replace=DictionaryRule(rules);
             var all=new List<Cue>();
             int first=(int)Math.Floor(from),last=(int)Math.Ceiling(until);
@@ -82,18 +89,31 @@ namespace kirakira.WPF.Services
                 int end=last-start<=91?last:start+90;
                 double begin=Math.Max(start,from),finish=Math.Min(until,end);
                 double lead=begin-start;
-                var raw=new SongCut{Start=start,End=end}.RecognizeVocal(path,token,"auto",false,clipFrom:begin,clipUntil:finish);
+                var weak=review?new Dictionary<int,double>():null;
+                var raw=new SongCut{Start=start,End=end}.RecognizeVocal(path,token,"auto",false,clipFrom:begin,clipUntil:finish,weak:weak);
                 var batch=new List<Cue>();
                 foreach(Match m in Regex.Matches(raw.Replace("\r","").Trim(),@"(?m)^(\d+:\d\d:\d\d[,.]\d+)\s*-->\s*(\d+:\d\d:\d\d[,.]\d+)[^\n]*\n([\s\S]*?)(?=\n\s*\n|\z)")){
                     if(!TimeSpan.TryParse(m.Groups[1].Value.Replace(',','.'),Inv,out var a)||
                        !TimeSpan.TryParse(m.Groups[2].Value.Replace(',','.'),Inv,out var b))continue;
                     var text=replace(SongCut.SimplifyChinese(m.Groups[3].Value.Trim()));
-                    if(text.Length==0||text.Contains("Amara.org"))continue;
+                    if(text.Length==0||text.Contains("Amara.org")||!text.Any(char.IsLetterOrDigit))continue;
                     batch.Add(new Cue{Start=lead+a.TotalSeconds,End=lead+b.TotalSeconds,Text=text});
                 }
-                var speakers=identify?SongCut.Speakers(path,start,end-start,batch.Select(c=>new[]{c.Start,c.End}).ToList(),token,true):null;
+                if(weak!=null&&weak.Count>0){
+                    int Offset(Cue cue)=>(int)Math.Round((cue.Start-lead)*1000);
+                    foreach(var cue in batch.Where(c=>weak.ContainsKey(Offset(c))&&c.End-c.Start>=1&&c.End-c.Start<=18)
+                        .OrderBy(c=>weak[Offset(c)]).Take(2)){
+                        token.ThrowIfCancellationRequested();
+                        try{
+                            var retry=new SongCut{Start=start,End=end}.RecognizeVocal(path,token,"auto",true,
+                                band:!ModelDepot.Installed(1),clipFrom:start+cue.Start,clipUntil:Math.Min(finish,start+cue.End),secondPass:true);
+                            var text=string.Join(" ",Regex.Split(retry.Trim(),@"\r?\n\r?\n").Select(s=>string.Join("",s.Split('\n').Skip(2)).Trim()));
+                            var alt=replace(SongCut.SimplifyChinese(text)).Trim();
+                            if(alt.Length<=600&&alt.Any(char.IsLetterOrDigit)&&!alt.Contains("Amara.org")&&alt!=cue.Text)cue.Alternative=alt;
+                        }catch(IOException ex){Serilog.Log.Debug(ex,"复听未完成，保留原句");}
+                    }
+                }
                 foreach(var c in batch){
-                    if(speakers!=null&&speakers.TryGetValue(start*100+(int)Math.Round(c.Start*100),out var name))c.Speaker=name;
                     c.Start=Math.Max(0,start+c.Start-from);
                     c.End=Math.Min(Math.Min(end,until),start+c.End)-from;
                     if(c.End-c.Start>=.05)all.Add(c);
@@ -104,6 +124,11 @@ namespace kirakira.WPF.Services
             token.ThrowIfCancellationRequested();
             if(all.Count==0)throw new InvalidDataException("没听清这段对话。可以重新选段或手动加一句。");
             var result=new CaptionBook{Lines=all.OrderBy(c=>c.Start).ToArray()};
+            if(identify){
+                grouping?.Invoke();
+                result.VoiceStatus=SpeakerLibrary.Identify(path,from,result.Lines,true,token);
+                token.ThrowIfCancellationRequested();
+            }
             result.Validate();return result;
         }
 
@@ -146,9 +171,12 @@ namespace kirakira.WPF.Services
             foreach(var row in Lines)ColorIndex(row);
             foreach(var (c,start,end,skip) in events){
                 var color=Colors?Palette[ColorIndex(c)]:"FFFFFF";
+                if(Colors&&c.Color==0&&c.Ink.Length==6)color=c.Ink.Substring(4)+c.Ink.Substring(2,2)+c.Ink.Substring(0,2);
                 string name=Clean(c.Speaker).Replace("\n"," ").Replace(',','，');
                 ass.Append("Dialogue: 0,").Append(Time(start)).Append(",").Append(Time(end)).Append(",Talk,")
                     .Append(standalone&&!Names?"":name).Append(",0,0,0,,");
+                if(c.Effect==1)ass.Append(@"{\b1\bord5\shad1}");
+                else if(c.Effect==2)ass.Append(@"{\b1\bord3\shad5}");
                 if(Names&&name.Length>0)ass.Append(@"{\1c&H").Append(color).Append("&}").Append(name).Append("  ");
                 if(Highlight)ass.Append(@"{\1c&H").Append(color=="FFFFFF"?"68DCFF":color).Append(@"&\2c&HE1E1E1&}");
                 else ass.Append(@"{\1c&H").Append(color).Append("&}");
