@@ -14,18 +14,17 @@ namespace kirakira.WPF.Controls
             MaxHeight=SystemParameters.WorkArea.Height-16;
             MaxWidth=SystemParameters.WorkArea.Width-16;
             var headings = Sections.Children.OfType<TextBlock>().Where(t => t.Style == Resources["TutorialHeading"]).ToArray();
-            var labels = new[] { "模式与主播", "直播间", "录制和回看", "带弹幕剪辑", "歌舞切片", "录播与弹幕合并", "播放与主页", "外观和更新" };
             for (int i = 0; i < headings.Length; i++)
             {
                 var heading = headings[i];
-                var button = new Button { Content = $"{i+1:00}   {labels[i]}", HorizontalAlignment = HorizontalAlignment.Stretch,
+                var button = new Button { Content = $"{i+1:00}   {heading.Tag ?? heading.Text.Substring(5)}", HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10,9,4,9),
                     BorderThickness = new Thickness(0), Margin = new Thickness(0,2,0,2), FontSize = 13 };
                 button.Click += (_, __) => Reader.ScrollToVerticalOffset(heading.TranslatePoint(new Point(), Sections).Y - 10);
                 Chapters.Children.Add(button);
             }
             Reader.ScrollChanged+=(s,e)=>{
-                var progress=Reader.ScrollableHeight<=1?100:Math.Min(100,Math.Floor(100*Reader.VerticalOffset/Reader.ScrollableHeight));
+                var progress=Reader.VerticalOffset>=Reader.ScrollableHeight-1?100:Math.Floor(100*Reader.VerticalOffset/Reader.ScrollableHeight);
                 ProgressLabel.Text="阅读进度  "+progress+"%";
                 var selected = Math.Max(0, Array.FindLastIndex(headings, h => h.TranslatePoint(new Point(), Sections).Y <= Reader.VerticalOffset + 22));
                 if (progress == 100) selected = headings.Length - 1;

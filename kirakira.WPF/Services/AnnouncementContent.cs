@@ -5,8 +5,8 @@ namespace kirakira.WPF.Services
     public static class AnnouncementContent
     {
         public const string Version = "2.0.11";
-        public const string Headline = "一键粗剪、说话人资料库与本机模型加速";
-        public const string Intro = "在「工具箱 → 时间轴剪辑」打开本地视频。初次剪辑可先用「简易」，需要编排多段或调整音轨时切到「专业」。";
+        public const string Headline = "一键粗剪、自动字幕和本机加速";
+        public const string Intro = "到「工具箱 → 时间轴剪辑」试试一键粗剪。教程的「一键粗剪」里有音画对齐方法，「自动字幕」里有多人配色方法。「设置 → 声明」可查看声纹和识别缓存的保存、清除方式。";
         public const string Footer = "更多操作请查看使用教程。";
         public static string[] Items => ForUpgrade(AnnouncementState.PreviousVersion);
 
@@ -47,7 +47,10 @@ namespace kirakira.WPF.Services
                 if (version.Major == 2 && version.Build < 0 && version.Minor >= 6)
                     version = new System.Version(2, 0, version.Minor);
             } else version = new System.Version(0, 0);
-            if (version < new System.Version(2, 0, 10))items.AddRange(prior);
+            if (version < new System.Version(2, 0, 10)){
+                prior[0]="2.0.10 回顾 · "+prior[0];
+                items.AddRange(prior);
+            }
             if (version < new System.Version(2, 0, 9))
                 items.Add("2.0.9 回顾 · 改进选段起止点和素材拖放。录播封面优先使用录像目录中的 cover 或 covr 图片，手动选图优先。");
             if (version < new System.Version(2, 0, 7))
