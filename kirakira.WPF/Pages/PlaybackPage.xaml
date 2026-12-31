@@ -435,7 +435,7 @@
                         <TextBlock Name="AssistHint" Style="{StaticResource EditHint}" TextWrapping="Wrap"/>
                         <StackPanel Name="AdvancedTools">
                         <UniformGrid Columns="2" Margin="0,5,0,0">
-                            <Button Content="声音对齐" Click="Assist" Tag="sync" Style="{StaticResource EditButton}" ToolTip="先暂停在拍手或敲击瞬间，再点这里自动寻找附近的声音。"/>
+                            <Button Content="自动音画对齐" Click="Assist" Tag="auto" Style="{StaticResource EditButton}" ToolTip="自动抽取多处画面和原声，找到一致的偏移才调整。不会修改原片。"/>
                             <Button Content="切点检查" Click="Assist" Tag="check" Style="{StaticResource EditButton}" ToolTip="检查片段列表的断句、长静音和重复内容。没有列表时检查当前选段。"/>
                         </UniformGrid>
                         <CheckBox Name="SnapEnabled" IsChecked="True" Click="SnapClick" Content="磁吸对齐" Margin="0,8,0,0" ToolTip="吸附选段、播放头、图层边界及画面中心。按住 Shift 暂时关闭"/>
@@ -447,6 +447,7 @@
                         <TextBlock Name="SpeechStatus" TextWrapping="Wrap" FontSize="12" Margin="0,3" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
                         <Expander Header="找片段与查重" Name="Finder" Margin="0,6">
                             <StackPanel Margin="0,5">
+                                <Button Content="按播放头对齐单次响声" Click="Assist" Tag="sync" Style="{StaticResource EditButton}" ToolTip="可选。先暂停在拍手或敲击瞬间，再按附近的声音对齐。"/>
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Content="搜台词" Click="FindSpeech" Style="{StaticResource EditButton}" IsDefault="False"/>
                                     <TextBox Name="FindText" KeyDown="SpeechKey" MaxLength="90" VerticalContentAlignment="Center" ToolTip="搜索精华分析和已识别字幕的文字，回车查找" AutomationProperties.Name="台词关键词"/>

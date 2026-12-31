@@ -78,6 +78,22 @@ namespace kirakira.WPF.Pages
             using var job=CancellationTokenSource.CreateLinkedTokenSource(editSession.Token);
             assistJob=job;button.Content="停止分析";AssistHint.Text=op=="sync"?"正在查找附近的敲击声…":"正在本机分析，原片不会改变。";
             try{
+                if(op=="auto"){
+                    AssistHint.Text="正在自动比对画面和原声，不需要移动播放头…";
+                    var sync=await Task.Run(()=>{
+                        var clip=input.Dvr&&server!=null?server.EditorSource():input;
+                        try{return ClipSync.Estimate(clip.Path,Math.Min(input.Duration,clip.Duration),job.Token);}
+                        finally{if(clip.Path!=input.Path)RemoveSnapshot(clip);}
+                    },job.Token);
+                    if(id!=revision||job.IsCancellationRequested||exporting||projectBusy)return;
+                    if(delay!=originalDelayMs){AssistHint.Text="已保留你手动调整的偏移。";return;}
+                    if(!sync.offset.HasValue){AssistHint.Text="画面和声音没有足够一致的变化，已保留原偏移。";return;}
+                    int offset=sync.offset.Value;
+                    if(Math.Abs(offset-delay)<=40){AssistHint.Text="检测到 "+sync.hits+" 处匹配，当前音画已基本同步。";return;}
+                    Checkpoint();SetAudioOffset(offset,true);Checkpoint();
+                    AssistHint.Text="已按 "+sync.hits+" 处匹配调整原声至 "+offset+" ms。请试听，可撤销。";
+                    return;
+                }
                 double start=op=="sync"?Math.Max(0,target-delay/1000d-1.5):0;
                 double end=op=="sync"?Math.Min(input.Duration,target-delay/1000d+1.5):input.Duration;
                 double span=end-start;

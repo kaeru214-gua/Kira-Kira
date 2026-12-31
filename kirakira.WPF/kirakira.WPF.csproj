@@ -441,6 +441,7 @@
     <Compile Include="Pages\PlaybackPage.Resume.cs" />
     <Compile Include="Services\ClipDelivery.cs" />
     <Compile Include="Services\ClipWave.cs" />
+    <Compile Include="Services\ClipSync.cs" />
     <Compile Include="Services\TimelineClip.Sequence.cs" />
     <Compile Include="Pages\PlaybackPage.Tracks.cs" />
     <Compile Include="Pages\PlaybackPage.Extras.cs" />
