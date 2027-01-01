@@ -175,10 +175,11 @@ namespace kirakira.WPF.Pages
         }
         void WorkspaceKey(object sender,KeyEventArgs e)
         {
+            if(e.Handled || Keyboard.FocusedElement is TextBoxBase or PasswordBox)return;
             if(CameraBusy && e.Key==Key.Escape){RestoreCamera(cameraPath);e.Handled=true;return;}
             if(focusedPreview && e.Key==Key.Escape){SetFocusPreview(false);e.Handled=true;return;}
-            if(e.Handled||editSession==null||exporting||projectBusy||!Clips.IsVisible||grip!=0||
-                Keyboard.FocusedElement is TextBoxBase or PasswordBox || Sessions.IsDropDownOpen || laneItem!=null)return;
+            if(editSession==null||exporting||projectBusy||!Clips.IsVisible||grip!=0||
+                Sessions.IsDropDownOpen || laneItem!=null)return;
             if(Keyboard.Modifiers==ModifierKeys.Control){
                 switch(e.Key){
                     case Key.K:if(!e.IsRepeat)SplitAtCursor(sender,e);break;
@@ -189,21 +190,22 @@ namespace kirakira.WPF.Pages
                 }
             }else if(Keyboard.Modifiers==ModifierKeys.None && source.Duration>0){
                 if(e.IsRepeat && e.Key!=bindings[4] && e.Key!=bindings[5])return;
-                Checkpoint();
-                if(Keyboard.FocusedElement is Slider or ComboBox or ListBoxItem && (e.Key==Key.Left||e.Key==Key.Right))return;
                 var index=Array.IndexOf(bindings,e.Key);
                 if(index<0)return;
+                if(Keyboard.FocusedElement is ComboBox ||
+                    (Keyboard.FocusedElement is Slider or ListBoxItem && (e.Key==Key.Left||e.Key==Key.Right||index==4||index==5)))return;
+                if(e.Key==Key.Space && Keyboard.FocusedElement is ToggleButton)return;
+                if(index==1 || index==2 || index==3)Checkpoint();
                 switch(defaultKeys[index]){
                     case Key.Space:TogglePreview(sender,e);break;
                     case Key.I:MarkIn(sender,e);break;
                     case Key.O:MarkOut(sender,e);break;
                     case Key.M:ProMode.IsChecked=true;ApplyTools();BookmarkMoment(sender,e);break;
                     case Key.Left:case Key.Right:
-                        if(Keyboard.FocusedElement is Slider or ComboBox or ListBoxItem)return;
                         StepFrame(defaultKeys[index]==Key.Left?PreviousFrame:NextFrame,e);break;
                     default:return;
                 }
-                Checkpoint();
+                if(index==1 || index==2 || index==3)Checkpoint();
             }else return;
             e.Handled=true;
         }

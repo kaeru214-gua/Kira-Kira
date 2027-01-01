@@ -47,7 +47,8 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="CalendarInputStyle" TargetType="TextBox">
+        <Style x:Key="CalendarInputStyle" TargetType="TextBox" BasedOn="{StaticResource EditorField}">
+            <Setter Property="Padding" Value="0" />
             <Setter Property="Height" Value="30" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Template">

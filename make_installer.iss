@@ -11,7 +11,7 @@
 #define AppSource "kirakira.WPF\bin\Release"
 #endif
 #define MyAppName "kirakira"
-#define MyAppVersion "2.0.15"
+#define MyAppVersion "2.0.16"
 #define MyAppPublisher "kirakira Contributors"
 #define MyAppExeName "kirakira.WPF.exe"
 

@@ -102,6 +102,12 @@ namespace kirakira.WPF.Pages {
             public string State{get;set;}
             public string Text{get;set;}
             public string BV;
+            public string QueuePath;
+            // Labels are not unique, and upload status changes while the dialog is open.
+            public string Identity=>Draft!=null?"draft:"+Draft.Key:Receipt!=null?"receipt:"+Receipt.ReceiptName:
+                QueuePath!=null?"queue:"+QueuePath:null;
+            public bool CanCheck=>Receipt!=null && !Receipt.Pending && ValidVideo;
+            public bool ValidVideo=>System.Text.RegularExpressions.Regex.IsMatch(BV??"",@"\ABV[A-Za-z0-9]{10}\z");
             public string Hint{get;set;}
             public double Percent{get;set;}
             public Visibility Meter{get;set;}=Visibility.Collapsed;
@@ -122,9 +128,14 @@ namespace kirakira.WPF.Pages {
             var titleLabel=Label("查找稿件  ");titleLabel.VerticalAlignment=VerticalAlignment.Center;
             queryRow.Children.Add(titleLabel);
             var count=Label("");DockPanel.SetDock(count,Dock.Right);queryRow.Children.Add(count);
+            var clear=Add(queryRow,"清空",()=>{search.Clear();search.Focus();});
+            DockPanel.SetDock(clear,Dock.Right);clear.Visibility=Visibility.Collapsed;
+            search.PreviewKeyDown+=(_,e)=>{
+                if(e.Key==System.Windows.Input.Key.Escape && search.Text.Length>0){search.Clear();e.Handled=true;}
+            };
             queryRow.Children.Add(search);
             var foot=new WrapPanel();DockPanel.SetDock(foot,Dock.Bottom);root.Children.Add(foot);
-            var list=new ListBox{Margin=new Thickness(0,10,0,8)};root.Children.Add(list);
+            var list=new ListBox{Margin=new Thickness(0,10,0,8)};
             list.SetResourceReference(ItemsControl.ItemTemplateProperty,"PostingEntryRow");
             list.SetResourceReference(Control.BackgroundProperty,"MacCardBrush");
             list.SetResourceReference(Control.BorderBrushProperty,"MacBorderBrush");
@@ -132,14 +143,26 @@ namespace kirakira.WPF.Pages {
             ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
             var session=UserSessionStore.Load();long uid=session?.Uid??0;
             var entries=new List<Entry>();var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
-            bool busy=false;
+            bool busy=false,checking=false;
+            var empty=Label("正在读取投稿记录…",13);
+            empty.HorizontalAlignment=HorizontalAlignment.Center;
+            empty.VerticalAlignment=VerticalAlignment.Center;
+            empty.SetResourceReference(TextBlock.ForegroundProperty,"MacTextSecondaryBrush");
+            empty.IsHitTestVisible=false;
+            var body=new Grid();
+            body.Children.Add(list);body.Children.Add(empty);root.Children.Add(body);
             void Filter(){
-                string key=list.SelectedItem?.ToString();
+                var previous=list.SelectedItem as Entry;
                 string query=search.Text.Trim();
                 var rows=entries.Where(x=>(tabs.SelectedIndex==0||x.State==(string)tabs.SelectedItem)
                     &&x.ToString().IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0).ToList();
                 count.Text="  "+rows.Count+" 条";
-                list.ItemsSource=rows;list.SelectedItem=rows.FirstOrDefault(x=>x.ToString()==key);
+                clear.Visibility=search.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
+                empty.Visibility=rows.Count==0?Visibility.Visible:Visibility.Collapsed;
+                empty.Text=query.Length!=0?"未找到匹配的稿件，试试清空搜索。":tabs.SelectedIndex==0?"暂无投稿记录。":"这个分类暂无稿件。";
+                list.ItemsSource=rows;
+                list.SelectedItem=previous?.Identity!=null?rows.FirstOrDefault(x=>x.Identity==previous.Identity):
+                    rows.FirstOrDefault(x=>ReferenceEquals(x,previous));
                 window.Title="投稿管理   ·   "+rows.Count+" 条";
             }
             DateTime nextLogin=DateTime.MinValue;
@@ -154,7 +177,7 @@ namespace kirakira.WPF.Pages {
                     entries.Clear();
                     foreach(var j in TaskBoard.Snapshot(null).Where(x=>x.Category=="上传"&&(x.Meter==Visibility.Visible||x.Retry!=null||x.Pending&&x.Status.Contains("按队列"))))
                         entries.Add(new Entry{Meter=j.Meter,Percent=j.Percent,Hint=j.Advice,State=j.Retry!=null?"需处理":j.Status.Contains("排队")||j.Status.Contains("按队列")?"待投稿":"上传中",Text=j.Title+"    "+j.Status});
-                    foreach(var j in queue)entries.Add(new Entry{State="待投稿",Text=j.Title+"    "+j.Status,Act=()=>PlaybackPage.ResumePost(window,j.PostPath)});
+                    foreach(var j in queue)entries.Add(new Entry{QueuePath=j.PostPath,State="待投稿",Text=j.Title+"    "+j.Status,Act=()=>PlaybackPage.ResumePost(window,j.PostPath)});
                     foreach(var d in local.Item1)entries.Add(new Entry{State="草稿",Draft=d,Text=d.Fields.Title+"    "+Path.GetFileName(d.File),Act=()=>{
                         if(!File.Exists(d.File)||PostingDesk.Draft(uid,d.File)!=d.Key)throw new IOException("文件已移动或变化，请重新选取并核对。");
                         window.Close();openDraft(d.File);
@@ -170,34 +193,42 @@ namespace kirakira.WPF.Pages {
                         if((current?.Uid??0)!=uid){window.Close();return;}
                         login.Text=await BiliUploadService.LoginStatus(current);
                     }
-                }catch{login.Text="部分记录无法读取，可稍后刷新。";}finally{busy=false;}
+                }catch{login.Text="部分记录无法读取，可稍后刷新。";if(list.Items.Count==0)empty.Text="请点击刷新重试。";}finally{busy=false;}
             }
             tabs.SelectionChanged+=(_,__)=>Filter();search.TextChanged+=(_,__)=>Filter();
             Add(bar,"刷新",()=>{nextLogin=DateTime.MinValue;_=Refresh();});Add(bar,"投稿模板",()=>Templates(window,uid));
             Add(bar,"定时队列",async ()=>{try{await PlaybackPage.ReviewQueue(window);await Refresh();}catch(Exception ex){if(window.IsVisible)Prompt(window,ex.Message);}});
-            Add(foot,"打开所选",()=>{
+            var open=Add(foot,"打开所选",()=>{
                 if(!(list.SelectedItem is Entry entry))return;
                 if(entry.Act!=null)entry.Act();
-                else if(System.Text.RegularExpressions.Regex.IsMatch(entry.BV??"",@"\ABV[A-Za-z0-9]{10}\z"))
+                else if(entry.ValidVideo)
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.bilibili.com/video/"+entry.BV){UseShellExecute=true});
                 else Prompt(window,entry.Text);
             },true);
-            bool checking=false;
-            Add(foot,"复核所选稿件",async ()=>{
+            Button verify=null,remove=null;
+            verify=Add(foot,"复核所选稿件",async ()=>{
                 if(checking)return;
                 if(!(list.SelectedItem is Entry row)||row.Receipt==null){Prompt(window,"请先选择一条已提交的稿件。");return;}
                 try{
-                    checking=true;login.Text="正在复核稿件…";
+                    checking=true;UpdateActions();login.Text="正在复核稿件…";
                     login.Text=await UploadHistoryStore.CheckOne(row.Receipt);
                     await Refresh();
                 }catch{login.Text="无法完成复核，请检查网络或前往创作中心核实。";}
-                finally{checking=false;}
+                finally{checking=false;UpdateActions();}
             });
-            Add(foot,"删除所选草稿",()=>{
-                if(list.SelectedItem is Entry row &&row.Draft!=null&&Prompt(window,"只删除这份投稿草稿，保留视频和封面。确定删除？","草稿箱","删除")==MessageBoxResult.Yes){
+            remove=Add(foot,"删除所选草稿",()=>{
+                if(list.SelectedItem is Entry row &&row.Draft!=null&&Prompt(window,"将删除以下投稿草稿，保留视频和封面。\n"+row.Text+"\n"+row.Draft.File,"草稿箱","删除")==MessageBoxResult.Yes){
                     PostingDesk.Remove(uid,row.Draft.Key);RecognitionCache.Remove(row.Draft.Key);_=Refresh();
                 }
             });
+            void UpdateActions(){
+                var current=list.SelectedItem as Entry;
+                open.IsEnabled=current!=null;
+                open.Content=current?.Draft!=null?"继续编辑":current?.ValidVideo==true?"查看稿件":current?.QueuePath!=null?"恢复投稿":"打开所选";
+                remove.IsEnabled=current?.Draft!=null;
+                verify.IsEnabled=!checking && current?.CanCheck==true;
+            }
+            list.SelectionChanged+=(_,__)=>UpdateActions();UpdateActions();
             Add(foot,"去创作中心核对",()=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://member.bilibili.com/platform/upload-manager/article"){UseShellExecute=true}));
             timer.Tick+=async (_,__)=>await Refresh();window.Closed+=(_,__)=>timer.Stop();
             window.Loaded+=async (_,__)=>{

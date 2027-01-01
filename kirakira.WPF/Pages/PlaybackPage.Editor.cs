@@ -689,10 +689,9 @@ namespace kirakira.WPF.Pages
         }
         private void TimelineDown(object sender,MouseButtonEventArgs e)
         {
-            if(source.Duration<=0) return;
+            if(source.Duration<=0 || exporting || projectBusy) return;
             if(WaveHandle.IsMouseOver && !InGrip.IsMouseOver && !OutGrip.IsMouseOver){
                 e.Handled=true;
-                if(exporting)return;
                 if(e.ClickCount>1){SetAudioOffset(0,true);Checkpoint();return;}
                 if(!Track.CaptureMouse())return;
                 grip=4;audioGrabX=e.GetPosition(Track).X;dragAudioStart=originalDelayMs;
@@ -757,7 +756,7 @@ namespace kirakira.WPF.Pages
             if(cursor<left+.5){RangeMessage("终点至少要比起点晚 0.5 秒。");return;}
             right=Math.Min(cursor,source.Duration);Bounds();RangeMessage();CenterOn(right);
         }
-        static bool Seconds(string value,out double seconds){
+        internal static bool Seconds(string value,out double seconds){
             var s=value.Trim().Replace('：',':');
             if(!s.Contains(":"))
                 return double.TryParse(s.Replace(',','.'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out seconds)
@@ -770,6 +769,7 @@ namespace kirakira.WPF.Pages
                 if(!double.TryParse(parts[k].Replace(',','.'),format,CultureInfo.InvariantCulture,out var n)||
                     !(n>=0) || (k>0 && n>=60))return false;
                 seconds=seconds*60+n;
+                if(double.IsInfinity(seconds))return false;
             }
             return true;
         }
@@ -786,7 +786,7 @@ namespace kirakira.WPF.Pages
             if(updatingBounds || source.Duration<=0 || exporting)return;
             bool start=box==StartSec;
             if(!Seconds(box.Text,out double value) || !(value<=source.Duration+.000001)){
-                Bounds();RangeMessage("请输入视频范围内的秒数或时:分:秒，例如 75 或 01:15。");return;
+                Bounds();RangeMessage("请输入视频范围内的秒数、分:秒或时:分:秒，例如 75 或 01:15。");return;
             }
             if(start){
                 (left,right)=MoveStart(value,right,right-left,source.Duration);

@@ -122,9 +122,9 @@
 
                         <DockPanel Margin="6,0,6,0"><StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
                             <Button Name="InButton" ToolTip="按 I 设为起点" Content="设为起点" Click="MarkIn" Style="{StaticResource EditButton}"/>
-                            <TextBox x:Name="StartSec" Width="84" TextAlignment="Center" VerticalContentAlignment="Center" Padding="3,4" Margin="4,0" ToolTip="起点，可输入秒数或 时:分:秒" PreviewKeyDown="BoundKey" LostKeyboardFocus="CommitBound"/>
+                            <TextBox x:Name="StartSec" Width="84" TextAlignment="Center" VerticalContentAlignment="Center" Padding="3,4" Margin="4,0" ToolTip="起点，可输入秒数、分:秒或时:分:秒，回车确认，Esc 还原" PreviewKeyDown="BoundKey" LostKeyboardFocus="CommitBound"/>
                             <TextBlock Text="至" VerticalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
-                            <TextBox x:Name="EndSec" Width="84" TextAlignment="Center" VerticalContentAlignment="Center" Padding="3,4" Margin="4,0" ToolTip="终点，可输入秒数或 时:分:秒" PreviewKeyDown="BoundKey" LostKeyboardFocus="CommitBound"/>
+                            <TextBox x:Name="EndSec" Width="84" TextAlignment="Center" VerticalContentAlignment="Center" Padding="3,4" Margin="4,0" ToolTip="终点，可输入秒数、分:秒或时:分:秒，回车确认，Esc 还原" PreviewKeyDown="BoundKey" LostKeyboardFocus="CommitBound"/>
                             <Button Name="OutButton" ToolTip="按 O 设为终点" Content="设为终点" Click="MarkOut" Style="{StaticResource EditButton}"/>
                             <TextBlock x:Name="LengthLabel" Margin="6,0" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource MacAccentTextBrush}"/>
                         </StackPanel>

@@ -18,12 +18,12 @@
    <DockPanel>
     <Button x:Name="ReturnChat" DockPanel.Dock="Right" Click="Back" Visibility="Collapsed">返回弹幕</Button>
     <Button x:Name="Open" Style="{StaticResource MacAccentButtonStyle}" Padding="12,6" DockPanel.Dock="Right" Click="Choose">选择录播</Button>
-    <TextBlock Style="{StaticResource WorkspaceTitle}" Text="歌舞切片"/>
-   </DockPanel>
-   <WrapPanel VerticalAlignment="Center" Margin="0,4,0,0">
-     <CheckBox Name="FilterPending" Content="仅待复核" Margin="0,3,10,3"/><CheckBox Name="DetectSongs" Content="自动识别歌舞" Margin="0,3,10,3" Click="ChangeSongs"/>
+    <WrapPanel VerticalAlignment="Center">
+     <TextBlock Style="{StaticResource WorkspaceTitle}" Text="歌舞切片" Margin="0,0,20,0" VerticalAlignment="Center"/>
+     <CheckBox Name="FilterPending" Click="FilterClick" Content="仅待复核" Margin="0,3,10,3"/><CheckBox Name="DetectSongs" Content="自动识别歌舞" Margin="0,3,10,3" Click="ChangeSongs"/>
      <CheckBox Name="PostSongs" Content="高置信片段自动公开投稿" ToolTip="直播和后台识别按此设置投稿。手动导入录播时还需单独确认本次授权。" Margin="0,3" Click="ChangeSongs"/>
     </WrapPanel>
+   </DockPanel>
    <TextBlock Name="LiveState" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
   </StackPanel></Border>
   <Grid Grid.Row="1" Name="Layout">
@@ -71,15 +71,17 @@
      <Border Background="{DynamicResource MacAccentSoftBrush}" Width="58" Height="58" CornerRadius="18">
       <Path Stroke="{DynamicResource MacAccentTextBrush}" StrokeThickness="2.5" StrokeLineJoin="Round" Fill="{DynamicResource MacAccentTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Data="M10,23 V5 L26,1 V19 M10,10 L26,6 M10,23 A4,3 0 1 0 2,23 A4,3 0 1 0 10,23 M26,19 A4,3 0 1 0 18,19 A4,3 0 1 0 26,19"/>
      </Border>
-     <TextBlock Text="暂无歌舞片段" TextAlignment="Center" FontSize="17" FontWeight="SemiBold" Margin="0,14,0,6"/>
-     <TextBlock Text="从录播中识别歌舞，预览后可调整时间和字幕。" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
-     <Button Content="扫描留存录播" Click="RunSaved" Margin="0,14,0,0" Padding="16,7" HorizontalAlignment="Center" Visibility="{Binding Visibility,ElementName=Open}" IsEnabled="{Binding IsEnabled,ElementName=Open}"/>
+     <TextBlock Name="EmptyHeading" Text="暂无歌舞片段" TextAlignment="Center" FontSize="17" FontWeight="SemiBold" Margin="0,14,0,6"/>
+     <TextBlock Name="EmptyTip" Text="从录播中识别歌舞，预览后可调整时间和字幕。" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+     <Button Name="ShowAll" Content="查看全部片段" Click="ShowAllClick" Visibility="Collapsed" Margin="0,14,0,0" HorizontalAlignment="Center"/>
+     <Button Name="ScanEmpty" Content="扫描留存录播" Click="RunSaved" Margin="0,14,0,0" Padding="16,7" HorizontalAlignment="Center" IsEnabled="{Binding IsEnabled,ElementName=Open}"/>
     </StackPanel>
    </Grid>
    <ScrollViewer Name="Details" Grid.Column="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
     <Grid Margin="0,0,5,4">
      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="SongEditWidth" Width="0"/></Grid.ColumnDefinitions>
-     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <Grid.RowDefinitions><RowDefinition Name="DetailRow" Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <ScrollViewer Name="PreviewScroll" SizeChanged="PreviewAreaChanged" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
      <Border Style="{StaticResource Pane}" Name="SongPreviewCard" VerticalAlignment="Top"><StackPanel>
      <WrapPanel>
       <Button Name="ToList" HorizontalAlignment="Left" Click="ShowList">‹ 返回列表</Button>
@@ -102,10 +104,28 @@
      </Border>
      <DockPanel><CheckBox Name="Effects" DockPanel.Dock="Right" Margin="9,0,0,0" VerticalAlignment="Center" IsChecked="True" Click="SwitchEffects" Content="特效字幕"/><Button Name="Play" MinWidth="62" Click="PlayClick" DockPanel.Dock="Left">播放</Button>
       <Slider Style="{StaticResource MacSliderStyle}" Name="Position" Minimum="0" Maximum="1" VerticalAlignment="Center" IsMoveToPointEnabled="True" ValueChanged="Seek"/></DockPanel>
-     <TextBlock Text="拖动预览里的字幕调整位置，点「仅压制」生成成片。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
-     <TextBlock Name="Info" TextWrapping="Wrap" FontSize="12" Margin="0,7" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+     <StackPanel Name="Timing">
+      <DockPanel Margin="0,6">
+       <TextBlock Name="DurationText" DockPanel.Dock="Right" Foreground="{DynamicResource MacTextSecondaryBrush}" VerticalAlignment="Center" FontSize="12"/>
+       <TextBlock Name="CurrentTime" FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="当前画面在原录播中的时间"/>
+      </DockPanel>
+      <UniformGrid Columns="2">
+       <DockPanel Margin="0,0,7,0"><Button Click="SetBegin" ToolTip="用预览位置设置起点">设为起点</Button><TextBox Name="Begin" AutomationProperties.Name="录播起点" ToolTip="原录播时间，输入秒、分:秒或时:分:秒" VerticalContentAlignment="Center"/></DockPanel>
+       <DockPanel><Button Click="SetFinish" ToolTip="用预览位置设置终点">设为终点</Button><TextBox Name="Finish" AutomationProperties.Name="录播终点" ToolTip="原录播时间，输入秒、分:秒或时:分:秒" VerticalContentAlignment="Center"/></DockPanel>
+      </UniformGrid>
+      <DockPanel Margin="0,6,0,0">
+       <Button Name="ResetTimes" Click="RestoreTimes" DockPanel.Dock="Right" Margin="6,0,0,0">恢复原选段</Button>
+       <TextBlock Name="RangeNote" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+      </DockPanel>
+      <DockPanel Margin="0,9,0,0">
+       <Button Name="SaveRange" Click="LocalExport" DockPanel.Dock="Right" Margin="8,0,0,0" ToolTip="另存原片内的整秒选段并重新识别">另存片段</Button>
+       <Button Name="FineButton" Click="FineEdit" Style="{StaticResource MacAccentButtonStyle}" Padding="10,6" Content="时间轴微调" ToolTip="带入选段、波形和歌词，在时间轴中精剪、导出或投稿"/>
+      </DockPanel>
+     </StackPanel>
      </StackPanel></Border>
-     <Border Style="{StaticResource Pane}" Name="SongEditCard" Grid.Row="1" VerticalAlignment="Top" Margin="0,9,0,0">
+     </ScrollViewer>
+     <ScrollViewer Name="EditScroll" Grid.Row="1" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
+     <Border Style="{StaticResource Pane}" Name="SongEditCard" VerticalAlignment="Top">
      <StackPanel Name="Editor">
       <TextBlock Text="片段信息" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8"/>
       <TextBlock Margin="0,3">表演类型与曲名</TextBlock>
@@ -120,10 +140,8 @@
         <Button Click="ApplyRoles">保存分句并刷新字幕</Button>
        </StackPanel>
       </Expander>
-      <UniformGrid Columns="2" Margin="0,8,0,0"><TextBlock Text="开始时间"/><TextBlock Text="结束时间"/></UniformGrid>
-      <UniformGrid Columns="2" Margin="0,5"><TextBox Name="Begin" Margin="0,0,5,0" ToolTip="片段开始时间"/><TextBox Name="Finish" ToolTip="片段结束时间"/></UniformGrid>
-      <Button Click="FineEdit" Style="{StaticResource MacAccentButtonStyle}" Padding="10,6" Margin="0,0,0,5" Content="时间轴微调  ·  波形与歌词"/>
-      <TextBlock Text="按当前起止点打开，自动带入歌舞字幕。微调后在编辑器内导出或投稿。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,0,0,6"/>
+      <Border Background="{DynamicResource MacSeparatorBrush}" Height="1" Margin="0,10"/>
+      <TextBlock Text="曲目与歌词" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,5"/>
       <UniformGrid Columns="2">
        <Button Click="CandidatesClick" ToolTip="仅发送曲名到 MusicBrainz 和 iTunes，选择匹配版本">查曲目</Button>
        <Button Click="ListenAgain" ToolTip="重新从声音识别歌名，忽略旧结果。只更新候选曲名，不替换字幕。">重新听歌</Button>
@@ -131,22 +149,28 @@
        <Button Click="GradeSheet" ToolTip="查看最近一次匹配的逐句时间和待复核行">对齐检查</Button>
        <Button Click="MatchLocal" ToolTip="选择自己准备的 LRC 或 TXT。多选时可以对比版本，或按文件名顺序匹配串烧。">本地歌词 / 串烧</Button>
        <Button Click="SaveCorrection" ToolTip="记住本机同一录播同一选段的曲名，保存到本机，清理识别缓存不影响校正。清空曲名后再点可撤销。">记住曲名</Button>
-       <Button Click="LocalExport">另存片段</Button><Button Click="EditSongCover">封面模板</Button>
       </UniformGrid>
       <Border Background="{DynamicResource MacSeparatorBrush}" Height="1" Margin="0,12,0,10"/>
       <TextBlock Text="字幕" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,5"/>
       <UniformGrid Columns="3"><Button Click="ImportAss">导入字幕</Button><Button Click="TemplateMenu" ToolTip="套用 ASS 样式及首行特效，保留本曲歌词和时间">字幕模板</Button><Button Click="SeeAss" Name="Ass" ToolTip="打开字幕文件">打开字幕</Button></UniformGrid>
       <TextBlock Name="Summary" TextWrapping="Wrap" Margin="0,7" FontSize="12"/>
       <Border Background="{DynamicResource MacSeparatorBrush}" Height="1" Margin="0,3,0,8"/>
+      <DockPanel Margin="0,0,0,5">
+       <Button DockPanel.Dock="Right" Click="EditSongCover">封面模板</Button>
+       <TextBlock Text="导出与投稿" VerticalAlignment="Center" FontSize="15" FontWeight="SemiBold"/>
+      </DockPanel>
+      <TextBlock Name="OutputNote" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,6" Foreground="{DynamicResource MacAccentTextBrush}"/>
       <WrapPanel>
        <Button Name="Send" Click="Confirm" Style="{StaticResource MacAccentButtonStyle}" Padding="10,5" Margin="0,2,6,2">检查投稿信息</Button>
-       <Button Click="Encode">仅压制</Button><Button Click="Ignore">跳过</Button>
+       <Button Name="EncodeButton" Click="Encode">仅压制</Button><Button Click="Ignore" ToolTip="从复核列表中移除该片段">跳过</Button>
       </WrapPanel>
       <StackPanel Name="Review" Visibility="Collapsed">
        <TextBlock Name="Meta" TextWrapping="Wrap" FontSize="12"/>
        <WrapPanel><Button Click="Submit" Foreground="{DynamicResource MacAccentTextBrush}">确认公开投稿</Button><Button Click="Dismiss">取消</Button></WrapPanel>
       </StackPanel>
+      <Expander Header="识别详情" Margin="0,8,0,0"><TextBlock Name="Info" TextWrapping="Wrap" FontSize="12" Margin="0,7" Foreground="{DynamicResource MacTextSecondaryBrush}"/></Expander>
      </StackPanel></Border>
+     </ScrollViewer>
     </Grid>
    </ScrollViewer>
   </Grid>

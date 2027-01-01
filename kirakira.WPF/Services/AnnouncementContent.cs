@@ -4,15 +4,21 @@ namespace kirakira.WPF.Services
 {
     public static class AnnouncementContent
     {
-        public const string Version = "2.0.15";
-        public const string Headline = "中文歌词逐句对时与识曲优化";
-        public const string Intro = "在歌舞切片中确认曲名与歌手，匹配歌词后可逐句试听。";
+        public const string Version = "2.0.16";
+        public const string Headline = "歌舞选段与输入体验优化";
+        public const string Intro = "在预览下方选起点和终点，再到时间轴精剪。";
         public const string Footer = "更多操作请查看使用教程。";
         public static string[] Items => ForUpgrade(AnnouncementState.PreviousVersion);
 
         internal static string[] ForUpgrade(string previous)
         {
             var items = new List<string> {
+                "歌舞切片可以按当前预览画面选起止点，支持秒数、分:秒和时:分:秒。修改范围后请从时间轴导出或投稿，也可以恢复原选段。",
+                "宽屏下预览和编辑区可分别滚动。返回列表再打开同一片段时，本页会保留临时输入。修改投稿信息后需重新核对。",
+                "投稿管理刷新后按记录区分同名草稿，删除前显示文件路径。普通剪辑优化键盘操作，导出时锁定时间轴拖动。",
+                "输入框保留光标，去掉输入时额外的高亮边框。只看待复核时，空列表可一键切回全部片段。"
+            };
+            var fifteen = new List<string> {
                 "中文歌词会根据现场连续发音和前后句时间定位，改善同音字、跨句和重复副歌的匹配。打开「对齐检查」可筛选待复听和未匹配的行，黄色行请先试听。",
                 "「识别与字幕设置」新增千问补听（实验）。模型约 3.5 GiB，可按需下载。手动在线匹配覆盖不足 75% 时，可对不超过 10 分钟且版本无冲突的片段在本机补听。",
                 "「查曲目」可向 MusicBrainz 和 iTunes 查询曲名和歌手。可选的 ACRCloud 识曲需自备密钥，只有点击发送按钮时才会向该服务提交最多 12 秒音频，可能产生费用。"
@@ -72,6 +78,7 @@ namespace kirakira.WPF.Services
                 if (version.Major == 2 && version.Build < 0 && version.Minor >= 6)
                     version = new System.Version(2, 0, version.Minor);
             } else version = new System.Version(0, 0);
+            if(version<new System.Version(2,0,15)){fifteen[0]="2.0.15 回顾 · "+fifteen[0];items.AddRange(fifteen);}
             if(version<new System.Version(2,0,14)){fourteen[0]="2.0.14 回顾 · "+fourteen[0];items.AddRange(fourteen);}
             if(version<new System.Version(2,0,13)){thirteen[0]="2.0.13 回顾 · "+thirteen[0];items.AddRange(thirteen);}
             if(version<new System.Version(2,0,12)){last[0]="2.0.12 回顾 · "+last[0];items.AddRange(last);}
