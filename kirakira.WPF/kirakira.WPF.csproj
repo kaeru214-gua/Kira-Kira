@@ -129,9 +129,11 @@
     <Compile Include="Services\SongCut.Auto.cs" />
     <Compile Include="Services\SongCut.Voice.cs" />
     <Compile Include="Services\SongCut.Lookup.cs" />
+    <Compile Include="Services\SongCut.Mandarin.cs" />
+    <Compile Include="Services\SongCut.SecondPass.cs" />
     <Compile Include="Services\SongCut.Shazam.cs" />
     <None Include="lib\chromaprint\*"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <None Include="lib\perform\FullScan.py;lib\perform\reading.py;lib\perform\reading_deps\**\*;lib\perform\stem.py;lib\perform\portrait.py;lib\perform\signature.py;lib\perform\shazamio_core\*;lib\perform\analyze.py;lib\perform\speakers.py;lib\perform\*.pt;lib\perform\*.onnx;lib\perform\onnxruntime\**\*" Exclude="lib\perform\**\*.pyc">
+    <None Include="lib\perform\qwen_voice.py;lib\perform\FullScan.py;lib\perform\reading.py;lib\perform\reading_deps\**\*;lib\perform\stem.py;lib\perform\portrait.py;lib\perform\signature.py;lib\perform\shazamio_core\*;lib\perform\analyze.py;lib\perform\speakers.py;lib\perform\*.pt;lib\perform\*.onnx;lib\perform\onnxruntime\**\*" Exclude="lib\perform\**\*.pyc">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="Assets\SongStyles\Default.ass"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>

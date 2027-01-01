@@ -30,6 +30,7 @@ dist/
 # Runtime assets restored from the matching Windows release
 /kirakira.WPF/Assets/NodeRuntime/node.exe
 /kirakira.WPF/lib/perform/*
+!/kirakira.WPF/lib/perform/qwen_voice.py
 !/kirakira.WPF/lib/perform/analyze.py
 !/kirakira.WPF/lib/perform/stem.py
 !/kirakira.WPF/lib/perform/reading.py

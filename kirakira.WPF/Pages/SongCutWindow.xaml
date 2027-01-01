@@ -125,6 +125,7 @@
       <Button Click="FineEdit" Style="{StaticResource MacAccentButtonStyle}" Padding="10,6" Margin="0,0,0,5" Content="时间轴微调  ·  波形与歌词"/>
       <TextBlock Text="按当前起止点打开，自动带入歌舞字幕。微调后在编辑器内导出或投稿。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,0,0,6"/>
       <UniformGrid Columns="2">
+       <Button Click="CandidatesClick" ToolTip="仅发送曲名到 MusicBrainz 和 iTunes，选择匹配版本">查曲目</Button>
        <Button Click="ListenAgain" ToolTip="重新从声音识别歌名，忽略旧结果。只更新候选曲名，不替换字幕。">重新听歌</Button>
        <Button Click="Recheck" ToolTip="按曲名和歌手匹配。10 分钟内的片段匹配不足一半时尝试分段复听，可能需要几分钟。无结果保留原字幕。">匹配歌词</Button>
        <Button Click="GradeSheet" ToolTip="查看最近一次匹配的逐句时间和待复核行">对齐检查</Button>
@@ -160,6 +161,16 @@
      <WrapPanel><CheckBox Name="SavedScan" Content="启动时分析留存录播" Click="ChangeSongs" Margin="0,4,12,4"/><Button Click="RunSaved">扫描留存录播</Button></WrapPanel>
      <CheckBox Click="ChangeSongs" Name="Online" Content="在线识曲与歌词匹配"/>
      <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,3,0,8" Foreground="{DynamicResource MacTextSecondaryBrush}">仅发送指纹和曲目信息。填写 AudD 令牌后，未识别片段可发送最多两段各 12 秒音频。</TextBlock>
+     <WrapPanel><CheckBox Name="QwenCheck" Content="千问补听（实验）" Margin="0,4,12,4" ToolTip="手动匹配歌词时，覆盖不足 75% 的十分钟内片段可本机复听。新增行需复核。"/>
+     <Button Click="InstallQ">安装或检查千问 · 3.5 GiB</Button></WrapPanel>
+     <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,2,0,6">千问仅在本机运行，默认独立 CPU 环境。查曲目会向 MusicBrainz 和 iTunes 发送曲名。</TextBlock>
+     <Expander Header="ACRCloud 识曲（可选）" Margin="0,4,0,6"><StackPanel>
+      <TextBlock TextWrapping="Wrap">仅点击下方按钮时发送片段中间最多 12 秒音频。可能产生服务费用，密钥仅本次使用。</TextBlock>
+      <DockPanel><TextBlock Width="90">项目域名</TextBlock><TextBox Name="AcrHost" ToolTip="例如 identify-eu-west-1.acrcloud.com"/></DockPanel>
+      <DockPanel><TextBlock Width="90">Access Key</TextBlock><PasswordBox Name="AcrKey"/></DockPanel>
+      <DockPanel><TextBlock Width="90">Secret</TextBlock><PasswordBox Name="AcrSecret"/></DockPanel>
+      <Button Click="AcrClick">发送当前片段采样并识曲</Button>
+     </StackPanel></Expander>
      <DockPanel Margin="0,0,0,5"><TextBlock Width="78" VerticalAlignment="Center">AudD</TextBlock><PasswordBox Name="KeyBox" AutomationProperties.Name="AudD 令牌" ToolTip="仅本次使用，不随 AcoustID 密钥保存"/></DockPanel>
      <DockPanel><TextBlock Width="78" VerticalAlignment="Center">AcoustID</TextBlock><PasswordBox Name="AcoustBox" ToolTip="AcoustID 应用密钥" AutomationProperties.Name="AcoustID 应用密钥"/></DockPanel>
      <WrapPanel Margin="78,4,0,4"><Button Click="StoreKey">保存 AcoustID 密钥</Button><Button Click="RegisterKey">申请密钥</Button></WrapPanel>

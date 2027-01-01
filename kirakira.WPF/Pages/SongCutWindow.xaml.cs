@@ -360,6 +360,51 @@ namespace kirakira.WPF.Pages
             var filter=new CheckBox{Content="只看待复核和未匹配",Margin=new Thickness(0,9,0,9)};
             header.Children.Add(filter);
             int? jump=null;
+            var pins=new System.Collections.Generic.List<(int at,TextBox input)>();
+            var box=new StackPanel{Margin=new Thickness(0,2,0,8)};
+            header.Children.Add(box);
+            void Pins(){
+                foreach(var oldRow in box.Children.OfType<DockPanel>())oldRow.Children.Clear();
+                box.Children.Clear();
+                if(pins.Count==0)return;
+                box.Children.Add(new TextBlock{Text="填入这句在片段中实际开始的秒数。一句整体平移，两句校正中间的速度。",TextWrapping=TextWrapping.Wrap});
+                foreach(var pin in pins){
+                    var row=new DockPanel{Margin=new Thickness(0,5,0,0)};
+                    var remove=new Button{Content="移除",Margin=new Thickness(6,0,0,0)};
+                    remove.SetResourceReference(StyleProperty,"MacQuietButtonStyle");
+                    remove.Click+=(_,__)=>{pins.Remove(pin);Pins();};
+                    DockPanel.SetDock(remove,Dock.Right);row.Children.Add(remove);
+                    DockPanel.SetDock(pin.input,Dock.Right);row.Children.Add(pin.input);
+                    row.Children.Add(new TextBlock{VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis,
+                        Text=(pin.at/100d).ToString("0.00")+" 秒   "+c.Rows.First(x=>x.begin==pin.at).text});
+                    box.Children.Add(row);
+                }
+                var apply=new Button{Content="应用校准并试听",Margin=new Thickness(0,5,0,0)};
+                apply.SetResourceReference(StyleProperty,"MacQuietButtonStyle");box.Children.Add(apply);
+                var warning=new TextBlock{TextWrapping=TextWrapping.Wrap};warning.SetResourceReference(TextBlock.ForegroundProperty,"MacDangerBrush");
+                box.Children.Add(warning);
+                apply.Click+=(_,__)=>{
+                    try{
+                        int Read(TextBox input){
+                            if(!double.TryParse(input.Text.Trim().Replace(',','.'),System.Globalization.NumberStyles.AllowDecimalPoint,
+                                System.Globalization.CultureInfo.InvariantCulture,out double seconds)||!(seconds>=0&&seconds<c.End-c.Start))
+                                throw new InvalidDataException("请填写片段内的秒数，例如 32.50。");
+                            return (int)Math.Round(seconds*100);
+                        }
+                        var first=pins[0];int to=Read(first.input);
+                        if(selected!=c||!c.CanAdjust)throw new InvalidOperationException("片段已变化，请重新打开。");
+                        c.AdjustClock(first.at,to,pins.Count>1?(int?)pins[1].at:null,pins.Count>1?(int?)Read(pins[1].input):null);
+                        ClosePreview();Bind();Status.Text=c.Recognition;Effects.IsChecked=true;jump=to;window.Close();
+                    }catch(Exception ex){warning.Text=ex.Message;}
+                };
+            }
+            void Pin(int at){
+                if(pins.Any(x=>x.at==at)||pins.Count>=2)return;
+                var input=new TextBox{Width=88,Text=(at/100d).ToString("0.00"),ToolTip="实际起唱时间，单位为秒"};
+                input.SetResourceReference(StyleProperty,"EditorField");
+                pins.Add((at,input));pins.Sort((x,y)=>x.at.CompareTo(y.at));Pins();
+                input.Focus();input.SelectAll();
+            }
             void Fill(){
                 list.Items.Clear();
                 foreach(var row in data){
@@ -373,6 +418,12 @@ namespace kirakira.WPF.Pages
                         play.SetResourceReference(StyleProperty,"MacQuietButtonStyle");
                         play.Click+=(_,__)=>{jump=row.at;window.Close();};
                         DockPanel.SetDock(play,Dock.Right);panel.Children.Add(play);
+                        if(c.CanAdjust){
+                            var adjust=new Button{Content="校准",ToolTip="选一到两句，输入实际起唱秒数"};
+                            adjust.SetResourceReference(StyleProperty,"MacQuietButtonStyle");
+                            adjust.Click+=(_,__)=>Pin(row.at);
+                            DockPanel.SetDock(adjust,Dock.Right);panel.Children.Add(adjust);
+                        }
                     }
                     var label=new TextBlock{TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center,
                         Text=(row.at<0?"未匹配":TimeSpan.FromMilliseconds(10L*row.at).ToString(@"hh\:mm\:ss")+(row.grade==1?"  复核":"  命中"))+"    "+row.line};
@@ -408,6 +459,47 @@ namespace kirakira.WPF.Pages
                 await Task.Run(()=>c.Recheck(track,kind,"",ct,null,paths,medley),ct);
                 Status.Text=c.Recognition;});
         }
+        async void InstallQ(object sender,RoutedEventArgs e){
+            await Busy(async ct=>{
+                var progress=new Progress<string>(v=>Status.Text=v);
+                await Task.Run(()=>SongCut.InstallQwen(v=>((IProgress<string>)progress).Report(v),ct),ct);
+                QwenCheck.IsChecked=true;
+                Status.Text="千问模型已就绪。点「匹配歌词」时会按需补听。";
+            });
+        }
+        async void CandidatesClick(object sender,RoutedEventArgs e){
+            var c=selected;var text=Track.Text.Trim();
+            if(c==null||text.Length<1||text.Length>100||Online.IsChecked!=true){Status.Text="请开启在线识曲并填写曲名。";return;}
+            System.Collections.Generic.List<SongCut> choices=null;
+            await Busy(async ct=>{Status.Text="正在核对曲名与歌手…";choices=await SongCut.SearchCatalog(text,ct);});
+            if(selected!=c||choices==null)return;
+            Track.Text=text;
+            if(choices.Count==0){Status.Text="没查到候选，保留原曲名。";return;}
+            var menu=new ContextMenu{PlacementTarget=Track};
+            foreach(var choice in choices){
+                var item=new MenuItem{Header=choice.Track+" · "+choice.Artist+"    "+choice.Provider};
+                item.Click+=(_,__)=>{
+                    if(selected!=c)return;
+                    heardFor=c;heard=choice;Track.Text=choice.Track;
+                    Status.Text="已选择 "+choice.Artist+" 的版本，请点击「匹配歌词」。";
+                };
+                menu.Items.Add(item);
+            }
+            Status.Text="请选择曲名与歌手。多来源一致的版本排在前面。";menu.IsOpen=true;
+        }
+        async void AcrClick(object sender,RoutedEventArgs e){
+            var c=selected;
+            if(c==null||!c.Ready||c.Processing||Online.IsChecked!=true){Status.Text="请先选中可复核片段并开启在线识曲。";return;}
+            string host=AcrHost.Text.Trim(),key=AcrKey.Password.Trim(),secret=AcrSecret.Password.Trim(),old=Track.Text;
+            SongCut answer=null;bool done=false;
+            await Busy(async ct=>{ClosePreview();Status.Text="正在查询 ACRCloud…";
+                answer=await Task.Run(()=>c.AcrOnce(host,key,secret,ct),ct);done=true;});
+            if(selected!=c)return;
+            Track.Text=old;
+            if(answer==null){if(done)Status.Text="没有识别到候选，已保留原曲名。";return;}
+            heardFor=c;heard=answer;Track.Text=answer.Track;
+            Status.Text=answer.Provider+" · "+answer.Artist+"，请核对后再匹配歌词。";
+        }
         async void Recheck(object s,RoutedEventArgs e){
             if(Online.IsChecked!=true){Status.Text="请先在下方开启在线识曲";return;}
             var c=selected;if(c==null||!c.Ready||c.Processing)return;
@@ -415,6 +507,8 @@ namespace kirakira.WPF.Pages
             if(Type=="翻跳" || Type=="舞蹈"){Status.Text="请选择演唱类型后再匹配";return;}
             string track=Track.Text.Trim(),kind=Type,token=KeyBox.Password,cast=Performers.Text;
             var hint=heardFor==c?heard:null;
+            c.UseQwen=QwenCheck.IsChecked==true;
+            if(c.UseQwen&&!SongCut.QReady){Status.Text="请在「识别与字幕设置」安装千问或取消勾选。";return;}
             await Busy(async ct=>{ClosePreview();Status.Text="正在匹配歌词 · 覆盖不足时会分段复听，可停止";await Task.Run(()=>c.Recheck(track,kind,token,ct,hint),ct);Status.Text=c.Recognition;});
             if(selected==c){
                 if(track!="")Track.Text=track;

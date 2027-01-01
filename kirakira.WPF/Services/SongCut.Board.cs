@@ -212,7 +212,7 @@ namespace kirakira.WPF.Services
                     Mark("纯舞蹈片段，无需补字",true);return;
                 }
                 var next=AnalysisCopy(out string file);
-                next.Track=track;next.Kind=kind;next.detailedReview=true;
+                next.Track=track;next.Kind=kind;next.detailedReview=true;next.UseQwen=UseQwen&&localFiles==null;
                 if(localFiles!=null){
                     if(localFiles.Length<1||localFiles.Length>8||string.IsNullOrWhiteSpace(track))throw new InvalidDataException("请填写曲名并选择 1 至 8 份歌词");
                     var versions=localFiles.Select(p=>{
@@ -267,6 +267,63 @@ namespace kirakira.WPF.Services
                 Mark("待确认 · "+Recognition,true);PersistCard();
             }finally{Processing=false;}
         }
+        // Times are relative to the extracted clip, in hundredths of a second.
+        // One point translates the track. Two limit the tempo correction to the
+        // interval between them and hold the offsets constant outside it.
+        internal static int MapCue(int t,int a,int target,int? b,int? second){
+            if(b.HasValue!=second.HasValue||b.HasValue&&(b.Value<=a||second.Value<=target))
+                throw new InvalidDataException("请按先后顺序选择两句，第二句的时间要晚于第一句。");
+            if(!b.HasValue||t<=a)return checked(t+target-a);
+            if(t>=b.Value)return checked(t+second.Value-b.Value);
+            return target+(int)Math.Round((double)(t-a)*(second.Value-target)/(b.Value-a));
+        }
+        internal bool CanAdjust=>!Processing&&!Submitted&&Rows.Count>0&&Stem!=""&&
+            string.Equals(PreparedAss,Stem+".review.ass",StringComparison.OrdinalIgnoreCase)&&File.Exists(PreparedAss);
+        internal void AdjustClock(int a,int target,int? b,int? second){
+            if(!CanAdjust||!Rows.Any(x=>x.begin==a)||b.HasValue&&!Rows.Any(x=>x.begin==b))
+                throw new InvalidOperationException("请先完成歌词匹配，再选择有时间的歌词。");
+            Processing=true;
+            try{
+                int Map(int t)=>MapCue(t,a,target,b,second);
+                int limit=(End-Start)*100;
+                var updated=Rows.Select(x=>(begin:Math.Max(0,Map(x.begin)),end:Math.Min(limit,Map(x.end)),x.text)).ToList();
+                if(target<0||target>=limit||second<0||second>=limit||updated.Any(x=>x.end-x.begin<12)||
+                    updated.Skip(1).Where((x,i)=>x.begin<=updated[i].begin||x.begin<updated[i].end).Any())
+                    throw new InvalidDataException("调整会让字幕重叠、过短或超出片段，请缩小偏移量。");
+                var layer=LoadCaption();
+                var lines=layer.Ass.Replace("\r","").Split('\n');
+                int changed=0;
+                var changes=Rows.Select((x,i)=>(x,i)).ToDictionary(p=>Time(p.x.begin)+","+Time(p.x.end),p=>p.i);
+                var touched=new System.Collections.Generic.HashSet<int>();
+                for(int k=0;k<lines.Length;k++){
+                    if(!lines[k].StartsWith("Dialogue:",StringComparison.OrdinalIgnoreCase))continue;
+                    var fields=lines[k].Split(new[]{','},10);
+                    if(fields.Length<10||!changes.TryGetValue(fields[1]+","+fields[2],out var i))continue;
+                    var row=updated[i];
+                    fields[1]=Time(row.begin);fields[2]=Time(row.end);
+                    fields[9]=fields[9].Replace(@"\t(0,"+((Rows[i].end-Rows[i].begin)*10)+",",
+                        @"\t(0,"+((row.end-row.begin)*10)+",");
+                    lines[k]=string.Join(",",fields);touched.Add(i);changed++;
+                }
+                if(changed==0||touched.Count!=Rows.Count)
+                    throw new InvalidDataException("字幕时间已被其他编辑修改，请重新匹配后校准。");
+                var roles=Singer.ToDictionary(x=>Math.Max(0,Map(x.Key)),x=>x.Value);
+                var ass=string.Join("\n",lines);
+                var temp=PreparedAss+"."+Guid.NewGuid().ToString("N")+".tmp";
+                try{
+                    File.WriteAllText(temp,ass,System.Text.Encoding.UTF8);
+                    File.Replace(temp,PreparedAss,null);
+                }finally{if(File.Exists(temp))File.Delete(temp);}
+                layer.Ass=ass;Rows=updated;Singer=roles;
+                Alignment=string.Join("\n",Rows.Select(x=>ClockTag(Start*100+x.begin)+x.text+"\n"+ClockTag(Start*100+x.end)));
+                assistedAt.Clear();CheckTimes.Clear();
+                foreach(var r in Rows)CheckTimes.Add(r.begin);
+                HasGrades=true;VocalReviewRequired=true;
+                Recognition="已手动校准 · 试听确认后再投稿";
+                Mark(Recognition,true);PersistCard();
+            }finally{Processing=false;}
+        }
+
         void SaveReview(string source,string stem,string ass,CancellationToken ct){
             if(!MatchLyrics)return;
             var text=string.IsNullOrEmpty(ass) && draftRows.Count>0 && (clockOnly||Recognition.Contains("现场双轨转写"))?DraftAss(source,ct):ass;

@@ -16,7 +16,7 @@ namespace kirakira.WPF.Services {
     internal bool Pending=>Ready&&!Ignored&&!Submitted;
     internal void PersistCard(){
         if(Stem==""||!File.Exists(Saved))return;
-        File.WriteAllText(Stem+".review.json",JsonConvert.SerializeObject(new {Start,End,Track,Artist,Provider,Kind,Note,Cast,CastIssue,SourceLyrics,Rows,Singer,Recognition,VoiceReport}));
+        File.WriteAllText(Stem+".review.json",JsonConvert.SerializeObject(new {Start,End,Track,Artist,Provider,Kind,Note,Cast,CastIssue,SourceLyrics,Rows,Singer,Recognition,VoiceReport,HasGrades,MissingLines,ReviewTimes=Rows.Where(r=>LineGrade(r.begin)!=0).Select(r=>r.begin).ToArray()}));
     }
     internal void SkipCard(){if(Stem!="")File.WriteAllText(Stem+".ignored","");Ignored=true;}
     static void RestoreCards(string source,string dir){
@@ -36,6 +36,10 @@ namespace kirakira.WPF.Services {
                     c.Rows=data["Rows"]?.ToObject<List<(int,int,string)>>()??c.Rows;
                     c.Singer=data["Singer"]?.ToObject<Dictionary<int,string>>()??c.Singer;
                     c.Recognition=(string)data["Recognition"]??"";c.VoiceReport=(string)data["VoiceReport"]??"";
+                    c.HasGrades=(bool?)data["HasGrades"]==true;
+                    c.MissingLines.AddRange(data["MissingLines"]?.ToObject<string[]>()??Array.Empty<string>());
+                    c.Unmatched=c.MissingLines.Count;
+                    c.CheckTimes.UnionWith(data["ReviewTimes"]?.ToObject<int[]>()??Array.Empty<int>());
                     c.CastIssue=(string)data["CastIssue"]??"";
                 }
                 if(c.Register(source,stem)){c.Mark(File.ReadLines(file).Skip(1).FirstOrDefault()??"待复核",true);c.MakePoster(c.Saved,CancellationToken.None);}

@@ -550,6 +550,29 @@ namespace kirakira.WPF.Services
             return buffer.ToString();
         }
 
+        // Rank complete editions, never pool different translations. A high
+        // count from a long duplicate-heavy release is not by itself a better fit.
+        internal static double EditionFit(string track,int start,int total,int assisted){
+            var list=CuePairs(track,start);
+            if(total<=0||list.Count==0)return double.NegativeInfinity;
+            int unique=list.Select(x=>x.key).Distinct().Count();
+            double reliable=Math.Max(0,list.Count-assisted);
+            double coverage=Math.Min(1,(reliable+.3*assisted)/total);
+            return reliable+.24*assisted+.12*unique+Math.Min(8,reliable*.45)*coverage;
+        }
+
+        internal static List<(int first,int last)> GapBatches(double[] times,double[] known,double until){
+            var groups=new List<(int first,int last)>();
+            for(int i=0;i<times.Length;){
+                bool Missing(int k)=>times[k]>=0&&times[k]<until&&!known.Any(x=>Math.Abs(x-times[k])<.75);
+                if(!Missing(i)){i++;continue;}
+                int last=i;
+                while(last+1<times.Length&&Missing(last+1)&&times[last+1]-times[i]<=12&&times[last+1]-times[last]<7)last++;
+                groups.Add((i,last));i=last+1;
+            }
+            return groups;
+        }
+
         // Retry missing lines in isolation. The LRC clock bounds the search, never authorizes text.
         string RetryMissing(string file,string[] candidate,string first,CancellationToken ct,out int count,string stem=null,bool localClock=false,int? offsetMs=null)
         {
@@ -578,8 +601,35 @@ namespace kirakira.WPF.Services
             double shift=localClock?0:offsetMs.HasValue?Start+offsetMs.Value/1000d:offsets[offsets.Count/2];
             if(!localClock && !offsetMs.HasValue && offsets.Count(x=>Math.Abs(x-shift)<1.6)<3)return first;
             var merged=found.Values.ToList();
-            int attempts=0;
-            for(int i=0;i<rows.Length && attempts<80;i++){
+            // Re-open adjacent holes together. This preserves musical context and
+            // avoids launching a model for each short line in a silent passage.
+            double[] clock=rows.Select(r=>r.time+shift-Start).ToArray();
+            var groups=GapBatches(clock,merged.Select(x=>x.a-Start).ToArray(),End-Start);
+            var language=LanguageOf(candidate);
+            foreach(var gap in groups.Take(detailedReview?32:12)){
+                int i=gap.first;
+                if(gap.last>i){
+                    int begin=Math.Max(0,(int)Math.Floor(clock[i]-.8));
+                    double stop=gap.last+1<rows.Length?clock[gap.last+1]:End-Start;
+                    int finish=Math.Min(End-Start,(int)Math.Ceiling(Math.Min(stop+.6,clock[gap.last]+8)));
+                    if(finish-begin<3)continue;
+                    int shiftSource=stem==null?Start:0;
+                    var retry=new SongCut{Start=begin+shiftSource,End=finish+shiftSource};
+                    string voiceGroup;
+                    try{voiceGroup=retry.RecognizeVocal(stem??file,ct,language,false,true);}
+                    catch(IOException){ct.ThrowIfCancellationRequested();continue;}
+                    var alignedGroup=AlignEvidence(voiceGroup,rows.Skip(i).Take(gap.last-i+1).Select(x=>x.text).ToArray(),
+                        Start+begin,finish-begin,out _,out _,.78,ct,false);
+                    foreach(var cue in CuePairs(alignedGroup,Start)){
+                        double l=cue.a/100d,r=cue.b/100d;
+                        if(r-l<.4||l<0||r>End-Start||!Enumerable.Range(i,gap.last-i+1)
+                            .Any(j=>Clean(rows[j].text)==cue.key&&Math.Abs(clock[j]-l)<=1.65))continue;
+                        if(merged.Any(x=>x.a<Start+r&&x.b>Start+l||Clean(x.text)==cue.key&&Math.Abs(x.a-Start-l)<2))continue;
+                        merged.Add((Start+l,Start+r,LyricText(cue.raw.Split('\n')[0])));
+                        assistedAt.Add(cue.a);
+                    }
+                    continue;
+                }
                 ct.ThrowIfCancellationRequested();
                 var row=rows[i];
                 double expected=row.time+shift;
@@ -591,8 +641,7 @@ namespace kirakira.WPF.Services
                 int origin=stem==null?0:Start;
                 var slice=new SongCut{Start=left-origin,End=right-origin};
                 string voice;
-                attempts++;
-                try{voice=slice.Voice(stem??file,ct,LanguageOf(new[]{row.text}));}
+                try{voice=slice.Voice(stem??file,ct,language);}
                 catch(IOException){continue;}
                 var match=AlignEvidence(voice,new[]{row.text},left,right-left,out int hits,out bool estimate,.78,ct,false);
                 if(hits!=1)continue;
@@ -605,7 +654,7 @@ namespace kirakira.WPF.Services
                     else b=Math.Min(b,prev.a);
                 }
                 if(b-a<.4 || a>expected+1.8)continue;
-                if(estimate)assistedAt.Add((int)Math.Round((a-Start)*100));
+                assistedAt.Add((int)Math.Round((a-Start)*100));
                 merged.Add((a,b,row.text));
             }
             count=merged.Count;
@@ -772,6 +821,8 @@ namespace kirakira.WPF.Services
                 var identifiedOrigin=songOriginMs;
                 int direct=0;
                 int expectedLines=0,availableLines=0;
+                bool bestVerified=false;
+                double bestFit=double.NegativeInfinity;
                 var bestEdition=Array.Empty<string>();MissingLines.Clear();HasGrades=false;
                 var bestDraft=draftRows.ToArray();
                 var bestAssisted=Array.Empty<int>();
@@ -852,6 +903,25 @@ namespace kirakira.WPF.Services
                             }
                         }
                     }
+                    // A forced language can produce a blank transcription on mixed-language
+                    // performances. Keep the original pass, never switch the selected song.
+                    if(detailedReview&&!Conflicting&&lang!="auto"&&hits*4<lyricCount&&
+                       End-Start>=30&&End-Start<=600&&sparse){
+                        if(!transcripts.TryGetValue("auto",out string detected)){
+                            try{detected=RecognizeVocal(file,ct,"auto",false,true);}
+                            catch(IOException){ct.ThrowIfCancellationRequested();detected="";}
+                            transcripts["auto"]=detected;
+                        }
+                        var autoAlignment=Compare(detected,out int autoHits);
+                        if(autoHits>=2){
+                            var mergedAuto=MergeEvidence(aligned,autoAlignment,out int n);
+                            if(n>hits&&n<=lyricCount){
+                                reports.Add($"自动语言复听新增 {n-hits} 行");
+                                aligned=mergedAuto;hits=n;usedShort=true;
+                            }
+                        }
+                        transcripts[lang+"-auto"]=detected;
+                    }
                     if(!Conflicting && (detailedReview?hits*4<lyricCount*3:hits*2<lyricCount) && End-Start<=600 &&
                        LocalInference.FreeMemory()>1600 && (ModelDepot.Installed(0)||ModelDepot.Installed(1)) && !ct.IsCancellationRequested){
                         // Review weak results serially with a second model.
@@ -872,6 +942,26 @@ namespace kirakira.WPF.Services
                             if(n>hits&&n<=lyricCount){reports.Add($"另一模型复核新增 {n-hits} 行");aligned=joined;usedShort=true;hits=n;}
                         }
                     }
+                    if(UseQwen&&detailedReview&&!Conflicting&&hits*4<lyricCount*3&&End-Start<=600){
+                        string qkey=lang+"-qwen";
+                        if(!transcripts.TryGetValue(qkey,out var qvoice)){
+                            try{qvoice=QwenPass(file,lang,ct);}
+                            catch(Exception ex)when(!ct.IsCancellationRequested&&(ex is IOException||ex is System.ComponentModel.Win32Exception||ex is UnauthorizedAccessException)){
+                                reports.Add("千问不可用，保留原识别");qvoice="";
+                            }
+                            transcripts[qkey]=qvoice;
+                        }
+                        if(qvoice.Length>0){
+                            string more=Compare(qvoice,out _);
+                            string withQ=MergeQwen(aligned,more,candidate,Start,offsetMs,out int qcount);
+                            if(qcount>hits){
+                                var oldTimes=new HashSet<int>(CuePairs(aligned,Start).Select(x=>x.a));
+                                assistedAt.AddRange(CuePairs(withQ,Start).Where(x=>!oldTimes.Contains(x.a)).Select(x=>x.a));
+                                reports.Add($"千问补听新增 {qcount-hits} 行，需复核");
+                                aligned=withQ;hits=qcount;usedShort=true;
+                            }
+                        }
+                    }
                     if(!localClock && !offsetMs.HasValue && draftRows.Count==0 && hits>=3){
                             offsetMs=InferOrigin(aligned,candidate,Start);
                             if(offsetMs.HasValue){DraftTimeline(candidate,offsetMs.Value);ownClock=true;}
@@ -883,8 +973,6 @@ namespace kirakira.WPF.Services
                         aligned=MergeEvidence(aligned,dual,out hits);
                         soft=assisted;
                     }
-                    if((localClock || hits>=3 || offsetMs.HasValue) && hits>=direct && hits<Math.Max(draftRows.Count,TextLines(string.Join("\n",candidate)).Length))
-                        aligned=RetryMissing(file,candidate,aligned,ct,out hits,stem,localClock,offsetMs);
                     aligned=LimitRepeats(candidate,aligned,Start,offsetMs,out hits);
                     if(!Conflicting&&hits<lyricCount){
                         int? reliable=localClock?-Start*1000:ConfirmedTrack&&FingerprintTimed&&!backingMatch?offsetMs:null;
@@ -897,19 +985,42 @@ namespace kirakira.WPF.Services
                             reports.Add($"逐句定位新增 {added} 行，需复听");
                         }
                     }
+                    if(!Conflicting && (localClock||hits>=3||offsetMs.HasValue) && hits>=direct &&
+                       hits<Math.Max(draftRows.Count,lyricCount)){
+                        int prior=hits;
+                        aligned=RetryMissing(file,candidate,aligned,ct,out hits,stem,localClock,offsetMs);
+                        if(hits>prior)reports.Add($"分段补听新增 {hits-prior} 行，请复核");
+                    }
                     if(stem!=null && hits>0)aligned=CheckSinging(aligned,out hits);
                     int total=candidate.Sum(x=>LyricText(x).Length>0?Math.Max(1,Stamp.Matches(x).Count):0);
                     // Do not mix the matched version with the row count of another edition.
                     if(hits>=3 && draftRows.Count>0 && ownClock)
                         aligned=ReviewGaps(aligned,total,out hits);
                     aligned=LimitRepeats(candidate,aligned,Start,offsetMs,out hits);
+                    bool followed=false;
+                    if(lang=="zh"&&!Conflicting&&!backingMatch&&hits<total){
+                        int? trusted=localClock?-Start*1000:ConfirmedTrack&&FingerprintTimed?offsetMs:null;
+                        var voices=transcripts.Where(p=>p.Key==lang||p.Key.StartsWith(lang+"-",StringComparison.Ordinal))
+                            .Select(p=>p.Value).ToArray();
+                        string fitted=FollowMandarin(candidate,aligned,voices,Start,End-Start,trusted,singingActivity,ct,out int[] pending);
+                        if(pending.Length>0){
+                            aligned=fitted;hits=CuePairs(aligned,Start).Count;
+                            assistedAt.AddRange(pending);
+                            followed=true;
+                        }
+                    }
                     var activeTimes=new HashSet<int>(CuePairs(aligned,Start).Select(r=>r.a));
                     assistedAt.RemoveAll(t=>!activeTimes.Contains(t));
                     soft=Math.Min(assistedAt.Distinct().Count(),hits);
                     if(bestEdition.Length==0){bestEdition=candidate;expectedLines=total;}
-                    int verified=hits-soft;
-                    if(hits>0 && (verified>direct-supportedLines || (verified==direct-supportedLines && hits>direct) ||
-                        (direct==0 && verified==0))){
+                    double fit=EditionFit(aligned,Start,total,soft);
+                    // Do not displace a fingerprint-confirmed, independently anchored
+                    // edition with one or two isolated hits from a different release.
+                    bool verifiedFit=followed&&ConfirmedTrack&&FingerprintTimed&&offsetMs.HasValue&&hits>=4;
+                    if(verifiedFit)fit+=Math.Min(12,hits*.4);
+                    if(hits>0 && (direct==0||((verifiedFit||bestVerified)?fit>bestFit:
+                        hits>soft&&direct==supportedLines||(hits>soft)==(direct>supportedLines)&&fit>bestFit))){
+                        bestFit=fit;bestVerified=verifiedFit;
                         bestEdition=candidate;bestLang=lang;bestSplit=split;bestShort=usedShort;
                         expectedLines=total;
                         bestDraft=draftRows.ToArray();
@@ -1012,6 +1123,8 @@ namespace kirakira.WPF.Services
                 if(Alignment!=""){BuildWords(file,ct,stem,true);if(Rows.Count!=expectedLines)VocalReviewRequired=true;}
                 if(expectedLines>0){
                     HasGrades=true;
+                    if(bestLang=="zh"&&supportedLines>0)
+                        reports.Add($"逐句对时 {Rows.Count} 行，含 {supportedLines} 行待复听");
                     FindMissing(bestEdition);Unmatched=MissingLines.Count;
                     if(bestSplit||bestShort||uncertainEdition||Conflicting){
                         // An estimated boundary in one verse must not downgrade every direct match.
