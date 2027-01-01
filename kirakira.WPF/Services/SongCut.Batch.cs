@@ -16,7 +16,7 @@ namespace kirakira.WPF.Services {
     internal bool Pending=>Ready&&!Ignored&&!Submitted;
     internal void PersistCard(){
         if(Stem==""||!File.Exists(Saved))return;
-        File.WriteAllText(Stem+".review.json",JsonConvert.SerializeObject(new {Start,End,Track,Kind,Note,Cast,CastIssue,SourceLyrics,Rows,Singer,Recognition,VoiceReport}));
+        File.WriteAllText(Stem+".review.json",JsonConvert.SerializeObject(new {Start,End,Track,Artist,Provider,Kind,Note,Cast,CastIssue,SourceLyrics,Rows,Singer,Recognition,VoiceReport}));
     }
     internal void SkipCard(){if(Stem!="")File.WriteAllText(Stem+".ignored","");Ignored=true;}
     static void RestoreCards(string source,string dir){
@@ -31,6 +31,7 @@ namespace kirakira.WPF.Services {
                 if(File.Exists(stem+".review.json")){
                     var data=Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(stem+".review.json"));
                     c.Track=(string)data["Track"]??"";c.Kind=(string)data["Kind"]??"待确认";c.Cast=(string)data["Cast"]??"";
+                    c.Artist=(string)data["Artist"]??"";c.Provider=(string)data["Provider"]??"";
                     c.SourceLyrics=(bool?)data["SourceLyrics"]==true;
                     c.Rows=data["Rows"]?.ToObject<List<(int,int,string)>>()??c.Rows;
                     c.Singer=data["Singer"]?.ToObject<Dictionary<int,string>>()??c.Singer;

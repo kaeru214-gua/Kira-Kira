@@ -43,6 +43,43 @@ namespace kirakira.WPF.Services
         private static Process? repairHold;
         private static volatile bool repairing;
         internal static bool Repairing => repairing;
+        // Own a separate suspend count. A user pause or a repair hold survives recognition.
+        static int recognizers;
+        static Process? recognitionHold;
+        internal static bool Recognizing=>Volatile.Read(ref recognizers)>0;
+        sealed class RecognitionLease:IDisposable{
+            int released;
+            public void Dispose(){
+                if(Interlocked.Exchange(ref released,1)!=0)return;
+                lock(processLock){
+                    if(--recognizers!=0)return;
+                    var p=recognitionHold;recognitionHold=null;
+                    Monitor.PulseAll(processLock);
+                    if(p==null||p!=currentProcess||p.HasExited)return;
+                    try{
+                        if(NtResumeProcess(p.Handle)!=0&&!p.HasExited){
+                            logger.Warning("[压制] 自动恢复失败，保留已完成断点");
+                            KillTree(p);
+                        }
+                    }catch(InvalidOperationException){}
+                }
+            }
+        }
+        static void HoldForRecognition(Process? p){
+            if(p==null||p.HasExited||recognitionHold!=null)return;
+            try{
+                if(NtSuspendProcess(p.Handle)==0)recognitionHold=p;
+                else if(!p.HasExited)LocalInference.Background(p,true);
+            }catch(InvalidOperationException){}
+        }
+        internal static IDisposable Recognition(CancellationToken token){
+            lock(processLock){
+                token.ThrowIfCancellationRequested();
+                if(recognizers==0)HoldForRecognition(currentProcess);
+                recognizers++;
+                return new RecognitionLease();
+            }
+        }
 
         internal static void RunRepair(Action work, CancellationToken token)
         {
@@ -73,7 +110,7 @@ namespace kirakira.WPF.Services
         {
             lock(processLock){
                 var p=currentProcess;
-                if(repairing || parked!=null || p==null)return false;
+                if(repairing || Recognizing || parked!=null || p==null)return false;
                 try{
                     if(p.HasExited || NtSuspendProcess(p.Handle)!=0)return false;
                     parked=p;currentProcess=null;return true;
@@ -86,6 +123,7 @@ namespace kirakira.WPF.Services
                 var p=parked;parked=null;
                 if(p==null)return;
                 currentProcess=p;
+                if(Recognizing)HoldForRecognition(p);
                 if(repairing){repairHold=p;return;}
                 try{if(!p.HasExited && NtResumeProcess(p.Handle)!=0)KillTree(p);}
                 catch{if(!p.HasExited)KillTree(p);}
@@ -120,7 +158,7 @@ namespace kirakira.WPF.Services
         public static void KillCurrent()
         {
             Process? p,other;
-            lock(processLock){p=currentProcess;other=parked;currentProcess=null;parked=null;repairHold=null;}
+            lock(processLock){p=currentProcess;other=parked;currentProcess=null;parked=null;repairHold=null;recognitionHold=null;}
             if (p != null) KillTree(p);
             if(other!=null)KillTree(other);
         }
@@ -290,12 +328,14 @@ namespace kirakira.WPF.Services
                 logger.Information("[压制] 开始 {Input} -> {Output}", input, output);
 
                 lock(processLock){
-                    while(repairing){
+                    while(repairing||Recognizing){
                         ct.ThrowIfCancellationRequested();
                         Monitor.Wait(processLock,150);
                     }
                     ct.ThrowIfCancellationRequested();
+                    LocalInference.YieldIdleGpu();
                     proc.Start();
+                    LocalInference.Background(proc,true);
                     currentProcess=proc;
                 }
                 try
@@ -317,6 +357,7 @@ namespace kirakira.WPF.Services
                     lock(processLock){
                         if(currentProcess==proc)currentProcess=null;
                         if(repairHold==proc)repairHold=null;
+                        if(recognitionHold==proc)recognitionHold=null;
                         if(parked==proc)parked=null;
                     }
                 }

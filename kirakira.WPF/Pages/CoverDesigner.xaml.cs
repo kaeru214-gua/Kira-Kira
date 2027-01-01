@@ -30,8 +30,8 @@ namespace kirakira.WPF.Pages
             temporary="";
         }
         void ColorChanged(object sender,RoutedEventArgs e)=>Schedule();
-        internal static bool ShowEditor(FrameworkElement source,CoverMatch context,string video,string still=""){
-            var editor=new CoverDesigner{dialog=true,match=context,frame=still};
+        internal static bool ShowEditor(FrameworkElement source,CoverMatch context,string video,string still="",CoverPlan? initial=null){
+            var editor=new CoverDesigner{dialog=true,match=context,frame=still,initialDesign=initial};
             editor.Scope.SelectedIndex=(int)context.Scope;editor.Scope.IsEnabled=false;
             var panel=new ScrollViewer{Content=editor,Margin=new Thickness(18),VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
             var win=new Window{Title=context.Kind+" · 封面模板",Width=652,Height=Math.Min(800,SystemParameters.WorkArea.Height-40),
@@ -48,6 +48,7 @@ namespace kirakira.WPF.Pages
         CancellationTokenSource? extract;
         CoverScope Category=>(CoverScope)Scope.SelectedIndex;
         CoverMatch? match;
+        CoverPlan? initialDesign;
         bool Song=>Category==CoverScope.Song;
 
         public CoverDesigner(){
@@ -67,7 +68,7 @@ namespace kirakira.WPF.Pages
         }
         void ChangeScope(object sender,SelectionChangedEventArgs e){if(open)LoadPlan();}
         void LoadPlan(){
-            try{Set(CoverPlan.Load(Category));}
+            try{Set(initialDesign??CoverPlan.Load(Category));initialDesign=null;}
             catch(Exception ex){Set(new CoverPlan());Hint.Text=ex.Message;}
         }
         void Set(CoverPlan value){

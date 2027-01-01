@@ -21,7 +21,9 @@ namespace kirakira.WPF.Services
         static readonly ConcurrentDictionary<string,string> Notices=new ConcurrentDictionary<string,string>();
         internal static string Notice(string source)=>"持续检测中 · "+(Notices.TryGetValue(source,out var s)?s:"等待完整歌舞段");
         internal static bool IsLyricTask(string ass)=>ass!=null && ass.EndsWith(".kiralyrics.ass",StringComparison.OrdinalIgnoreCase);
-        internal bool NeedsLyrics=>!SourceLyrics && Kind!="翻跳" && Kind!="舞蹈";
+        internal bool MatchLyrics=>Kind!="翻跳" && Kind!="舞蹈";
+        // Existing captions control rendering only. Identification and alignment are audio-only.
+        internal bool NeedsLyrics=>!SourceLyrics && MatchLyrics;
         internal static bool IsDance(string path)=>path!=null && path.EndsWith(".kiradance.mp4",StringComparison.OrdinalIgnoreCase);
         internal static bool IsCaptioned(string path)=>path!=null && path.EndsWith(".kiracaption.mp4",StringComparison.OrdinalIgnoreCase);
         internal static bool Performance(string path,string sub)=>IsDance(path)||IsCaptioned(path)||IsLyricTask(sub);
@@ -113,8 +115,8 @@ namespace kirakira.WPF.Services
                     }
                 }
                 finally {
-                    await scan.PendingWork.ConfigureAwait(false);
-                    Following.TryRemove(path,out _); Notices.TryRemove(path,out _);
+                    try { await scan.PendingWork.ConfigureAwait(false); }
+                    finally { Following.TryRemove(path,out _); Notices.TryRemove(path,out _); }
                 }
             });
         }
@@ -153,9 +155,11 @@ namespace kirakira.WPF.Services
                 await RecognitionGate.WaitAsync(ct);
                 try {
                     var candidate=Track;
-                    if(!manual)Track="";
+                    // A title inferred from chat is a hint, not an explicit choice by the user.
+                    var artist=Artist;
+                    Track="";Artist="";
                     await Enrich(source,manual?key:Environment.GetEnvironmentVariable("AUDD_API_TOKEN")??"",ct,true);
-                    if(Track=="")Track=candidate;
+                    if(Track==""){Track=candidate;Artist=artist;}
                     else if(candidate!=""&&!SameTitle(candidate,Track)){Conflicting=true;Recognition+=" · 曲名线索冲突";}
                 }
                 finally { RecognitionGate.Release(); }
@@ -164,27 +168,39 @@ namespace kirakira.WPF.Services
             Mark("正在核对声纹与动作");
             await AnalyzeVoice(source,ct);
             if(Conflicting) Kind="待确认";
-            if(NeedsLyrics){
-                Mark("检查左下角是否已有歌词");
+            if(MatchLyrics && !SourceLyrics){
+                Mark("检查是否需要避免重复叠字");
                 SourceLyrics=await HasScreenLyrics(source,ct);
-                if(SourceLyrics)Recognition+=" · 原画已有歌词，跳过歌词获取与压字";
             }
-            if(lookup && NeedsLyrics && Track!="")
+            if(lookup && MatchLyrics && Track!="")
             {
                 Mark("正在准备歌词与字幕");
                 Notices[source]="匹配歌词并按人声对时";
                 await RecognitionGate.WaitAsync(ct);
-                try {await Enrich(source,"",ct);}
+                try {
+                    string previous=Conflicting?Recognition:"";
+                    await Enrich(source,"",ct);
+                    if(previous!="")Recognition=previous+" · "+Recognition;
+                }
                 finally {RecognitionGate.Release();}
             }
             if(Rows.Count==0)MatchCast(source,null,new System.Collections.Generic.List<(int,int,string)>(),ct);
-            string ass=NeedsLyrics?Lyrics(source,ct):"";
+            if(SourceLyrics)Recognition+=" · 保留原画，不重复叠字";
+            string ass=MatchLyrics?ReviewLyrics(source,ct):"";
             var meta=Metadata(source,Track,Kind,Cast);
             void Review(string reason)
             {
                 File.WriteAllText(stem+".review.txt",meta.Title+"\r\n"+reason+"\r\n"+Recognition+"\r\n"+VoiceReport,Encoding.UTF8);
                 Mark(reason,true);PersistCard();
                 Notices[source]=reason+"，已留在歌舞切片目录";
+            }
+            if(!File.Exists(raw)){
+                if(!File.Exists(source))throw new IOException("原片和已提取的歌舞片段都已移动，请重新选择录播。");
+                Directory.CreateDirectory(Path.GetDirectoryName(stem));
+                Export(source,raw,ct,true,true);
+                // Do not submit automatically if the clip changed during analysis.
+                ReviewVoice=true;
+                Recognition+=" · 片段已重新提取，请核对";
             }
             SaveReview(source,stem,ass,ct);
             if(supportedLines>0)Recognition+=" · 复听 "+string.Join(", ",assistedAt.Select(t=>TimeSpan.FromMilliseconds(t*10).ToString(@"mm\:ss")));
@@ -198,7 +214,7 @@ namespace kirakira.WPF.Services
             if(NeedsLyrics && (VocalReviewRequired || Rows.Count<2)){
                 Review("歌词未全部通过人声核对，暂停自动投稿");return;
             }
-            if(!CanEncode() || (NeedsLyrics && ass=="") || meta.Title.Length>80)
+            if(!CanEncode() || (NeedsLyrics && ass=="") || string.IsNullOrWhiteSpace(meta.Title) || meta.Title!.Length>80)
             { Review("需要核对曲名、歌词或表演类型"); return; }
             var duration=MediaProbe.Probe(raw)?.DurationSec??0;
             if(Math.Abs(duration-(End-Start))>2) {Review("片段时长异常");return;}

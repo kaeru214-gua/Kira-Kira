@@ -12,11 +12,30 @@ model.eval().to(device)
 with torch.inference_mode(), wave.open(sys.argv[1]) as src, wave.open(sys.argv[2],'wb') as dst:
     assert (src.getframerate(),src.getnchannels(),src.getsampwidth()) == (44100,2,2)
     dst.setparams((1,2,16000,0,'NONE','NONE'))
-    for start in range(0,src.getnframes(),264600):
-        left = max(0,start-22050)
+    # Keep a common sample grid. The 250 ms overlap smooths edges instead of
+    # truncating a syllable where two independent model windows meet.
+    step, overlap, context = 264600, 11025, 22050
+    pending = None
+    rate = torchaudio.transforms.Resample(44100, 16000)
+    total = src.getnframes()
+    for start in range(0, total, step):
+        left = max(0, start-context)
         src.setpos(left)
-        samples = np.frombuffer(src.readframes(start-left+286650),dtype='<i2').copy()
+        samples = np.frombuffer(src.readframes(start-left+step+context),dtype='<i2').copy()
         x = torch.from_numpy(samples.reshape(-1,2).T).float()/32768
-        y = model(x.unsqueeze(0).to(device))[0,-1].mean(0).cpu()
-        y = torchaudio.functional.resample(y[start-left:start-left+264600],44100,16000)
-        dst.writeframes((y.clamp(-1,1)*32767).numpy().astype('<i2').tobytes())
+        ref = x.mean(0)
+        mean, std = ref.mean(), ref.std(unbiased=False).clamp(min=1e-4)
+        # Zero padding protects the final very short window.
+        normalized = (x-mean)/std
+        if normalized.shape[-1] < 44100:
+            normalized = torch.nn.functional.pad(normalized,(0,44100-normalized.shape[-1]))
+        y = model(normalized.unsqueeze(0).to(device))[0,-1].mean(0).cpu()*std+mean
+        length = min(step, total-start)
+        y = y[start-left:start-left+min(length+overlap,total-start)]
+        if pending is not None:
+            n = min(len(pending),length)
+            alpha = torch.linspace(0,1,n)
+            y[:n] = pending[:n]*(1-alpha)+y[:n]*alpha
+        pending = y[length:].clone()
+        result = rate(y[:length])
+        dst.writeframes((result.clamp(-1,1)*32767).numpy().astype('<i2').tobytes())

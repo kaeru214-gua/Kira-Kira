@@ -139,10 +139,10 @@ namespace kirakira.WPF.Pages
             RoleText.Text=c.RolesText;
             Begin.Text=TimeSpan.FromSeconds(c.Start).ToString("c");Finish.Text=TimeSpan.FromSeconds(c.End).ToString("c");
             Info.Text=Path.GetFileName(c.Source)+"\n"+c.Note+"\n"+c.Provider+" "+c.Artist+" "+c.Recognition+"\n"+c.VoiceReport;
-            Summary.Text=c.SourceLyrics?"已识别原画歌词，直接使用原片":c.Kind=="翻跳"?"翻跳不添加歌词":File.Exists(c.PreparedAss)?"歌词字幕已准备 · 投稿前请核对":"暂未取得字幕";
+            Summary.Text=c.SourceLyrics?(File.Exists(c.PreparedAss)?"已有备用字幕 · 保留原画，不叠字":"保留原画 · 可继续匹配歌词"):c.Kind=="翻跳"?"翻跳不添加歌词":File.Exists(c.PreparedAss)?"歌词字幕已准备 · 投稿前请核对":"暂未取得字幕";
             Ass.IsEnabled=File.Exists(c.PreparedAss);
-            Effects.IsEnabled=Ass.IsEnabled && File.Exists(c.Saved);
-            if(Ass.IsEnabled && !Effects.IsEnabled)Summary.Text+=" · 原始切片不可用，无法切换字幕";
+            Effects.IsEnabled=!c.SourceLyrics && Ass.IsEnabled && File.Exists(c.Saved);
+            if(Ass.IsEnabled && !File.Exists(c.Saved))Summary.Text+=" · 原始切片不可用，无法切换字幕";
             Editor.IsEnabled=c.Ready && work==null;
             Review.Visibility=Visibility.Collapsed;
             Play.IsEnabled=File.Exists(c.Source)||File.Exists(c.Saved)||File.Exists(c.Rendered);
@@ -221,10 +221,10 @@ namespace kirakira.WPF.Pages
             if(online && DetectSongs.IsChecked==true && PostSongs.IsChecked==true){
                 var user=UserSessionStore.Load();
                 if(user!=null && user.Uid>0 && !string.IsNullOrWhiteSpace(user.Cookie)){
-                    var answer=MessageBox.Show(Window.GetWindow(this),
+                    var answer=PostingCenter.Prompt(this,
                         "本次录播「"+Path.GetFileName(file)+"」是否允许账号 "+user.Username+" 自动公开投稿？\n"+
-                        "是 · 通过曲名、表演者、歌词等检查后自动压制并投稿，其他片段留待复核。\n否 · 全部留给你微调，不自动投稿。",
-                        "本次歌舞识别",MessageBoxButton.YesNoCancel,MessageBoxImage.Question,MessageBoxResult.No);
+                        "允许后，通过曲名、表演者、歌词等检查的片段会自动压制并公开投稿，其他片段留待复核。\n选择「仅识别」可在投稿前手动微调所有片段。",
+                        "本次歌舞识别","允许自动公开投稿","仅识别");
                     if(answer==MessageBoxResult.Cancel)return;
                     if(answer==MessageBoxResult.Yes)autoOwner=user.Uid;
                 }
@@ -310,10 +310,116 @@ namespace kirakira.WPF.Pages
         }
 
         string Type=>Kind.SelectedItem as string??"待确认";
+        SongCut heard,heardFor;
+        async void ListenAgain(object sender,RoutedEventArgs e){
+            if(Online.IsChecked!=true){Status.Text="请先开启在线识曲";return;}
+            var c=selected;
+            if(c==null || !c.Ready || c.Processing)return;
+            string token=KeyBox.Password, old=Track.Text,kind=Type,cast=Performers.Text;
+            bool keep=KeepCaptions.IsChecked==true;
+            SongCut answer=null;
+            await Busy(async ct=>{
+                ClosePreview();Status.Text="正在重新听歌…";
+                answer=await Task.Run(()=>c.ListenAgain(token,ct),ct);
+            });
+            if(selected!=c)return;
+            Track.Text=old;Kind.SelectedItem=kind;Performers.Text=cast;KeepCaptions.IsChecked=keep;
+            if(answer==null)return;
+            heardFor=c;heard=answer;
+            if(answer.Track==""){Status.Text=answer.Recognition+" · 已保留原曲名";return;}
+            Track.Text=answer.Track;
+            Status.Text="候选曲名「"+answer.Track+"」 "+answer.Artist+" · "+answer.Recognition+"。核对后点「匹配歌词」。";
+        }
+        void SaveCorrection(object sender,RoutedEventArgs e){
+            if(selected==null||selected.Processing)return;
+            try{var text=Track.Text.Trim();selected.RememberSong(text);
+                Status.Text=text.Length==0?"已清除校正":"已记录本片曲名 · 重新听歌可跳过校正，清空曲名再点可撤销";}
+            catch(Exception){Status.Text="请检查曲名和原文件。";}
+        }
+        void GradeSheet(object sender,RoutedEventArgs e){
+            var c=selected;if(c==null||c.Processing)return;
+            var root=new DockPanel{Margin=new Thickness(18)};
+            var window=new Window{Title="歌词对齐检查",Owner=Window.GetWindow(this),WindowStartupLocation=WindowStartupLocation.CenterOwner,
+                Width=Math.Min(580,SystemParameters.WorkArea.Width-32),Height=Math.Min(620,SystemParameters.WorkArea.Height*.84),
+                ShowInTaskbar=false,Content=root};
+            window.SetResourceReference(Control.BackgroundProperty,"MacControlBrush");
+            window.SetResourceReference(Control.ForegroundProperty,"MacTextPrimaryBrush");
+            var header=new StackPanel();
+            DockPanel.SetDock(header,Dock.Top);root.Children.Add(header);
+            var list=new ListBox{BorderThickness=new Thickness(0),HorizontalContentAlignment=HorizontalAlignment.Stretch};
+            list.SetResourceReference(Control.BackgroundProperty,"MacCardBrush");
+            ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
+            root.Children.Add(list);
+            var data=new System.Collections.Generic.List<(int grade,int at,string line)>();
+            foreach(var line in c.Rows)data.Add((!c.HasGrades||c.LineGrade(line.begin)!=0?1:0,line.begin,line.text));
+            foreach(var line in c.MissingLines)data.Add((2,-1,line));
+            int good=data.Count(d=>d.grade==0);
+            var caption=new TextBlock{FontWeight=FontWeights.SemiBold,FontSize=15,TextWrapping=TextWrapping.Wrap,
+                Text=c.Rows.Count==0?"尚无对齐结果，请先匹配歌词":"命中 "+good+"     待复核 "+(c.Rows.Count-good)+"     未匹配 "+Math.Max(c.Unmatched,c.MissingLines.Count)};
+            header.Children.Add(caption);
+            var filter=new CheckBox{Content="只看待复核和未匹配",Margin=new Thickness(0,9,0,9)};
+            header.Children.Add(filter);
+            int? jump=null;
+            void Fill(){
+                list.Items.Clear();
+                foreach(var row in data){
+                    if(filter.IsChecked==true&&row.grade==0)continue;
+                    var panel=new DockPanel{Margin=new Thickness(3,5,3,5)};
+                    var badge=new Border{Width=4,CornerRadius=new CornerRadius(2),Margin=new Thickness(0,0,9,0)};
+                    badge.SetResourceReference(Border.BackgroundProperty,new[]{"MacSuccessBrush","MacWarningBrush","MacDangerBrush"}[row.grade]);
+                    panel.Children.Add(badge);
+                    if(row.at>=0){
+                        var play=new Button{Content="试听",ToolTip="从这一句前半秒开始播放",Margin=new Thickness(6,0,0,0)};
+                        play.SetResourceReference(StyleProperty,"MacQuietButtonStyle");
+                        play.Click+=(_,__)=>{jump=row.at;window.Close();};
+                        DockPanel.SetDock(play,Dock.Right);panel.Children.Add(play);
+                    }
+                    var label=new TextBlock{TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center,
+                        Text=(row.at<0?"未匹配":TimeSpan.FromMilliseconds(10L*row.at).ToString(@"hh\:mm\:ss")+(row.grade==1?"  复核":"  命中"))+"    "+row.line};
+                    label.SetResourceReference(TextBlock.ForegroundProperty,"MacTextPrimaryBrush");
+                    panel.Children.Add(label);list.Items.Add(panel);
+                }
+                if(list.Items.Count==0)list.Items.Add(data.Count==0?"暂无歌词":"没有需要复核的歌词");
+            }
+            filter.Click+=(_,__)=>Fill();Fill();
+            window.ShowDialog();
+            if(jump.HasValue&&selected==c&&Play.IsEnabled&&!c.Processing){
+                ClosePreview();
+                setting=true;Position.Value=Math.Max(0,jump.Value/100d-.5);setting=false;
+                PlayClick(Play,new RoutedEventArgs());
+            }
+        }
+        async void MatchLocal(object sender,RoutedEventArgs e){
+            var c=selected;string track=Track.Text.Trim(),kind=Type;
+            if(c==null||!c.Ready||c.Processing||track.Length==0||kind=="翻跳"||kind=="舞蹈"){Status.Text="请选择演唱片段，填写曲名。";return;}
+            var dialog=new OpenFileDialog{Title="选择本机歌词 · 串烧按文件名前缀 01、02 排序",Multiselect=true,Filter="歌词|*.lrc;*.txt"};
+            if(dialog.ShowDialog()!=true)return;
+            var paths=dialog.FileNames.OrderBy(p=>Path.GetFileName(p),StringComparer.OrdinalIgnoreCase).ToArray();
+            if(paths.Length>8){Status.Text="最多选择 8 份歌词。";return;}
+            bool medley=false;
+            if(paths.Length>1){
+                var choice=PostingCenter.Prompt(this,"按以下顺序匹配串烧吗？\n"+string.Join("\n",paths.Select(p=>Path.GetFileName(p)))+
+                    "\n\n如果是同一首歌的不同版本，选择「比较版本」。","本机歌词","按顺序串烧","比较版本");
+                if(choice==MessageBoxResult.Cancel)return;
+                medley=choice==MessageBoxResult.Yes;
+            }
+            c.UseOriginal(KeepCaptions.IsChecked==true);
+            await Busy(async ct=>{ClosePreview();Status.Text="正在核对本机歌词…";
+                await Task.Run(()=>c.Recheck(track,kind,"",ct,null,paths,medley),ct);
+                Status.Text=c.Recognition;});
+        }
         async void Recheck(object s,RoutedEventArgs e){
             if(Online.IsChecked!=true){Status.Text="请先在下方开启在线识曲";return;}
-            var c=selected;c.UseOriginal(KeepCaptions.IsChecked==true);string track=Track.Text.Trim(),kind=Type,token=KeyBox.Password;
-            await Busy(async ct=>{ClosePreview();Status.Text="正在重新识别";await Task.Run(()=>c.Recheck(track,kind,token,ct),ct);Status.Text=c.Recognition;});
+            var c=selected;if(c==null||!c.Ready||c.Processing)return;
+            c.UseOriginal(KeepCaptions.IsChecked==true);
+            if(Type=="翻跳" || Type=="舞蹈"){Status.Text="请选择演唱类型后再匹配";return;}
+            string track=Track.Text.Trim(),kind=Type,token=KeyBox.Password,cast=Performers.Text;
+            var hint=heardFor==c?heard:null;
+            await Busy(async ct=>{ClosePreview();Status.Text="正在匹配歌词 · 覆盖不足时会分段复听，可停止";await Task.Run(()=>c.Recheck(track,kind,token,ct,hint),ct);Status.Text=c.Recognition;});
+            if(selected==c){
+                if(track!="")Track.Text=track;
+                Kind.SelectedItem=kind;if(cast!="")Performers.Text=cast;
+            }
         }
         readonly DispatcherTimer subtitlePulse=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(65)};
         void CaptionTick(object sender,EventArgs e){

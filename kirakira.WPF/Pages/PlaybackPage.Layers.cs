@@ -175,6 +175,7 @@ namespace kirakira.WPF.Pages
             if(e.Key==Key.Delete && !exporting && LayerList.SelectedItem is ClipLayer item){RemoveLayer(item);e.Handled=true;}
         }
         void RemoveLayer(ClipLayer item){
+            if(item.Pinned){ClipHint.Text="请先解锁图层再移除。";return;}
             int index=LayerList.Items.IndexOf(item);
             if(index<0)return;
             if(item==cueLayer)ClearCueSelection();
@@ -197,9 +198,11 @@ namespace kirakira.WPF.Pages
             SyncCaptionSelection();
             SyncTiming();DrawLanes();
             if(!(LayerList.SelectedItem is ClipLayer item)){
-                LayerTools.Visibility=Visibility.Collapsed;LayerTip.Text="从素材库拖到预览中";return;
+                TrackCommands.Visibility=LayerTools.Visibility=Visibility.Collapsed;LayerTip.Text="从素材库拖到预览中";return;
             }
-            LayerTools.Visibility=Visibility.Visible;
+            TrackCommands.Visibility=LayerTools.Visibility=Visibility.Visible;
+            PinLayer.Content=item.Pinned?"解锁位置":"锁定位置";
+            LayerTools.IsEnabled=!item.Pinned;
             WholeLayer.Visibility=ResetLayer.Visibility=item.Zoom||item.Sound?Visibility.Collapsed:Visibility.Visible;
             ScaleRow.Visibility=item.Caption||item.Zoom||item.Sound?Visibility.Collapsed:Visibility.Visible;
             SyncScale(item);
@@ -208,6 +211,40 @@ namespace kirakira.WPF.Pages
             LayerTip.Text=item.End>0?FineTime(item.Start)+" – "+FineTime(item.End):item.Start>0?"从 "+FineTime(item.Start)+" 开始":"全程 · 原视频时间";
         }
 
+        void PinClick(object sender,RoutedEventArgs e){
+            if(exporting || LayerList.SelectedItem is not ClipLayer item || !CommitOpenCue())return;
+            Checkpoint();
+            item.Pinned=!item.Pinned;
+            Layers.EndEditor=null;
+            SelectLayer(sender,null!);Layers.ShowTime(cursor);Checkpoint();
+            ClipHint.Text=item.Pinned?"位置和时间已锁定，不能拖动或移除。":"已解锁。";
+        }
+        void ShiftLayers(object sender,RoutedEventArgs e){
+            if(exporting||source.Duration<=0||!CommitOpenCue())return;
+            var items=LayerList.Items.Cast<ClipLayer>().ToArray();
+            var pane=new StackPanel();
+            var delta=new TextBox{Text="0.5",Margin=new Thickness(0,6,0,12)};
+            pane.Children.Add(new TextBlock{Text="平移秒数，正数延后，负数提前。已锁定的图层不可选。",TextWrapping=TextWrapping.Wrap});
+            pane.Children.Add(delta);
+            var boxes=items.Select((item,i)=>new CheckBox{Content=$"{i+1}  {item} · {FineTime(item.Start)}",IsEnabled=!item.Pinned,
+                IsChecked=!item.Pinned&&item==LayerList.SelectedItem,Margin=new Thickness(0,4,0,4)}).ToArray();
+            foreach(var box in boxes)pane.Children.Add(box);
+            if(!EditorDialog("批量平移",pane,"应用"))return;
+            var chosen=items.Where((l,i)=>boxes[i].IsChecked==true).ToArray();
+            if(!double.TryParse(delta.Text,out var shift)||!ShiftGroup(chosen,shift))
+                ClipHint.Text="请选择可移动的图层并检查秒数。整组不能超出视频范围。";
+        }
+        bool ShiftGroup(ClipLayer[] items,double shift){
+            if(exporting||items.Length==0||!(Math.Abs(shift)>=.001&&Math.Abs(shift)<source.Duration))return false;
+            if(items.Any(l=>l.Pinned||!LayerList.Items.Contains(l)||l.Start+shift<0||l.Start+shift>source.Duration-.1||
+                (l.End>0&&l.End+shift>source.Duration)||
+                (l.End==0&&l.Book!=null&&l.Book.Lines.Any(line=>line.End+l.Start+shift>source.Duration))))return false;
+            Checkpoint();StopSounds();
+            foreach(var l in items){l.Start+=shift;if(l.End>0)l.End+=shift;Layers.Refresh(l);}
+            SelectLayer(LayerList,null!);Layers.ShowTime(cursor);Checkpoint();
+            ClipHint.Text=$"已平移 {items.Length} 个图层，按 Ctrl+Z 可一起撤销。";
+            return true;
+        }
         void LayerAction(object sender,RoutedEventArgs e)
         {
             if(exporting)return;
@@ -225,7 +262,9 @@ namespace kirakira.WPF.Pages
                     if(!item.Caption)Layers.Resize(item,.22);
                     break;
             }
-            if(item.End<=0 || ((Button)sender).Tag as string=="reset")item.ToX=item.ToY=null;
+            if(item.End<=0 || ((Button)sender).Tag as string=="reset"){
+                item.Motion=System.Array.Empty<ClipLayer.MotionKey>();item.PathX=item.PathY=null;item.ToX=item.ToY=null;item.Angle=item.EndAngle=0;item.EndScale=1;
+            }
             Layers.EndEditor=null;
             Layers.Refresh(item);
             SelectLayer(sender,null!);

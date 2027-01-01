@@ -63,30 +63,43 @@ namespace kirakira.WPF.Services
         static JObject ChooseVersion(IEnumerable<(int at,JArray results)> samples)
         {
             var prior=new Dictionary<long,(int at,int pos)>();
-            JObject fallback=null;
+            JObject fallback=null, repeat=null;
+            var repeated=new HashSet<long>();
+            var leaders=new HashSet<long>();
+            var ranks=new Dictionary<long,int>();
+            int bestRank=int.MaxValue;
+            bool tied=false;
             foreach(var sample in samples)
-            foreach(var item in sample.results.Take(6))
+            for(int rank=0;rank<Math.Min(6,sample.results.Count);rank++)
             {
+                var item=sample.results[rank];
+                if(!(item is JObject))continue;
                 var song=item["song"];
                 long id=(long?)song?["id"]??0;
-                var title=(string)song?["name"];
+                var title=TrackName((string)song?["name"]);
                 if(id<=0 || string.IsNullOrWhiteSpace(title))continue;
                 var artists=(song["artists"]??song["ar"]) as JArray;
                 var hit=new JObject {["title"]=title,["artist"]=string.Join(" / ",
                     (artists??new JArray()).Select(x=>(string)x["name"]).Where(x=>!string.IsNullOrWhiteSpace(x))),["neteaseId"]=id};
                 if(fallback==null)fallback=hit;
                 int pos=(int?)item["startTime"]??-1;
-                if(pos<=0)continue;
+                if(rank==0)leaders.Add(id);
                 if(prior.TryGetValue(id,out var first)){
                     int elapsed=sample.at-first.at;
-                    if(elapsed>=6000 && Math.Abs((pos-first.pos)-elapsed)<=450){
+                    if(elapsed<6000 || !repeated.Add(id))continue;
+                    bool timed=pos>=0 && first.pos>=0 && Math.Abs((long)pos-first.pos-elapsed)<=450;
+                    int score=(timed?0:20)+rank+ranks[id];
+                    if(score>bestRank)continue;
+                    if(score==bestRank){tied=true;continue;}
+                    bestRank=score;tied=false;repeat=hit;
+                    if(timed){
                         hit["confirmed"]=true;
-                        hit["originMs"]=((sample.at-pos)+(first.at-first.pos))/2;
-                        return hit;
+                        hit["originMs"]=(int)(((long)sample.at-pos+first.at-first.pos)/2);
                     }
-                }else prior[id]=(sample.at,pos);
+                }else {prior[id]=(sample.at,pos);ranks[id]=rank;}
             }
-            return fallback;
+            if(repeat!=null)return tied?null:repeat;
+            return leaders.Count>1?null:fallback;
         }
 
         async Task<JToken> NcmLookup(string file,CancellationToken ct)
@@ -94,14 +107,19 @@ namespace kirakira.WPF.Services
             int length=End-Start;
             if(length<4)return null;
             var samples=new List<(int at,JArray results)>();
-            foreach(var offset in (length>=12?WindowsFor(file,ct).Select(x=>x+4):new[]{Math.Min(length-3,length/3),Math.Min(length-3,2*length/3)}).Distinct()){
+            var offsets=length>=24?WindowsFor(file,ct).Select(x=>x+4):
+                length>=9?(freshLookup?new[]{0,length-3}:new[]{Math.Max(0,(length-9)/4),length-3-(length-9)/4}):
+                new[]{freshLookup?length-3:(length-3)/2};
+            foreach(var offset in offsets.Distinct()){
                 try {
                     var fp=NcmFingerprint(file,Start+offset,ct);
                     if(string.IsNullOrEmpty(fp))continue;
                     var json=await NcmGet("https://interface.music.163.com/api/music/audio/match?sessionId="+Guid.NewGuid().ToString("N")+
                         "&algorithmCode=shazam_v2&duration=3&rawdata="+Uri.EscapeDataString(fp)+"&times=1&decrypt=1",ct).ConfigureAwait(false);
                     if(json?.SelectToken("data.result") is JArray rows)samples.Add((offset*1000,rows));
-                }catch(Exception) when(!ct.IsCancellationRequested){}
+                }catch(Exception ex) when(!ct.IsCancellationRequested){
+                    Serilog.Log.Debug("网易云识曲采样未完成 {Kind}",ex.GetType().Name);
+                }
             }
             return ChooseVersion(samples);
         }
@@ -140,8 +158,8 @@ namespace kirakira.WPF.Services
                         return !Regex.IsMatch(name,@"(?i)instrumental|karaoke|伴奏|纯音乐|オルゴール|口琴版|guitar ver") &&
                             (titles.Any(t=>SameTitle(name,t)) || new[]{"alias","transNames","alia"}.Any(field=>(s[field] as JArray)?.Any(a=>titles.Any(t=>SameTitle((string)a,t)))==true));
                     }).Select(s=>new{Song=s,Id=(long?)s["id"]??0,
-                        Singer=(s["artists"] as JArray)?.Any(a=>SameArtist((string)a["name"],Artist))==true,
-                        Delta=Math.Abs(((double?)s["duration"]??0)/1000-(End-Start))})
+                        Singer=((s["artists"]??s["ar"]) as JArray)?.Any(a=>SameArtist((string)a["name"],Artist))==true,
+                        Delta=Math.Abs(((double?)(s["duration"]??s["dt"])??0)/1000-(End-Start))})
                     .OrderByDescending(s=>StarTitle(Track)&&s.Id==730669)
                     .ThenByDescending(s=>s.Singer).ThenBy(s=>s.Delta).Take(3);
                     foreach(var c in candidates){
@@ -152,7 +170,7 @@ namespace kirakira.WPF.Services
                         if(!string.IsNullOrWhiteSpace(original))alternateTitles.Add(original);
                         foreach(var alias in new[]{"alias","transNames","alia"})
                             if(c.Song[alias] is JArray names)
-                                alternateTitles.AddRange(names.Select(x=>(string)x).Where(x=>!string.IsNullOrWhiteSpace(x)&&x.Length<80));
+                                alternateTitles.AddRange(names.Select(x=>(string)x).Where(x=>!string.IsNullOrWhiteSpace(x)&&x!.Length<80));
                         if(result.Length==0)continue;
                         if(!c.Singer)uncertainEdition=true;
                         return result;

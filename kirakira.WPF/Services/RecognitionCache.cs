@@ -68,6 +68,14 @@ namespace kirakira.WPF.Services
                 }catch(Exception ex)when(Optional(ex)){return false;}
             }
         }
+        internal static void Remove(string key){
+            if(key.Length<16||key.Any(ch=>!Uri.IsHexDigit(ch)))throw new ArgumentException(nameof(key));
+            lock(Sync){
+                var file=Path.Combine(Folder,key+".cache");
+                if(File.Exists(file))File.Delete(file);
+                Memory.Remove(key);
+            }
+        }
         internal static void Save(string key,string value)
         {
             if(string.IsNullOrWhiteSpace(value)||value.Length>240000)return;
@@ -87,6 +95,22 @@ namespace kirakira.WPF.Services
             }
         }
         static bool Optional(Exception ex)=>ex is IOException||ex is UnauthorizedAccessException||ex is CryptographicException||ex is System.Security.SecurityException;
+        internal static int ExpireScratch(string folder,DateTime cutoff){
+            int count=0;
+            try{
+                foreach(var file in new DirectoryInfo(folder).EnumerateFiles("kirakira-*",SearchOption.TopDirectoryOnly)){
+                    if(!System.Text.RegularExpressions.Regex.IsMatch(file.Name,@"\Akirakira-(?:proxy-[a-f0-9]{32}\.mp4|[a-f0-9]{32}\.wav)\z"))continue;
+                    try{
+                        if((file.Attributes&FileAttributes.ReparsePoint)!=0||file.LastWriteTimeUtc>=cutoff)continue;
+                        using(var handle=new FileStream(file.FullName,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
+                            if(File.GetLastWriteTimeUtc(file.FullName)>=cutoff)continue;
+                        }
+                        file.Delete();count++;
+                    }catch(Exception ex)when(Optional(ex)){}
+                }
+            }catch(Exception ex)when(Optional(ex)){}
+            return count;
+        }
         static void Trim(bool all=false)
         {
             var now=DateTime.UtcNow;

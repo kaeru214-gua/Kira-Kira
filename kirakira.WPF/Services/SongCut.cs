@@ -7,11 +7,48 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Windows.Media.Ocr;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
 
 namespace kirakira.WPF.Services
 {
     public sealed partial class SongCut
     {
+        // Only return normalized occupied bands. The sampled text is never saved.
+        internal static async Task<(double top,double bottom)[]> ScreenTextBands(string path,double[] times,CancellationToken ct){
+            var engine=OcrEngine.TryCreateFromUserProfileLanguages();
+            if(engine==null)throw new InvalidOperationException("未安装系统文字识别语言");
+            var bands=new System.Collections.Generic.List<(double,double)>();
+            int count=0;
+            foreach(double t in times.Distinct().Take(3)){
+                ct.ThrowIfCancellationRequested();
+                var at=Math.Max(0,t).ToString("0.000",System.Globalization.CultureInfo.InvariantCulture);
+                using var bytes=new MemoryStream();
+                using var stream=new InMemoryRandomAccessStream();
+                Run(Path.GetDirectoryName(path),$@"-ss {at} -i ""{path}"" -frames:v 1 -vf ""scale=1440:1080:force_original_aspect_ratio=decrease"" -c:v png -f image2pipe -",s=>s.CopyTo(bytes),ct);
+                if(bytes.Length==0)continue;
+                bytes.Position=0;
+                using var sink=stream.AsStreamForWrite();
+                await bytes.CopyToAsync(sink,81920,ct).ConfigureAwait(false);
+                await sink.FlushAsync(ct).ConfigureAwait(false);
+                stream.Seek(0);
+                var decoder=await BitmapDecoder.CreateAsync(stream).AsTask(ct).ConfigureAwait(false);
+                using var bitmap=await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8,BitmapAlphaMode.Premultiplied).AsTask(ct).ConfigureAwait(false);
+                var result=await engine.RecognizeAsync(bitmap).AsTask(ct).ConfigureAwait(false);
+                count++;
+                foreach(var line in result.Lines){
+                    if(line.Words.Count==0||line.Text.Trim().Length<2)continue;
+                    double x=line.Words.Min(w=>w.BoundingRect.Left)/bitmap.PixelWidth;
+                    double right=line.Words.Max(w=>w.BoundingRect.Right)/bitmap.PixelWidth;
+                    if(x>.87||right<.13)continue;
+                    bands.Add((line.Words.Min(w=>w.BoundingRect.Top)/bitmap.PixelHeight,
+                        line.Words.Max(w=>w.BoundingRect.Bottom)/bitmap.PixelHeight));
+                }
+            }
+            if(count==0)throw new InvalidDataException("无法读取预览帧");
+            return bands.ToArray();
+        }
         public int Start, End, Coverage;
         public override string ToString() => $"{TimeSpan.FromSeconds(Start):hh\\:mm\\:ss}   —   {TimeSpan.FromSeconds(End):hh\\:mm\\:ss}      伴奏覆盖 {Coverage}%   {Kind}  {Track}";
         static void Run(string dir, string args, Action<Stream> read, CancellationToken token)
@@ -19,7 +56,7 @@ namespace kirakira.WPF.Services
             token.ThrowIfCancellationRequested();
             using (var p = Process.Start(new ProcessStartInfo(VideoCompressService.FfmpegPath,
                 "-nostdin -hide_banner -v error " + args) {
-                WorkingDirectory=dir, RedirectStandardOutput=true, RedirectStandardError=true,
+                WorkingDirectory=dir, RedirectStandardOutput=true, RedirectStandardError=true, StandardErrorEncoding=Encoding.UTF8,
                 CreateNoWindow=true, UseShellExecute=false }))
             using (token.Register(() => { try { p.Kill(); } catch (InvalidOperationException) {} }))
             {
@@ -41,10 +78,13 @@ namespace kirakira.WPF.Services
         // 4 kHz PCM, second-order Butterworth low-pass at 105 Hz. Keep only per-second energy.
         public static List<SongCut> Scan(string file, CancellationToken token, IProgress<string> progress=null)
         {
+            using var priority=VideoCompressService.Recognition(token);
             var level=new List<double>();
             var bass=new List<double>();
             ReadAudio(file,0,level,bass,token,progress);
+            progress?.Report("扫描完成 · 定位表演片段");
             var cuts=DetectRecording(level,bass);
+            progress?.Report("提取音频指纹 · "+cuts.Count+" 段");
             Identify(file,cuts,token);
             MatchLibrary(cuts,bass,token);
             return cuts;
@@ -52,6 +92,9 @@ namespace kirakira.WPF.Services
 
         static void ReadAudio(string file,int offset,List<double> level,List<double> bass,CancellationToken token,IProgress<string> progress,int limit=0)
         {
+            double seconds=0;
+            if(progress!=null)try{seconds=MediaProbe.Probe(file)?.DurationSec??0;}catch(IOException){}
+            var elapsed=System.Diagnostics.Stopwatch.StartNew();
             string duration=limit>0?" -t "+limit:"";
             Run(Path.GetDirectoryName(file), $"-ss {offset} -i \""+file+"\""+duration+" -map 0:a:0 -vn -ar 4000 -ac 1 -f s16le -", stream => {
                 var buf=new byte[8000];
@@ -73,7 +116,7 @@ namespace kirakira.WPF.Services
                     }
                     level.Add(10*Math.Log10(1e-11+power/4000));
                     bass.Add(10*Math.Log10(1e-11+low/4000));
-                    if(level.Count%60==0) progress?.Report("已分析 "+level.Count/60+" 分钟录播");
+                    if(level.Count%60==0) progress?.Report("已分析 "+level.Count/60+" 分钟录播"+Remaining(elapsed.Elapsed.TotalSeconds,level.Count,seconds));
                 }
             },token);
         }
@@ -145,11 +188,11 @@ namespace kirakira.WPF.Services
         static string Time(int cs) => TimeSpan.FromMilliseconds(cs*10.0).ToString(@"h\:mm\:ss\.ff");
         // LRC timestamps are relative to the full recording, not to the exported clip.
         public bool EmbeddedLyrics {get;private set;}
-        public string Lyrics(string file,CancellationToken token=default)=>BuildWords(file,token,null,false);
+        public string Lyrics(string file,CancellationToken token=default)=>SourceLyrics?"":ReviewLyrics(file,token);
+        string ReviewLyrics(string file,CancellationToken token)=>BuildWords(file,token,null,false);
         string BuildWords(string file,CancellationToken token,string vocal,bool assign)
         {
             var lrc=Path.ChangeExtension(file,".lrc");
-            if(SourceLyrics)return "";
             if(Alignment=="" && (vocalCheckStarted || !File.Exists(lrc))) return "";
             var cues=new SortedDictionary<int,string>();
             var stamp=new Regex(@"\[(\d{1,4}):([0-5]\d)(?:\.(\d{1,3}))?\]");
@@ -240,10 +283,10 @@ namespace kirakira.WPF.Services
             var desc=BiliUploadOrchestrator.ReadDescriptionTxt(folder);
             var room=Room(source);
             var url="https://live.bilibili.com/"+room;
-            return new UploadOverrides{
+            return PostingDesk.Apply(UserSessionStore.Load()?.Uid??0,"歌舞",Host(source),track,new UploadOverrides{
                 Title=CaptionTitle(source,track,kind,name),
                 Tags=BiliUploadOrchestrator.NormalizeTags((tags??"")+","+name+","+kind+","+(kind=="唱跳"?"翻唱,":"")+track),
-                Source=url,Desc=RecordingTitle(source)+(desc??"").TrimStart('\r','\n'),Copyright=2};
+                Source=url,Desc=RecordingTitle(source)+(desc??"").TrimStart('\r','\n'),Copyright=2});
         }
 
         // Use explicit track cues and time-local audience evidence. Never infer a cover from volume alone.

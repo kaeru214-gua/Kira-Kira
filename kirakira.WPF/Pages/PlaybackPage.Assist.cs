@@ -60,6 +60,13 @@ namespace kirakira.WPF.Pages
             var button=(Button)sender;
             var label=button.Content;
             var op=(string)button.Tag;
+            bool full=op=="full";
+            if(full){
+                if(!editingLocal||songEdit!=null||source.Dvr||captionJob!=null||Segments.Items.Count!=0){
+                    AssistHint.Text="请在空片段列表的本地视频上生成初稿。";return;
+                }
+                op="draft";
+            }
             var input=source;var server=_playbackServer;int id=revision;
             var old=Segments.Items.Cast<Segment>().Select(p=>new Segment{Start=p.Start,End=p.End}).ToArray();
             var rows=Transcript();
@@ -82,12 +89,12 @@ namespace kirakira.WPF.Pages
                     AssistHint.Text="正在自动比对画面和原声，不需要移动播放头…";
                     var sync=await Task.Run(()=>{
                         var clip=input.Dvr&&server!=null?server.EditorSource():input;
-                        try{return ClipSync.Estimate(clip.Path,Math.Min(input.Duration,clip.Duration),job.Token);}
+                        try{return ClipSync.Measure(clip.Path,Math.Min(input.Duration,clip.Duration),job.Token);}
                         finally{if(clip.Path!=input.Path)RemoveSnapshot(clip);}
                     },job.Token);
                     if(id!=revision||job.IsCancellationRequested||exporting||projectBusy)return;
                     if(delay!=originalDelayMs){AssistHint.Text="已保留你手动调整的偏移。";return;}
-                    if(!sync.offset.HasValue){AssistHint.Text="画面和声音没有足够一致的变化，已保留原偏移。";return;}
+                    if(!sync.offset.HasValue){AssistHint.Text=sync.report.Length>0?sync.report:"画面和声音没有足够一致的变化，已保留原偏移。";return;}
                     int offset=sync.offset.Value;
                     if(Math.Abs(offset-delay)<=40){AssistHint.Text="检测到 "+sync.hits+" 处匹配，当前音画已基本同步。";return;}
                     Checkpoint();SetAudioOffset(offset,true);Checkpoint();
@@ -124,6 +131,34 @@ namespace kirakira.WPF.Pages
                     }
                     if(parts.Length==0&&picks.Length>1)JoinParts.IsChecked=true;
                     UpdateOutput();Checkpoint();
+                    if(full){
+                        int made=0;
+                        bool identify=DetectVoices.IsChecked==true;
+                        string rules=CorrectionText.Text;
+                        captionJob=job;
+                        try{
+                            var profile=SpeakerLibrary.InRoom(SongCut.Room(input.Path));
+                            if(profile!=null&&profile.Words!="")rules+="\n"+profile.Words;
+                            LevelAudio.IsChecked=true;
+                            if(CoverPreview.Source==null){UseClipPlan.IsChecked=true;ChangeClipCover(this,e);}
+                            foreach(var pick in picks){
+                                job.Token.ThrowIfCancellationRequested();
+                                if(rows.Any(line=>line.time<pick.Until&&line.end>pick.From)&&LayerList.Items.Cast<ClipLayer>()
+                                    .Any(l=>l.Caption&&l.Start<pick.Until&&(l.End<=0||l.End>pick.From)))continue;
+                                AssistHint.Text="正在为初稿补对白 · "+FineTime(pick.From)+"。再次点击可停止。";
+                                CaptionBook book;
+                                try{book=await Task.Run(()=>CaptionBook.Recognize(input.Path,pick.From,pick.Until,rules,identify,job.Token,(_,__)=>{}),job.Token);}
+                                catch(System.IO.InvalidDataException){continue;}
+                                job.Token.ThrowIfCancellationRequested();
+                                if(id!=revision||exporting||projectBusy||LayerList.Items.Count>=200)return;
+                                if(!Segments.Items.Cast<Segment>().Any(p=>p.Start==pick.From&&p.End==pick.Until))continue;
+                                CreateTrack(book,pick.From,pick.Until,focus:false);made++;
+                            }
+                            Checkpoint();Seek(picks[0].From);CenterOn(picks[0].From);
+                            AssistHint.Text="初稿 "+picks.Length+" 段 · 新增对白 "+made+" 轨，已开启响度均衡。请检查字幕和封面后手动导出。";
+                        }finally{if(captionJob==job)captionJob=null;}
+                        return;
+                    }
                     AssistHint.Text="已按时间追加 "+picks.Length+" 段"+(initial.Length==0?"音量变化候选":"候选")+"，可以试听、微调或撤销。";
                 }else{
                     var warnings=new List<Suggestion>();

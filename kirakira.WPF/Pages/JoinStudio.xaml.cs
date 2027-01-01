@@ -183,7 +183,7 @@ namespace kirakira.WPF.Pages
                 if(scan!=job || closed || job.IsCancellationRequested)return;
                 if(!ReferenceEquals(plan,result)){
                     bool first=plan==null;
-                    double local=first?0:position-plan.Starts[active];
+                    double local=plan==null || active<0 || active>=plan.Starts.Length?0:position-plan.Starts[active];
                     plan=result;
                     int selected=first?Math.Max(0,Clips.SelectedIndex):active;
                     List(selected);Draw();Play.IsEnabled=true;

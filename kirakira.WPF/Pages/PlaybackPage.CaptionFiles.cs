@@ -16,6 +16,7 @@ namespace kirakira.WPF.Pages
             if(exporting||projectBusy||cueLayer?.Book==null||!CommitOpenCue())return;
             try{
                 var layer=cueLayer;
+                if(layer.Pinned){CaptionStatus.Text="请先解锁字幕位置。";return;}
                 var next=layer.Book.Copy();
                 string action=(string)((Button)sender).Tag;
                 double delta;

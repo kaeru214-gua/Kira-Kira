@@ -235,6 +235,7 @@
                     </StackPanel>
                 </StackPanel>
 
+                <TextBlock Text="中文读音数据来自 pypinyin 0.55.0（MIT），许可全文随字典一同内置。" Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap" Margin="0,8,0,8"/>
                 <!-- ============ 开源许可 ============ -->
                 <TextBlock Text="开源许可" FontSize="26" FontWeight="Bold" FontFamily="{DynamicResource MacFontFamily}"
                            Margin="0,40,0,15"/>

@@ -71,6 +71,12 @@ namespace kirakira.WPF.Services
             }catch(Exception) when(!ct.IsCancellationRequested){}
         }
 
+        internal static string Remaining(double elapsed,double completed,double total){
+            if(elapsed<1||completed<=0||total<=completed)return "";
+            double estimate=elapsed*(total-completed)/completed;
+            if(double.IsNaN(estimate)||double.IsInfinity(estimate)||estimate>86400)return "";
+            return " · 本阶段约剩 "+(estimate<60?Math.Ceiling(estimate)+" 秒":Math.Ceiling(estimate/60)+" 分钟");
+        }
         internal static async Task<int> ScanRecording(string file,string folder,bool online,string key,
             CancellationToken ct,IProgress<string> progress,long autoOwner=0)
         {
@@ -92,9 +98,10 @@ namespace kirakira.WPF.Services
                 }
                 progress.Report("全片扫描完成 · "+cuts.Count+" 个候选片段");
                 int index=0;
+                var watch=System.Diagnostics.Stopwatch.StartNew();
                 foreach(var c in pending){
                     ct.ThrowIfCancellationRequested();
-                    progress.Report("正在提取 "+(++index)+" / "+pending.Count+" 段");
+                    progress.Report("正在提取 "+(++index)+" / "+pending.Count+" 段"+Remaining(watch.Elapsed.TotalSeconds,index-1,pending.Count));
                     try{
                         if(c.IsOutro(file,ct)){c.Ignored=true;continue;}
                         c.Mark("正在提取片段");
@@ -108,10 +115,10 @@ namespace kirakira.WPF.Services
                     }
                 }
                 var ready=pending.Where(c=>!c.Ignored&&File.Exists(c.Saved)).ToArray();
-                index=0;
+                index=0;watch.Restart();
                 foreach(var c in ready){
                     ct.ThrowIfCancellationRequested();
-                    progress.Report("正在识别 "+(++index)+" / "+ready.Length+" 段");
+                    progress.Report("正在识别 "+(++index)+" / "+ready.Length+" 段"+Remaining(watch.Elapsed.TotalSeconds,index-1,ready.Length));
                     try{await c.Prepare(file,c.Saved,c.Stem,ct,true,online,key,autoOwner).ConfigureAwait(false);}
                     catch(Exception ex) when(!ct.IsCancellationRequested){
                         failed++;c.Mark("识别未完成 · 可手动复核",true);
@@ -168,7 +175,7 @@ namespace kirakira.WPF.Services
                     throw new InvalidOperationException("改曲名后请重新识别字幕");
                 Track=track;Kind=kind;
                 var meta=Metadata(Source,track,kind,Cast);
-                if(meta.Title.Length>80)throw new InvalidOperationException("标题超过 80 字");
+                if(string.IsNullOrWhiteSpace(meta.Title)||meta.Title!.Length>80)throw new InvalidOperationException("标题超过 80 字");
                 var ass=NeedsLyrics && File.Exists(PreparedAss)?OutputLyrics():"";
                 if(NeedsLyrics && !ass.Split('\n').Any(x=>x.StartsWith("Dialogue:")))
                     throw new InvalidOperationException("缺少歌词，请先重新识别或导入字幕");
@@ -179,29 +186,102 @@ namespace kirakira.WPF.Services
             }finally{Processing=false;}
         }
 
-        internal async Task Recheck(string track,string kind,string key,CancellationToken ct){
-            if(!Ready || Processing)return;
+        // Work on a separate card. A miss, timeout or cancellation must not destroy edited subtitles.
+        SongCut AnalysisCopy(out string file){
+            var copy=new SongCut{Start=Start,End=End,Kind=Kind,AcoustKey=AcoustKey,Cast=Cast,Source=Source,Saved=Saved};
+            file=Source;
+            if(!File.Exists(file)){
+                if(!File.Exists(Saved))throw new IOException("找不到录播和切片，请重新选择视频。");
+                file=Saved;copy.Start=0;copy.End=End-Start;
+            }
+            return copy;
+        }
+        internal async Task<SongCut> ListenAgain(string key,CancellationToken ct){
+            var copy=AnalysisCopy(out string file);
+            copy.freshLookup=true;
+            await RecognitionGate.WaitAsync(ct).ConfigureAwait(false);
+            try{await copy.Enrich(file,key,ct,true).ConfigureAwait(false);}
+            finally{RecognitionGate.Release();}
+            return copy;
+        }
+        internal async Task Recheck(string track,string kind,string key,CancellationToken ct,SongCut hint=null,string[] localFiles=null,bool medley=false){
+            if(!Ready || Processing || Submitted || Ignored)return;
             Processing=true;
             try{
-                if(track!=Track){Artist="";matchedName="";songOriginMs=null;neteaseId=0;singleSignature=false;}
-                Track=track;Kind=kind;PreparedAss="";
+                if(kind=="翻跳" || kind=="舞蹈"){
+                    Mark("纯舞蹈片段，无需补字",true);return;
+                }
+                var next=AnalysisCopy(out string file);
+                next.Track=track;next.Kind=kind;next.detailedReview=true;
+                if(localFiles!=null){
+                    if(localFiles.Length<1||localFiles.Length>8||string.IsNullOrWhiteSpace(track))throw new InvalidDataException("请填写曲名并选择 1 至 8 份歌词");
+                    var versions=localFiles.Select(p=>{
+                        if(new FileInfo(p).Length>512000)throw new InvalidDataException("单份歌词不能超过 500 KB");
+                        return File.ReadAllLines(p).Take(1000).ToArray();
+                    }).ToArray();
+                    if(medley){
+                        var text=versions.SelectMany(r=>EditionRows(r)).Take(401).ToArray();
+                        if(text.Length>400)throw new InvalidDataException("串烧超过 400 行，请拆成两段");
+                        versions=new[]{text};
+                    }
+                    next.suppliedEditions=versions;
+                }
+                if(hint==null || hint.Track!=track)hint=this;
+                if(track!="" && hint.Track==track){
+                    next.Artist=hint.Artist;next.Provider=hint.Provider;
+                    next.ConfirmedTrack=hint.ConfirmedTrack;next.Conflicting=hint.Conflicting;
+                    if(hint.matchedName==track){
+                        next.matchedName=track;next.neteaseId=hint.neteaseId;
+                        next.songOriginMs=hint.songOriginMs;next.backingMatch=hint.backingMatch;
+                    }
+                }
                 await RecognitionGate.WaitAsync(ct).ConfigureAwait(false);
-                try{
-                    if(SourceLyrics){Mark("原画已有字幕，无需补字",true);return;}
-                    Rows.Clear();Singer.Clear();
-                    await Enrich(Source,key,ct).ConfigureAwait(false);
-                }finally{RecognitionGate.Release();}
-                SaveReview(Source,Stem,NeedsLyrics?Lyrics(Source,ct):"",ct);
+                try{await next.Enrich(file,key,ct).ConfigureAwait(false);}
+                finally{RecognitionGate.Release();}
+                ct.ThrowIfCancellationRequested();
+                if(next.Alignment==""&&next.MissingLines.Count>0){
+                    MissingLines.Clear();MissingLines.AddRange(next.MissingLines);Unmatched=MissingLines.Count;
+                    HasGrades=false;
+                }
+                var ass=next.Lyrics(file,ct);
+                if(string.IsNullOrWhiteSpace(ass)&&File.Exists(PreparedAss)){
+                    Recognition=next.Recognition+" · 已保留原有字幕";
+                    Mark("歌词未匹配，请核对歌名和版本",true);
+                    return;
+                }
+                next.SaveReview(file,Stem,ass,ct);
+                if(!File.Exists(next.PreparedAss)){
+                    Recognition=next.Recognition+(File.Exists(PreparedAss)?" · 已保留原有字幕":"");
+                    Mark("歌词未匹配，请核对歌名和版本",true);
+                    return;
+                }
+                Track=next.Track;Artist=next.Artist;Kind=kind;Provider=next.Provider;
+                matchedName=next.matchedName;neteaseId=next.neteaseId;songOriginMs=next.songOriginMs;
+                backingMatch=next.backingMatch;ConfirmedTrack=false;
+                Recognition=next.Recognition;PreparedAss=next.PreparedAss;CaptionLayer=null;
+                MissingLines.Clear();MissingLines.AddRange(next.MissingLines);
+                HasGrades=next.HasGrades;Unmatched=next.Unmatched;CheckTimes.Clear();CheckTimes.UnionWith(next.CheckTimes);
+                assistedAt.Clear();assistedAt.AddRange(next.assistedAt);clockOnly=next.clockOnly;
+                Rows=next.Rows;Singer=next.Singer;CastIssue=next.CastIssue;
+                if(Cast=="")Cast=next.Cast;
                 Mark("待确认 · "+Recognition,true);PersistCard();
             }finally{Processing=false;}
         }
         void SaveReview(string source,string stem,string ass,CancellationToken ct){
-            if(!NeedsLyrics)return;
-            var text=string.IsNullOrEmpty(ass) && draftRows.Count>0 && Recognition.Contains("现场双轨转写")?DraftAss(source,ct):ass;
+            if(!MatchLyrics)return;
+            var text=string.IsNullOrEmpty(ass) && draftRows.Count>0 && (clockOnly||Recognition.Contains("现场双轨转写"))?DraftAss(source,ct):ass;
             if(string.IsNullOrEmpty(text))return;
             CaptionLayer=null;
             PreparedAss=stem+".review.ass";
-            File.WriteAllText(PreparedAss,text,System.Text.Encoding.UTF8);
+            ct.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(Path.GetDirectoryName(stem));
+            var temp=PreparedAss+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try{
+                File.WriteAllText(temp,text,System.Text.Encoding.UTF8);
+                ct.ThrowIfCancellationRequested();
+                if(File.Exists(PreparedAss))File.Replace(temp,PreparedAss,null);
+                else File.Move(temp,PreparedAss);
+            }finally{if(File.Exists(temp))File.Delete(temp);}
         }
     }
 }

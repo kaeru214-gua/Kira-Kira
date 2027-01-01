@@ -548,7 +548,7 @@ namespace kirakira.Core.Recording
                     var url = baseUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                         ? baseUrl
                         : (info?.Host ?? "") + baseUrl;
-                    if (!string.IsNullOrWhiteSpace(info?.Extra))
+                    if (info != null && !string.IsNullOrWhiteSpace(info.Extra))
                         url += info.Extra;
                     if (!string.IsNullOrWhiteSpace(url))
                         return (url, codecQn.Qn);
@@ -565,7 +565,7 @@ namespace kirakira.Core.Recording
                     var url = baseUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)
                         ? baseUrl
                         : (info?.Host ?? "") + baseUrl;
-                    if (!string.IsNullOrWhiteSpace(info?.Extra))
+                    if (info != null && !string.IsNullOrWhiteSpace(info.Extra))
                         url += info.Extra;
                     if (!string.IsNullOrWhiteSpace(url))
                         return (url, codec.CurrentQn > 0 ? codec.CurrentQn : 10000);

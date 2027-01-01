@@ -16,23 +16,82 @@ namespace kirakira.WPF.Services
         public double X=.06,Y=.08,Width=.22,Aspect=1,Start,End,Loop;
         [Newtonsoft.Json.JsonProperty(NullValueHandling=Newtonsoft.Json.NullValueHandling.Ignore)]
         public double? ToX,ToY;
+        internal const string MaskId=":pixelate:";
+        internal bool Mask=>FileName==MaskId;
+        public double Angle,EndAngle,EndScale=1;
+        public sealed class MotionKey{
+            public double When,X,Y,Angle,Scale=1;
+        }
+        // Replace, never mutate, the array so snapshots for undo/export stay independent.
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling=Newtonsoft.Json.DefaultValueHandling.Ignore)]
+        public bool Ease;
+        public MotionKey[] Motion=Array.Empty<MotionKey>();
+        internal bool Transform=>!Mask&&(Angle!=0||EndAngle!=0||EndScale!=1||Motion.Any(k=>k.Angle!=0||k.Scale!=1));
+        double Tween(double initial,double final,double time,Func<MotionKey,double> read){
+            double t=Fraction(time),last=0;
+            double Blend(double f)=>Ease&&Motion.Length>0?(1-Math.Cos(Math.PI*f))/2:f;
+            foreach(var key in Motion){
+                if(t<=key.When)return initial+(read(key)-initial)*Blend((t-last)/(key.When-last));
+                initial=read(key);last=key.When;
+            }
+            return initial+(final-initial)*Blend((t-last)/(1-last));
+        }
+        internal double ScaleAt(double t)=>Tween(1,EndScale,t,k=>k.Scale);
+        internal double RotateAt(double t)=>Tween(Angle,EndAngle,t,k=>k.Angle);
         public double Fraction(double time)=>End>Start?Math.Min(1,Math.Max(0,(time-Start)/(End-Start))):0;
-        public double AtX(double time)=>X+((ToX??X)-X)*Fraction(time);
-        public double AtY(double time)=>Y+((ToY??Y)-Y)*Fraction(time);
-        string Coordinate(double p,double? target,double start){
+        public double[]? PathX,PathY;
+        double At(double initial,double? final,double[]? points,double time){
+            double fraction=Fraction(time);
+            if(points==null)return initial+((final??initial)-initial)*fraction;
+            double t=fraction*points.Length;
+            int i=Math.Min(points.Length-1,(int)t);
+            return points[i]+(points[Math.Min(i+1,points.Length-1)]-points[i])*(t-i);
+        }
+        public double AtX(double time)=>Motion.Length>0?Tween(X,ToX??X,time,k=>k.X):At(X,ToX,PathX,time);
+        public double AtY(double time)=>Motion.Length>0?Tween(Y,ToY??Y,time,k=>k.Y):At(Y,ToY,PathY,time);
+        string Coordinate(double p,double? target,double start,double[]? points=null,Func<MotionKey,double>? read=null){
+            if(read!=null&&Motion.Length>0&&End>Start){
+                double last=0,initial=p;
+                var tween=new StringBuilder("("+N(p));
+                void Add(double at,double value){
+                    if(value!=initial){
+                        string ratio="clip((t+("+N(start-Start-last*(End-Start)) +"))/"+N(Math.Max(.0001,(at-last)*(End-Start)))+",0,1)";
+                        if(Ease)ratio="((1-cos(PI*"+ratio+"))/2)";
+                        tween.Append("+(").Append(N(value-initial)).Append(")*").Append(ratio);
+                    }
+                    initial=value;last=at;
+                }
+                foreach(var key in Motion)Add(key.When,read(key));
+                Add(1,target??p);
+                return tween.Append(")").ToString();
+            }
+            if(points!=null&&End>Start){
+                var expr=new StringBuilder("("+N(points[0]));
+                for(int i=1;i<points.Length;i++){
+                    if(points[i]==points[i-1])continue;
+                    expr.Append("+(").Append(N(points[i]-points[i-1])).Append(")*clip((t+(")
+                        .Append(N(start-Start)).Append("))*").Append(N(points.Length/(End-Start))).Append("-").Append(i-1).Append(",0,1)");
+                }
+                return expr.Append(")").ToString();
+            }
             if(target==null||End<=Start)return N(p);
             return "("+N(p)+"+("+N(target.Value-p)+")*clip((t+("+N(start-Start)+"))/"+N(End-Start)+",0,1))";
         }
         internal CaptionBook? Book;
+        internal double[]? CropCenters;
+        [Newtonsoft.Json.JsonProperty(NullValueHandling=Newtonsoft.Json.NullValueHandling.Ignore)]
+        public CameraPath? Camera;
         [Newtonsoft.Json.JsonProperty(DefaultValueHandling=Newtonsoft.Json.DefaultValueHandling.Ignore)]
-        public bool SpeechBoost,LevelMix,Vertical;
+        public bool SpeechBoost,LevelMix,Vertical,Follow;
         public double OriginalGain=1;
         public int OriginalDelayMs;
         internal bool Processing=>SpeechBoost||LevelMix||Vertical||OriginalGain!=1||OriginalDelayMs!=0;
+        public bool Pinned;
+        public double RestoreGain=.65;
         public bool Caption => Ass.Length!=0;
         public bool Visible(double time)=>time>=Start && (End<=0 || time<End);
         public ClipLayer Copy()=>(ClipLayer)MemberwiseClone();
-        public override string ToString() => Book!=null?"对话字幕":Zoom?"局部放大":Path.GetFileName(FileName);
+        public override string ToString() => Mask?"局部马赛克":Book!=null?"对话字幕":Zoom?"局部放大":Path.GetFileName(FileName);
         public static string N(double v)=>v.ToString("0.######",CultureInfo.InvariantCulture);
         public double Phase(double time)=>Loop>0 ? Math.Max(0,time-Start)%Loop : 0;
         public static ClipLayer Read(string file)
@@ -64,8 +123,20 @@ namespace kirakira.WPF.Services
             var graph=new StringBuilder("[0:v:0]setpts=PTS-STARTPTS");
             foreach(var zoom in layers.Where(l=>l.Zoom&&l.Start<end&&l.End>start))
                 zoom.AddZoom(graph,start,original?.Fps??0);
+            foreach(var mask in layers.Where(x=>x.Mask&&x.Start<end&&(x.End<=0||x.End>start))){
+                if(original==null||original.Width<16||original.Height<16)throw new InvalidDataException("无法确定马赛克区域，请核对视频尺寸。");
+                int w=Math.Min(original.Width,Math.Max(8,2*(int)Math.Ceiling(original.Width*mask.Width/2)));
+                int h=Math.Min(original.Height,Math.Max(8,2*(int)Math.Ceiling(w/mask.Aspect/2)));
+                string x=mask.Coordinate(mask.X,mask.ToX,start,mask.PathX),y=mask.Coordinate(mask.Y,mask.ToY,start,mask.PathY);
+                var active="gte(t,"+N(Math.Max(0,mask.Start-start))+")*lt(t,"+N(Math.Min(end,mask.End>0?mask.End:end)-start)+")";
+                graph.Append(",split[baseMask][area];[area]crop=").Append(w).Append(":").Append(h)
+                     .Append(":x='iw*").Append(x).Append("':y='ih*").Append(y).Append("',scale=")
+                     .Append(Math.Max(1,w/24)).Append(":").Append(Math.Max(1,h/24)).Append(":flags=area,scale=")
+                     .Append(w).Append(":").Append(h).Append(":flags=neighbor[blocks];[baseMask][blocks]overlay=x='W*")
+                     .Append(x).Append("':y='H*").Append(y).Append("':enable='").Append(active).Append("'");
+            }
             if(dm!=null)graph.Append(",ass=").Append(Path.GetFileName(dm));
-            foreach(var layer in layers.Where(x=>!x.Sound&&!x.Zoom&&!x.Processing&&x.Start<end && (x.End<=0 || x.End>start)).OrderBy(x=>x.Caption)){
+            foreach(var layer in layers.Where(x=>!x.Sound&&!x.Zoom&&!x.Mask&&!x.Processing&&x.Start<end && (x.End<=0 || x.End>start)).OrderBy(x=>x.Caption)){
                 var enable=":enable='gte(t,"+N(Math.Max(0,layer.Start-start))+")*lt(t,"+N(Math.Min(end,layer.End>0?layer.End:end)-start)+")'";
                 if(layer.Caption){
                     var path=scratch+"-"+(++n)+".ass";
@@ -76,6 +147,30 @@ namespace kirakira.WPF.Services
                         .Append(")/TB,ass=").Append(Path.GetFileName(path))
                         .Append(",setpts=PTS-STARTPTS");
                     if(layer.End>0)graph.Append("[sub").Append(n).Append("];[base").Append(n).Append("][sub").Append(n).Append("]overlay=0:0").Append(enable);
+                }else if(layer.Transform){
+                    if(original==null||original.Width<=0)throw new InvalidDataException("无法确定贴纸的显示尺寸。");
+                    int width=Math.Max(2,(int)Math.Round(original.Width*layer.Width));
+                    int height=Math.Max(2,(int)Math.Round(width/layer.Aspect));
+                    double max=Math.Max(layer.Motion.Select(k=>k.Scale).DefaultIfEmpty(1).Max(),Math.Max(1,layer.EndScale));
+                    int side=(int)(Math.Ceiling(Math.Sqrt((double)width*width+(double)height*height)*max/2)*2+4);
+                    if(side<=0||side>8192)throw new InvalidDataException("旋转贴纸尺寸过大，请减小贴纸或结束比例。");
+                    args.AddRange(new[]{"-t",N(end-start+1)});
+                    if(layer.Loop<=0)args.AddRange(new[]{"-loop","1","-framerate","30"});
+                    args.AddRange(layer.ImageArgs());
+                    string id=(++input).ToString(CultureInfo.InvariantCulture);
+                    string factor=layer.Coordinate(1,layer.EndScale,start,null,k=>k.Scale);
+                    string angle=layer.Coordinate(layer.Angle,layer.EndAngle,start,null,k=>k.Angle);
+                    graph.Append("[v").Append(id).Append("];[").Append(id).Append(":v]format=rgba");
+                    if(layer.Loop>0)graph.Append(",trim=start=").Append(N(layer.Phase(start)));
+                    graph.Append(",setpts=PTS-STARTPTS+").Append(N(Math.Max(0,layer.Start-start)))
+                        .Append("/TB,scale=eval=frame:w='max(2,round(").Append(width).Append("*").Append(factor)
+                        .Append("))':h='max(2,round(").Append(height).Append("*").Append(factor)
+                        .Append("))',setsar=1,pad=").Append(side).Append(":").Append(side)
+                        .Append(":(ow-iw)/2:(oh-ih)/2:color=black@0:eval=frame,rotate='").Append(angle)
+                        .Append("*PI/180':c=none[s").Append(id).Append("];[v").Append(id).Append("][s").Append(id)
+                        .Append("]overlay=x='round(W*").Append(layer.Coordinate(layer.X,layer.ToX,start,layer.PathX,k=>k.X))
+                        .Append("+(").Append(width).Append("-w)/2)':y='round(H*").Append(layer.Coordinate(layer.Y,layer.ToY,start,layer.PathY,k=>k.Y))
+                        .Append("+(").Append(height).Append("-h)/2)'").Append(enable);
                 }else{
                     args.AddRange(layer.ImageArgs());
                     string id=(++input).ToString(CultureInfo.InvariantCulture);
@@ -85,17 +180,36 @@ namespace kirakira.WPF.Services
                         .Append("/TB[img").Append(id).Append("];[img").Append(id).Append("][v").Append(id)
                         .Append("]scale2ref=w='max(1,round(iw*").Append(N(layer.Width)).Append("))':h=ow/mdar")
                         .Append("[s").Append(id).Append("][b").Append(id).Append("];[b").Append(id).Append("][s").Append(id)
-                        .Append("]overlay=x='round(W*").Append(layer.Coordinate(layer.X,layer.ToX,start))
-                        .Append(")':y='round(H*").Append(layer.Coordinate(layer.Y,layer.ToY,start)).Append(")'").Append(enable);
+                        .Append("]overlay=x='round(W*").Append(layer.Coordinate(layer.X,layer.ToX,start,layer.PathX,k=>k.X))
+                        .Append(")':y='round(H*").Append(layer.Coordinate(layer.Y,layer.ToY,start,layer.PathY,k=>k.Y)).Append(")'").Append(enable);
                 }
             }
-            if(layers.Any(l=>l.Vertical)){
+            if(layers.Any(l=>l.Vertical&&l.Follow)){
+                var mixOptions=layers.First(l=>l.Vertical&&l.Follow);
+                var tracked=layers.Where(l=>l.PathX!=null&&l.PathX.Length>0&&l.End>start&&l.Start<end).ToArray();
+                if((mixOptions.Camera==null&&tracked.Length>1)||original==null||original.Width*16<original.Height*9)
+                    throw new InvalidDataException("竖屏跟随需要横向画面及一个已跟踪的图层。请检查选段或取消跟随。");
+                var target=mixOptions.Camera!=null?mixOptions.Camera.AsLayer():tracked.Length==1?tracked[0]:new ClipLayer{
+                    Start=start,End=end,Width=0,PathX=mixOptions.CropCenters??
+                        throw new InvalidDataException("没有可用的自动取景路径，请先跟踪目标。")};
+                var x=mixOptions.Camera?.Expression(start,end)??target.Coordinate(target.X,target.ToX,start,target.PathX);
+                graph.Append(",crop=w=trunc(ih*9/32)*2:h=ih:x='clip(iw*(").Append(x).Append("+").Append(N(target.Width/2))
+                     .Append(")-ow/2,0,iw-ow)':y=0,scale=1080:1920,setsar=1");
+            }else if(layers.Any(l=>l.Vertical)){
                 graph.Append(",split[art][front];[art]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,setsar=1,boxblur=12:2,eq=brightness=-0.15,scale=1080:1920[back]")
                     .Append(";[front]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[fit];[back][fit]overlay=(W-w)/2:(H-h)/2:shortest=1");
             }
             graph.Append(fade).Append(",format=yuv420p[composed]");
             if(NeedsMix(layers,original))Mix(graph,args,ref input,layers,original,start,end,audioFade);
-            args.AddRange(new[]{"-filter_complex_threads","2","-filter_complex",graph.ToString(),"-map","[composed]"});
+            args.AddRange(new[]{"-filter_complex_threads","2"});
+            if(graph.Length>8000){
+                // A long motion curve can exceed the Windows command-line limit.
+                string script=scratch+".filters";
+                cleanup.Add(script);
+                File.WriteAllText(script,graph.ToString(),new UTF8Encoding(false));
+                args.AddRange(new[]{"-filter_complex_script",script});
+            }else args.AddRange(new[]{"-filter_complex",graph.ToString()});
+            args.AddRange(new[]{"-map","[composed]"});
         }
     }
 

@@ -12,6 +12,10 @@ namespace kirakira.WPF.Services
 
         private static readonly ILogger logger = Log.ForContext(typeof(BiliUploadSettings));
         private static bool autoUploadEnabled;
+        static volatile int speedLimit;
+        public static int LimitMiB { get=>speedLimit;set{speedLimit=Math.Max(0,Math.Min(100,value));Save();} }
+        static bool withoutIntro;
+        public static bool AllowMissingIntro { get=>withoutIntro; set{withoutIntro=value;Save();} }
         private static string videoTitleTemplate = DefaultVideoTitleTemplate;
         private static string FilePath => Path.Combine(AppContext.BaseDirectory, "BiliUploadSettings.json");
 
@@ -63,7 +67,7 @@ namespace kirakira.WPF.Services
             {
                 File.WriteAllText(FilePath, JsonConvert.SerializeObject(new Settings
                 {
-                    AutoUploadEnabled = autoUploadEnabled,
+                    LimitMiB=speedLimit, AutoUploadEnabled = autoUploadEnabled, AllowMissingIntro=withoutIntro,
                     VideoTitleTemplate = videoTitleTemplate,
                 }, Formatting.Indented));
             }
@@ -81,7 +85,7 @@ namespace kirakira.WPF.Services
                     var settings = JsonConvert.DeserializeObject<Settings>(text);
                     if (settings != null)
                     {
-                        autoUploadEnabled = settings.AutoUploadEnabled;
+                        speedLimit=Math.Max(0,Math.Min(100,settings.LimitMiB));autoUploadEnabled = settings.AutoUploadEnabled;withoutIntro=settings.AllowMissingIntro;
                         videoTitleTemplate = string.IsNullOrWhiteSpace(settings.VideoTitleTemplate)
                             ? DefaultVideoTitleTemplate
                             : settings.VideoTitleTemplate;
@@ -98,7 +102,9 @@ namespace kirakira.WPF.Services
 
         private sealed class Settings
         {
+            public int LimitMiB {get;set;}
             public bool AutoUploadEnabled { get; set; }
+            public bool AllowMissingIntro { get; set; }
             public string VideoTitleTemplate { get; set; } = DefaultVideoTitleTemplate;
         }
     }

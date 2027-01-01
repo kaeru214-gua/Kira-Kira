@@ -16,6 +16,13 @@ namespace kirakira.WPF.Services
     internal sealed class SpeakerProfile
     {
         public string Name="",Rgb="FFFFFF";
+        public string Room="",Words="",Title="",Tags="";
+        public CoverPlan? Template;
+        public string RecordingTitle(string anchor,string title,DateTimeOffset date){
+            var result=Title.Replace("{主播}",anchor).Replace("{日期}",date.ToString("yyyy年MM月dd日")).Replace("{标题}",title);
+            if(result.Length>80)throw new InvalidDataException("主播投稿模板生成的标题超过 80 字，请缩短。");
+            return result;
+        }
         public int Effect;
         public float[] Voice=Array.Empty<float>();
         public override string ToString()=>Name+(Voice.Length>0?" · 有声纹":" · 仅样式");
@@ -25,6 +32,10 @@ namespace kirakira.WPF.Services
                 throw new InvalidDataException("请填写 1～32 个字的名字，不要用临时编号、英文逗号或特殊符号。");
             if(!Regex.IsMatch(Rgb??"",@"\A[0-9A-F]{6}\z")||Effect<0||Effect>2)
                 throw new InvalidDataException("请检查字幕样式和应援色，例如 #56C4DF。");
+            if(Room==null||Room!=""&&!Regex.IsMatch(Room,@"\A[1-9][0-9]{0,11}\z")||Words==null||Words.Length>4096||
+                Title==null||Title.Length>80||Title.Any(char.IsControl)||Tags==null||Tags.Length>512||Tags.Any(char.IsControl))
+                throw new InvalidDataException("请核对房间号、标题和标签。");
+            if(Words!="")CaptionBook.DictionaryRule(Words);
             if(Voice==null||Voice.Length!=0&&(Voice.Length!=192||!(Math.Abs(Voice.Sum(x=>x*x)-1)<.02)))
                 throw new InvalidDataException("声纹数据不完整，请重新选取样本。");
         }
@@ -52,12 +63,17 @@ namespace kirakira.WPF.Services
                 return rows;
             }
         }
+        internal static SpeakerProfile? InRoom(string room){
+            if(string.IsNullOrWhiteSpace(room))return null;
+            return Read().FirstOrDefault(row=>row.Room==room);
+        }
         internal static void Edit(string? previous,SpeakerProfile? profile){
             lock(Sync){
                 var rows=Read().ToList();
                 if(previous!=null&&rows.RemoveAll(x=>x.Name==previous)!=1)throw new InvalidDataException("资料已变化，请重新选择。");
                 if(profile!=null){
                     profile.Validate();
+                    if(profile.Room!=""&&rows.Any(x=>x.Room==profile.Room))throw new InvalidDataException("该房间已有投稿资料，请编辑原资料。");
                     if(rows.Any(x=>x.Name.Equals(profile.Name,StringComparison.OrdinalIgnoreCase)))throw new InvalidDataException("已有同名资料，请从列表里选择后编辑。");
                     rows.Add(profile);
                 }

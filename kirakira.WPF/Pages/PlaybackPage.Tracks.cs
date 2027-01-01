@@ -34,7 +34,88 @@ namespace kirakira.WPF.Pages
         }
         void MoveSegment(object sender,RoutedEventArgs e){
             int i=Segments.SelectedIndex,j=i+int.Parse((string)((Button)sender).Tag);
-            if(exporting||i<0||j<0||j>=Segments.Items.Count)return;
+            OrderSegment(i,j);
+        }
+        Point partOrigin;
+        Segment? partDrag;
+        void PartDown(object sender,MouseButtonEventArgs e){
+            partOrigin=e.GetPosition(Segments);
+            partDrag=(ItemsControl.ContainerFromElement(Segments,e.OriginalSource as DependencyObject) as ListBoxItem)?.Content as Segment;
+        }
+        void PartMove(object sender,MouseEventArgs e){
+            if(exporting||partDrag==null||e.LeftButton!=MouseButtonState.Pressed)return;
+            var delta=e.GetPosition(Segments)-partOrigin;
+            if(Math.Abs(delta.Y)<SystemParameters.MinimumVerticalDragDistance && Math.Abs(delta.X)<SystemParameters.MinimumHorizontalDragDistance)return;
+            var part=partDrag;partDrag=null;
+            DragDrop.DoDragDrop(Segments,new DataObject(typeof(Segment),part),DragDropEffects.Move);
+        }
+        void PartOver(object sender,DragEventArgs e){
+            if(!e.Data.GetDataPresent(typeof(Segment)))return;
+            var y=e.GetPosition(Segments).Y;
+            if(y<16 || y>Segments.ActualHeight-16){
+                var pane=Segments.Template.FindName("PART_ScrollViewer",Segments) as ScrollViewer;
+                if(y<16)pane?.LineUp();else pane?.LineDown();
+            }
+            e.Effects=exporting?DragDropEffects.None:DragDropEffects.Move;e.Handled=true;
+        }
+        void PartDrop(object sender,DragEventArgs e){
+            if(!e.Data.GetDataPresent(typeof(Segment)) || e.Data.GetData(typeof(Segment)) is not Segment part)return;
+            var row=ItemsControl.ContainerFromElement(Segments,e.OriginalSource as DependencyObject) as ListBoxItem;
+            if(row!=null)OrderSegment(Segments.Items.IndexOf(part),Segments.ItemContainerGenerator.IndexFromContainer(row));
+            e.Handled=true;
+        }
+        void Ripple(object sender,RoutedEventArgs e){
+            if(exporting||!ValidRange()||!CommitOpenCue())return;
+            if(Segments.HasItems && Segments.SelectedIndex<0){ClipHint.Text="先选中列表中要剪的片段。";return;}
+            if(Segments.HasItems && Segments.Items.Count>1 && !Joining){ClipHint.Text="请先勾选「按列表顺序拼成一条」，避免改变其他片段的导出方式。";return;}
+            if(right-left<1.1){ClipHint.Text="片段太短，删除后两端需要各保留至少半秒。";return;}
+            var pane=new StackPanel();
+            pane.Children.Add(new TextBlock{Text=$"选段 {FineTime(left)} – {FineTime(right)}\n输入原片时间或秒数，删除中间部分，拼接两端。",TextWrapping=TextWrapping.Wrap});
+            double mid=cursor>left+.5&&cursor<right-.6?cursor:(left+right)/2;
+            TextBox Input(string title,double time){
+                pane.Children.Add(new TextBlock{Text=title,Margin=new Thickness(0,10,0,4)});
+                var box=new TextBox{Text=time.ToString("0.######")};pane.Children.Add(box);return box;
+            }
+            var start=Input("从这里删",Math.Max(left+.5,mid-.5));
+            var end=Input("到这里停",Math.Min(right-.5,mid+.5));
+            if(!EditorDialog("删去中段",pane,"删除并拼接"))return;
+            if(!Seconds(start.Text,out double a)||!Seconds(end.Text,out double b)||!SplitAround(a,b))
+                ClipHint.Text="请检查时间范围，两头各留至少半秒，列表最多 500 段。";
+        }
+        void SplitAtCursor(object sender,RoutedEventArgs e){
+            if(exporting||projectBusy||CameraBusy||editSession==null||!CommitOpenCue()||!ValidRange())return;
+            if(Segments.HasItems&&Segments.SelectedIndex<0){
+                ClipHint.Text="请先选中列表里的片段，或把新选段加入列表。";return;
+            }
+            if(!DivideSelection(cursor,cursor,true))
+                ClipHint.Text="请把播放头移到选段中间，左右各留至少半秒。列表最多 500 段。";
+        }
+        bool SplitAround(double a,double b)=>DivideSelection(a,b,false);
+        bool DivideSelection(double a,double b,bool split){
+            if(exporting||Segments.Items.Count>=500||!(a>=left+.5 && (split?b==a:b>a) && b<=right-.5))return false;
+            int index=Segments.SelectedIndex;
+            if(index<0 && Segments.HasItems)return false;
+            Checkpoint();
+            var before=new Segment{Start=left,End=a};
+            var after=new Segment{Start=b,End=right};
+            bool join=!split||Segments.Items.Count<2||Joining;
+            var fade=FadeParts.IsChecked;
+            if(split)previewPlayer?.SetPause(true);
+            Segments.SelectedIndex=-1;
+            if(index>=0)Segments.Items.RemoveAt(index);else index=0;
+            Segments.Items.Insert(index,before);Segments.Items.Insert(index+1,after);
+            JoinParts.IsChecked=join;FadeParts.IsChecked=fade;
+            Segments.SelectedIndex=split?index+1:index;Segments.ScrollIntoView(split?after:before);
+            if(editSession!=null){
+                before.UpdateImage(source.Path,editSession.Token);
+                after.UpdateImage(source.Path,editSession.Token);
+            }
+            UpdateOutput();Checkpoint();
+            ClipHint.Text=split?"已在播放头处切开，选中后半段。Ctrl+Z 撤销。":$"已去掉 {b-a:0.###} 秒，导出时两段自动接上。按 Ctrl+Z 撤销。";
+            return true;
+        }
+        void OrderSegment(int i,int j){
+            if(exporting||i==j||i<0||i>=Segments.Items.Count||j<0||j>=Segments.Items.Count)return;
             Checkpoint();
             bool join=Joining,fade=FadeParts.IsChecked==true;
             var seg=Segments.Items[i];
@@ -82,7 +163,7 @@ namespace kirakira.WPF.Pages
             }
             for(int i=0;i<n;i++){
                 var layer=(ClipLayer)LayerList.Items[i];
-                Row(i,(layer.Sound?"音频":layer.Zoom?"镜头":layer.Caption?"字幕":layer.ToX!=null?"移动贴纸":"贴纸")+"  ·  "+layer,
+                Row(i,(layer.Pinned?"已锁 · ":"")+(layer.Sound&&layer.Gain==0?"静音":layer.Sound?"音频":layer.Zoom?"镜头":layer.Mask?"遮挡":layer.Caption?"字幕":layer.ToX!=null?"移动贴纸":"贴纸")+"  ·  "+layer,
                     layer.Start,layer.End>0?layer.End:source.Duration,LayerList.SelectedItem==layer,layer.Caption);
             }
             if(comments)Row(n,"弹幕  ·  跟随原视频",0,source.Duration,false,true);
@@ -110,17 +191,28 @@ namespace kirakira.WPF.Pages
             laneGrip=LaneHit(p,out var item);
             if(item==null||!CommitOpenCue())return;
             Checkpoint();LayerList.SelectedItem=item;
+            if(item.Pinned){ClipHint.Text="已锁定位置。需要调整时，请先解锁。";return;}
             if(!LaneSurface.CaptureMouse())return;
             laneItem=item;laneSoundIn=item.SoundIn;laneX=p.X;laneFrom=item.Start;laneTo=item.End>0?item.End:source.Duration;
             previewPlayer?.SetPause(true);e.Handled=true;
         }
-        double Magnet(double time){
+        double Magnet(double time,bool trim=false){
             if(!Layers.Snap||(Keyboard.Modifiers&ModifierKeys.Shift)!=0)return time;
             double best=6*SpanSeconds/Math.Max(1,Track.ActualWidth),result=time;
             void Consider(double t){
                 double d=Math.Abs(t-time);if(d<best){best=d;result=t;}
             }
-            Consider(0);Consider(source.Duration);Consider(cursor);Consider(left);Consider(right);
+            Consider(0);Consider(source.Duration);
+            if(trim){Consider(dragHead);if(grip!=1)Consider(left);if(grip!=2)Consider(right);}
+            else{Consider(cursor);Consider(left);Consider(right);}
+            foreach(ClipLayer part in LayerList.Items){
+                if(part==laneItem||part.Book==null)continue;
+                foreach(var cue in part.Book.Lines){
+                    if(part.End>0&&part.Start+cue.Start>=part.End)continue;
+                    Consider(part.Start+cue.Start);
+                    if(part.End<=0||part.Start+cue.End<=part.End)Consider(part.Start+cue.End);
+                }
+            }
             foreach(ClipLayer item in LayerList.Items)if(item!=laneItem){Consider(item.Start);Consider(item.End);}
             foreach(Segment part in Segments.Items){Consider(part.Start);Consider(part.End);}
             return result;
@@ -164,11 +256,14 @@ namespace kirakira.WPF.Pages
             LayerFrom.Text=ClipLayer.N(item.Start);LayerUntil.Text=item.End>0?ClipLayer.N(item.End):"";
             SyncExtras(item);
             MotionTools.Visibility=item.Caption||item.Sound||item.Zoom?Visibility.Collapsed:Visibility.Visible;
+            KeyButton.Visibility=item.Mask||item.Caption?Visibility.Collapsed:Visibility.Visible;
+            KeyButton.Content=item.Motion.Length==0?"添加关键帧":$"关键帧 · {item.Motion.Length}";
+            TransformButton.Visibility=item.Mask?Visibility.Collapsed:Visibility.Visible;
             MotionButton.Content=Layers.EndEditor==item?"完成终点":item.ToX.HasValue?"修改终点":"设置终点";
             StopMotion.Visibility=item.ToX.HasValue?Visibility.Visible:Visibility.Collapsed;
         }
         void SetLayerTime(object sender,RoutedEventArgs e){
-            if(exporting||!(LayerList.SelectedItem is ClipLayer item))return;
+            if(exporting||!(LayerList.SelectedItem is ClipLayer item)||item.Pinned)return;
             double b=0;
             if(!Seconds(LayerFrom.Text,out var a)||(!string.IsNullOrWhiteSpace(LayerUntil.Text)&&
                 (!Seconds(LayerUntil.Text,out b)||b<=0))||(b==0?source.Duration:b)-a<.099999||b>source.Duration+.000001){
@@ -186,14 +281,40 @@ namespace kirakira.WPF.Pages
             Layers.Refresh(item);SelectLayer(this,null!);Checkpoint();
             ClipHint.Text=item.Caption?"字幕从新的开始时间计时。":"已更新显示时间。";
         }
+        System.Threading.CancellationTokenSource? trackingJob;
+        async void FollowTarget(object sender,RoutedEventArgs e){
+            if(trackingJob!=null){trackingJob.Cancel();return;}
+            if(exporting||editSession==null||projectBusy||LayerList.SelectedItem is not ClipLayer item||item.Pinned||item.Caption||item.Sound||item.Zoom)return;
+            if(item.Motion.Length>0){ClipHint.Text="请先取消手动移动，再进行画面跟踪。";return;}
+            if(!editingLocal||source.Dvr||LayerList.Items.Cast<ClipLayer>().Any(l=>l.Zoom)){
+                ClipHint.Text="跟踪需要本地视频和未放大的原画。";return;
+            }
+            var copy=item.Copy();string path=source.Path;
+            double aspect=Layers.Aspect;int rev=revision;
+            var button=(Button)sender;
+            using var job=System.Threading.CancellationTokenSource.CreateLinkedTokenSource(editSession.Token);
+            trackingJob=job;button.Content="取消跟踪";previewPlayer?.SetPause(true);
+            try{
+                var route=await System.Threading.Tasks.Task.Run(()=>ClipSync.Follow(path,copy,aspect,job.Token),job.Token);
+                job.Token.ThrowIfCancellationRequested();
+                if(exporting||projectBusy||revision!=rev||LayerList.SelectedItem!=item||item.Pinned||item.Start!=copy.Start||
+                    item.End!=copy.End||item.X!=copy.X||item.Y!=copy.Y||item.Width!=copy.Width||item.PathX!=copy.PathX||
+                    item.ToX!=copy.ToX||item.ToY!=copy.ToY){ClipHint.Text="图层已变动，未应用跟踪结果。";return;}
+                Checkpoint();Layers.EndEditor=null;
+                item.PathX=route.x;item.PathY=route.y;item.ToX=route.x.Last();item.ToY=route.y.Last();
+                Layers.Refresh(item);SelectLayer(this,null!);Seek(item.Start);Checkpoint();
+                ClipHint.Text="已按画面纹理跟踪，请回放核对。目标被挡或快速移动时可能偏离。";
+            }catch(Exception ex){ClipHint.Text=job.IsCancellationRequested?"已取消跟踪。":ex.Message;}
+            finally{trackingJob=null;button.Content="跟踪目标";}
+        }
         void EditMotion(object sender,RoutedEventArgs e){
-            if(exporting||!(LayerList.SelectedItem is ClipLayer item)||item.Caption||item.Sound||item.Zoom)return;
+            if(exporting||!(LayerList.SelectedItem is ClipLayer item)||item.Pinned||item.Caption||item.Sound||item.Zoom)return;
             previewPlayer?.SetPause(true);
             if(Layers.EndEditor==item){
                 Layers.EndEditor=null;Seek(item.Start);CenterOn(item.Start);ClipHint.Text="已记录终点，播放可查看移动效果。";
             }else{
                 if(item.End<=0)item.End=source.Duration;
-                item.ToX??=item.X;item.ToY??=item.Y;Layers.EndEditor=item;
+                item.PathX=item.PathY=null;item.ToX??=item.X;item.ToY??=item.Y;Layers.EndEditor=item;
                 var time=Math.Max(item.Start,item.End-.08);Seek(time);CenterOn(time);
                 ClipHint.Text="把贴纸拖到结束位置，再点「完成终点」。";
             }
@@ -201,7 +322,8 @@ namespace kirakira.WPF.Pages
         }
         void ClearMotion(object sender,RoutedEventArgs e){
             if(exporting||!(LayerList.SelectedItem is ClipLayer item))return;
-            item.ToX=item.ToY=null;Layers.EndEditor=null;Layers.Refresh(item);SelectLayer(this,null!);Checkpoint();
+            if(item.Pinned)return;
+            item.Motion=System.Array.Empty<ClipLayer.MotionKey>();item.PathX=item.PathY=null;item.EndScale=1;item.Angle=item.EndAngle=0;item.ToX=item.ToY=null;Layers.EndEditor=null;Layers.Refresh(item);SelectLayer(this,null!);Checkpoint();
         }
     }
 }

@@ -103,6 +103,10 @@ namespace kirakira.WPF.Pages
                     item.InputInfoText + "\n" + item.OutputInfoText;
             UpdateProgressUi(Session.Progress);
             AdjustProgressHeading();
+            if(VideoCompressService.Recognizing&&!Session.IsPaused){
+                ProgressFileName.Text="暂停 · 识别优先，完成后继续    "+Session.CurrentName;
+                PauseButton.IsEnabled=VideoCompressService.IsRunning&&!VideoCompressService.Repairing;
+            }
         }
 
         // ================= 添加 / 移除 =================

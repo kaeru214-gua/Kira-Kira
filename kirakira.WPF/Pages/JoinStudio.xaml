@@ -57,7 +57,7 @@
     <DockPanel>
      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
       <ComboBox DockPanel.Dock="Right" x:Name="Quality" SelectedIndex="0" Width="92" MinWidth="0" SelectionChanged="Resolution" AutomationProperties.Name="预览画质">
-       <ComboBoxItem Content="408p"/><ComboBoxItem Content="720p"/>
+       <ComboBoxItem Content="480p"/><ComboBoxItem Content="720p"/>
       </ComboBox>
       <TextBlock DockPanel.Dock="Right" Text="预览画质" Margin="8,0,6,0" Style="{StaticResource Muted}"/>
       <ComboBox DockPanel.Dock="Right" x:Name="Speed" Width="76" MinWidth="0" SelectedIndex="0" ToolTip="预览倍速" AutomationProperties.Name="预览倍速" SelectionChanged="Resolution">

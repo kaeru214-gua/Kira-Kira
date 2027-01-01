@@ -1,4 +1,5 @@
-﻿using System;
+using System.Linq;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
@@ -117,6 +118,11 @@ namespace kirakira.WPF.Services
                 Failure="";
                 var version=GitHubReleaseService.NormalizeTag(info.TagName);
                 if(!Version.TryParse(version,out _)||info.DownloadUrl!="https://github.com/kaeru214-gua/Kira-Kira/releases/download/"+info.TagName+"/kirakira-Setup-"+version+".exe")throw new InvalidDataException("安装包地址与发布版本不符");
+                foreach(var disk in new[]{Path.GetTempPath(),AppContext.BaseDirectory}.Select(x=>new DriveInfo(Path.GetPathRoot(x)))){
+                    if(disk.DriveType==DriveType.Fixed && disk.AvailableFreeSpace<Math.Max(0L,info.DownloadSize)+128L*1024*1024){
+                        Failure="更新空间不足，请释放 "+disk.Name+" 的空间后重试。";return false;
+                    }
+                }
                 var tempRoot=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"kirakiraUpdate",Guid.NewGuid().ToString("N"))).FullName;
                 var setupPath=Path.Combine(tempRoot,"kirakira-Setup.exe");
                 await Fetch(info.DownloadUrl,setupPath,info.Digest,progress,info.DownloadSize);

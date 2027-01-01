@@ -1,3 +1,9 @@
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Controls;
+using CliWrap;
+using CliWrap.Buffered;
 ﻿using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows;
@@ -19,11 +25,108 @@ namespace kirakira.WPF.Pages
         {
             this.InitializeComponent();
             SizeChanged+=(_,e)=>RecordTools.Columns=CutTools.Columns=e.NewSize.Width<640?1:2;
-            boardTimer.Tick+=(_,__)=>RefreshBoard();
+            boardTimer.Tick+=(_,__)=>{RefreshBoard();SampleMemory();};
             this.Loaded += (s, e) => {AttachCompressionPanel();RefreshBoard();boardTimer.Start();};
-            this.Unloaded += (s, e) => {boardTimer.Stop();DetachCompressionPanel();};
+            this.Unloaded += (s, e) => {boardTimer.Stop();audit?.Cancel();DetachCompressionPanel();};
         }
 
+        void Report(string message){ReportHint.Visibility=Visibility.Visible;ReportHint.Text=message;}
+        async void CheckDraftPosts(object sender,RoutedEventArgs e){
+            try{await PlaybackPage.ReviewQueue(Window.GetWindow(this));}
+            catch(Exception ex){Report("无法读取待恢复稿件 · "+ex.Message);}
+        }
+        async void ShowSessions(object sender,RoutedEventArgs e){
+            try{
+                var items=await Task.Run(UploadHistoryStore.Recent);
+                if(!IsLoaded)return;
+                var dialog=new Window{Owner=Window.GetWindow(this),Title="场次与投稿记录",Width=Math.Min(740,SystemParameters.WorkArea.Width-50),
+                    Height=Math.Min(580,SystemParameters.WorkArea.Height-50),ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+                dialog.SetResourceReference(BackgroundProperty,"MacCardBrush");dialog.SetResourceReference(ForegroundProperty,"MacTextPrimaryBrush");
+                var panel=new DockPanel{Margin=new Thickness(18)};
+                var tip=new TextBlock{TextWrapping=TextWrapping.Wrap,Text="最近 300 场，显示有记录的处理步骤。投稿待复核时会保留原片。结果不明时请先到创作中心核实，确认没有稿件后再手动投稿。",Margin=new Thickness(0,0,0,9)};
+                DockPanel.SetDock(tip,Dock.Top);panel.Children.Add(tip);
+                var filter=new TextBox{ToolTip="搜索标题、BV 号或处理状态",Margin=new Thickness(0,0,0,10)};
+                DockPanel.SetDock(filter,Dock.Top);panel.Children.Add(filter);
+                var problems=new CheckBox{Content="仅看待核实、失败和退回",Margin=new Thickness(0,0,0,8)};
+                DockPanel.SetDock(problems,Dock.Top);panel.Children.Add(problems);
+                var list=new ListBox{ItemsSource=items.Select(x=>x.ToString()).ToArray()};
+                if(items.Length==0)tip.Text="暂无记录。后续处理的场次会显示在这里。";
+                void Search(){
+                    list.ItemsSource=items.Where(r=>problems.IsChecked!=true||r.Pending||r.Aid>0&&!r.Checked||r.Status.Contains("失败")||r.Status.Contains("退回")||r.Status.Contains("未通过"))
+                        .Select(x=>x.ToString()).Where(x=>x.IndexOf(filter.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0).ToArray();
+                }
+                filter.TextChanged+=(_,__)=>Search();problems.Click+=(_,__)=>Search();
+                panel.Children.Add(list);dialog.Content=panel;dialog.ShowDialog();
+            }catch(Exception ex){Report("无法读取本机场次记录 · "+ex.Message);}
+        }
+        // No paths, titles, account IDs, free-form exceptions or request bodies in reports.
+        internal static string ReportRow(UploadHistoryStore.Receipt row){
+            string Stage(string value){
+                if(string.IsNullOrWhiteSpace(value))return "无记录";
+                if(value.Contains("失败")||value.Contains("未通过")||value.Contains("异常"))return "失败";
+                if(value.Contains("等待")||value.Contains("待核")||value.Contains("重试"))return "待处理";
+                if(value.Contains("取消"))return "取消";
+                return "有记录";
+            }
+            string upload=row.Checked?"已复核":row.Pending||row.Aid>0?"待核实":Stage(row.Status);
+            return $"{row.Updated:MM-dd HH:mm}  录制 {Stage(row.Recording)}  转封装 {Stage(row.Remux)}  压制 {Stage(row.Compression)}  投稿 {upload}  归档 {Stage(row.Archive)}";
+        }
+        async void SaveReport(object sender,RoutedEventArgs e){
+            var dialog=new Microsoft.Win32.SaveFileDialog{FileName="KiraKira-故障报告.txt",Filter="文本文件|*.txt"};
+            if(dialog.ShowDialog(Window.GetWindow(this))!=true)return;
+            try{
+                string file=dialog.FileName;
+                await Task.Run(()=>{
+                    var rows=UploadHistoryStore.Recent();
+                    var info=new[]{
+                        "KiraKira "+typeof(ToolboxHomePage).Assembly.GetName().Version,
+                        "系统 "+Environment.OSVersion.Version+" · "+(Environment.Is64BitProcess?64:32)+" 位进程 · "+Environment.ProcessorCount+" 个逻辑处理器",
+                        "录制模式 "+RecordingModeSettings.AutoRecordEnabled+" · 自动投稿 "+BiliUploadSettings.AutoUploadEnabled,
+                        "模型安装 "+string.Join(" / ",Enumerable.Range(0,5).Select(i=>ModelDepot.Installed(i)?"有":"无")),
+                        "最近场次 "+rows.Length+" · 待核实 "+rows.Count(x=>x.Pending||x.Aid>0&&!x.Checked)+" · 上传失败 "+rows.Count(x=>x.Status.Contains("失败"))+
+                        " · 转封装或弹幕失败 "+rows.Count(x=>x.Remux.Contains("失败")),
+                        "未收录账号、路径、视频、标题、字幕和原始日志。"};
+                    var events=rows.OrderByDescending(row=>row.Updated).Take(30).Select(ReportRow);
+                    File.WriteAllLines(file,info.Concat(new[]{"近期场次处理摘要（最多 30 条）"}).Concat(events),System.Text.Encoding.UTF8);
+                });Report("故障报告已保存到本机。");
+            }catch(Exception ex){Report("未能保存 · "+ex.Message);}
+        }
+        CancellationTokenSource? audit;
+        async void AuditFile(object sender,RoutedEventArgs e){
+            if(audit!=null){audit.Cancel();return;}
+            var dlg=new Microsoft.Win32.OpenFileDialog{Title="选择需要抽查的录播",Filter="视频|*.mp4;*.mkv;*.flv;*.ts;*.mov;*.webm"};
+            if(dlg.ShowDialog(Window.GetWindow(this))!=true)return;
+            using var job=new CancellationTokenSource(TimeSpan.FromMinutes(3));
+            audit=job;AuditButton.Content="取消检查";Report("正在抽查视频，不会修改原文件…");
+            try{string file=dlg.FileName;Report(await Task.Run(()=>Audit(file,job.Token),job.Token));}
+            catch(Exception ex){Report(job.IsCancellationRequested?"检查取消或超时。":ex.Message);}
+            finally{audit=null;AuditButton.Content="检查录播";}
+        }
+        internal static async Task<string> Audit(string file,CancellationToken token){
+            var info=MediaProbe.Probe(file);
+            if(info==null||info.Width<=0||info.DurationSec<=0)return "无法读取视频轨或时长，请检查文件是否损坏。";
+            var messages=new System.Collections.Generic.List<string>();
+            bool audio=!string.IsNullOrEmpty(info.AudioCodec);
+            if(!audio)messages.Add("缺少音轨");
+            foreach(double at in new[]{0,Math.Max(0,info.DurationSec/2-4),Math.Max(0,info.DurationSec-8)}.Distinct()){
+                token.ThrowIfCancellationRequested();
+                var args=new System.Collections.Generic.List<string>{"-nostdin","-hide_banner","-nostats","-progress","pipe:1","-v","info","-xerror","-threads","2","-ss",ClipLayer.N(at),"-i",file,"-t","8","-vf","scale=256:-2,blackdetect=d=2:pix_th=0.1"};
+                if(audio)args.AddRange(new[]{"-af","silencedetect=noise=-55dB:d=3"});
+                args.AddRange(new[]{"-f","null","-"});
+                var result=await Cli.Wrap(VideoCompressService.FfmpegPath).WithArguments(args).WithValidation(CommandResultValidation.None).ExecuteBufferedAsync(token).ConfigureAwait(false);
+                string label=TimeSpan.FromSeconds(at).ToString(@"hh\:mm\:ss")+" 附近";
+                if(result.ExitCode!=0||result.StandardError.Contains("Output file is empty"))messages.Add(label+"解码异常");
+                else{
+                    var progress=System.Text.RegularExpressions.Regex.Matches(result.StandardOutput,@"(?m)^out_time_us=(\d+)");
+                    double expected=Math.Min(8,info.DurationSec-at);
+                    if(progress.Count>0&&long.TryParse(progress[progress.Count-1].Groups[1].Value,out var us)&&
+                       expected>2&&us/1000000d<expected-1.25)messages.Add(label+"解码提前结束，可能中断");
+                }
+                if(result.StandardError.Contains("black_start:"))messages.Add(label+"黑屏");
+                if(result.StandardError.Contains("silence_start:"))messages.Add(label+"无声");
+            }
+            return (messages.Count==0?"抽查未发现异常":string.Join(" · ",messages))+"。仅抽查首、中、尾各最多 8 秒。";
+        }
         readonly DispatcherTimer boardTimer=new DispatcherTimer {Interval=TimeSpan.FromSeconds(1)};
         int postRevision=-1;
         bool refreshingPosts;
@@ -52,6 +155,84 @@ namespace kirakira.WPF.Pages
             try{PlaybackPage.ForgetPost(path);}
             catch(Exception ex){MessageBox.Show("移除失败。"+ex.Message);}
             pendingPosts=Array.Empty<TaskBoard.Row>();postRevision=-1;RefreshBoard();
+        }
+        void LocateResult(object sender,RoutedEventArgs e){
+            if(sender is not FrameworkElement {DataContext:TaskBoard.Row {FilePath:string file}})return;
+            try{
+                if(!File.Exists(file)||file.Contains("\"")){Report("成片已移动或删除。");return;}
+                System.Diagnostics.Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),"/select,\""+Path.GetFullPath(file)+"\"");
+            }catch(Exception){Report("无法打开文件所在目录。");}
+        }
+        static string CurrentResources(){
+            string result="可用内存 "+LocalInference.FreeMemory()+" MiB";
+            try{
+                string tool=Path.Combine(Environment.SystemDirectory,"nvidia-smi.exe");
+                if(!File.Exists(tool))return result;
+                using var proc=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(tool,"--query-gpu=memory.used,memory.total --format=csv,noheader,nounits"){
+                    UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true});
+                if(proc==null)return result;
+                if(!proc.WaitForExit(3000)){try{proc.Kill();}catch(Exception){}return result;}
+                foreach(var line in proc.StandardOutput.ReadToEnd().Split('\n')){
+                    var pair=line.Split(',');
+                    if(pair.Length==2&&int.TryParse(pair[0],out var used)&&int.TryParse(pair[1],out var total))
+                        result+=$"   ·   显存已用 {used} / {total} MiB"+(total-used<512?"   ·   建议关闭其他预览":"");
+                }
+            }catch(Exception){}
+            return result;
+        }
+        bool sampling;
+        DateTime nextSample,nextReceiptRead;
+        string receiptNotice="";
+        async void SampleMemory(){
+            if(!IsVisible||sampling||DateTime.UtcNow<nextSample)return;
+            sampling=true;
+            try{
+                string memory=await Task.Run(CurrentResources);
+                if(DateTime.UtcNow>=nextReceiptRead){
+                    nextReceiptRead=DateTime.UtcNow.AddMinutes(2);
+                    int issues=await Task.Run(()=>UploadHistoryStore.Recent().Count(r=>r.Status.Contains("退回")||r.Status.Contains("未通过")));
+                    receiptNotice=issues==0?"":$"   ·   {issues} 条投稿异常，请查看场次与投稿记录";
+                }
+                LiveResources.Text=memory+receiptNotice;
+            }
+            catch(Exception){LiveResources.Text="未能读取资源占用";}
+            finally{nextSample=DateTime.UtcNow.AddSeconds(10);sampling=false;}
+        }
+        void ConfigureKeys(object sender,RoutedEventArgs e)=>GlobalKeys.Current?.Configure();
+        void ViewPost(object sender,RoutedEventArgs e){
+            if(sender is not FrameworkElement{DataContext:TaskBoard.Row{BV:string code}}||
+                !System.Text.RegularExpressions.Regex.IsMatch(code,@"\ABV[A-Za-z0-9]{10}\z"))return;
+            try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.bilibili.com/video/"+code){UseShellExecute=true});}
+            catch{Report("无法打开浏览器，稿件号为 "+code);}
+        }
+        internal static string EncoderTest(){
+            if(!File.Exists(VideoCompressService.FfmpegPath))return "缺少 FFmpeg";
+            using var test=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(VideoCompressService.FfmpegPath,
+                "-hide_banner -nostdin -v error -f lavfi -i color=s=64x64:d=0.2 -frames:v 1 -threads 1 -c:v libx264 -f null -"){
+                CreateNoWindow=true,UseShellExecute=false});
+            if(test==null)return "编码器未启动";
+            if(!test.WaitForExit(7000)){try{test.Kill();}catch(Exception){}return "编码器超时";}
+            return test.ExitCode==0?"H.264 软件编码测试通过":"H.264 编码测试失败";
+        }
+        async void HealthCheck(object sender,RoutedEventArgs e){
+            var button=(Button)sender;button.IsEnabled=false;
+            try{
+                var account=BiliUploadService.LoginStatus(UserSessionStore.Load());
+                var report=await Task.Run(()=>{
+                    string Free(string path){
+                        try{return (new DriveInfo(Path.GetPathRoot(path)).AvailableFreeSpace/1073741824d).ToString("0.0")+" GiB";}
+                        catch{return "未知";}
+                    }
+                    string dir=RecordingModeSettings.RecordingDirectory??"";
+                    return "临时盘剩余 "+Free(Path.GetTempPath())+"   ·   "+
+                        (Directory.Exists(dir)?"录制盘剩余 "+Free(dir):"未找到录制目录")+"   ·   "+EncoderTest()+"\n"+
+                        CurrentResources()+"\n"+string.Join("   ·   ",Enumerable.Range(0,Math.Min(ModelDepot.Titles.Length,5))
+                            .Select(i=>ModelDepot.Titles[i].Split(' ')[0]+(ModelDepot.Installed(i)?"已安装":"未安装")));
+                });
+                report+="\n"+await account;
+                Report(report);
+            }catch(Exception ex){Report("检查失败 · "+ex.Message);}
+            finally{button.IsEnabled=true;}
         }
         private void RefreshBoard()
         {

@@ -86,7 +86,7 @@
       <StackPanel Orientation="Horizontal" Margin="4,1,6,1">
       <TextBlock Text="画质" VerticalAlignment="Center" Margin="0,0,5,0"/>
       <ComboBox Name="PreviewQuality" Width="98" SelectedIndex="0" SelectionChanged="PreviewChanged">
-       <ComboBoxItem Content="408p"/><ComboBoxItem Content="720p"/>
+       <ComboBoxItem Content="480p"/><ComboBoxItem Content="720p"/>
       </ComboBox>
       </StackPanel>
       <StackPanel Orientation="Horizontal" Margin="4,1,0,1">
@@ -112,7 +112,7 @@
       <DockPanel><ComboBox Name="Kind" Width="90" DockPanel.Dock="Left" Margin="0,0,5,0"/><TextBox Name="Track" VerticalContentAlignment="Center"/></DockPanel>
       <TextBlock Margin="0,5,0,2">表演者（多人用顿号分隔）</TextBlock>
       <TextBox Name="Performers" MinHeight="30"/>
-      <CheckBox Name="KeepCaptions" Margin="0,5" Content="原画已有歌词，直接使用切片"/>
+      <CheckBox Name="KeepCaptions" Margin="0,5" Content="保留原画歌词，仍匹配但不叠字" ToolTip="匹配结果留作备用。取消勾选可预览并使用新字幕。"/>
       <Expander Name="Roles" Header="逐句核对歌手">
        <StackPanel>
         <TextBlock TextWrapping="Wrap">只修改时间后的名称。可填贝拉、嘉然、乃琳或合唱。</TextBlock>
@@ -124,7 +124,14 @@
       <UniformGrid Columns="2" Margin="0,5"><TextBox Name="Begin" Margin="0,0,5,0" ToolTip="片段开始时间"/><TextBox Name="Finish" ToolTip="片段结束时间"/></UniformGrid>
       <Button Click="FineEdit" Style="{StaticResource MacAccentButtonStyle}" Padding="10,6" Margin="0,0,0,5" Content="时间轴微调  ·  波形与歌词"/>
       <TextBlock Text="按当前起止点打开，自动带入歌舞字幕。微调后在编辑器内导出或投稿。" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,0,0,6"/>
-      <UniformGrid Columns="3"><Button Click="LocalExport">另存片段</Button><Button Click="Recheck">重新识别</Button><Button Click="EditSongCover">封面模板</Button></UniformGrid>
+      <UniformGrid Columns="2">
+       <Button Click="ListenAgain" ToolTip="重新从声音识别歌名，忽略旧结果。只更新候选曲名，不替换字幕。">重新听歌</Button>
+       <Button Click="Recheck" ToolTip="按曲名和歌手匹配。10 分钟内的片段匹配不足一半时尝试分段复听，可能需要几分钟。无结果保留原字幕。">匹配歌词</Button>
+       <Button Click="GradeSheet" ToolTip="查看最近一次匹配的逐句时间和待复核行">对齐检查</Button>
+       <Button Click="MatchLocal" ToolTip="选择自己准备的 LRC 或 TXT。多选时可以对比版本，或按文件名顺序匹配串烧。">本地歌词 / 串烧</Button>
+       <Button Click="SaveCorrection" ToolTip="记住本机同一录播同一选段的曲名，保存到本机，清理识别缓存不影响校正。清空曲名后再点可撤销。">记住曲名</Button>
+       <Button Click="LocalExport">另存片段</Button><Button Click="EditSongCover">封面模板</Button>
+      </UniformGrid>
       <Border Background="{DynamicResource MacSeparatorBrush}" Height="1" Margin="0,12,0,10"/>
       <TextBlock Text="字幕" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,5"/>
       <UniformGrid Columns="3"><Button Click="ImportAss">导入字幕</Button><Button Click="TemplateMenu" ToolTip="套用 ASS 样式及首行特效，保留本曲歌词和时间">字幕模板</Button><Button Click="SeeAss" Name="Ass" ToolTip="打开字幕文件">打开字幕</Button></UniformGrid>

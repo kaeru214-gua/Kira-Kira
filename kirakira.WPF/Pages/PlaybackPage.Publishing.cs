@@ -16,7 +16,11 @@ namespace kirakira.WPF.Pages
     public partial class PlaybackPage
     {
         void PortraitChange(object sender,RoutedEventArgs e){
-            PortraitHint.Visibility=Portrait.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+            if(UsingCamera&&LayerList.Items.Cast<ClipLayer>().Any(l=>l.Zoom)){
+                FollowPortrait.IsChecked=false;
+                ClipHint.Text="请先移除局部放大，再开启镜头跟踪。";
+            }
+            RestoreCamera(cameraPath);
             Checkpoint();UpdateOutput();
         }
         void ScheduleChange(object sender,RoutedEventArgs e){
@@ -84,7 +88,7 @@ namespace kirakira.WPF.Pages
                 if(!EditorDialog("挑选封面帧",panel,"使用此帧")||id!=revision||session!=editSession||exporting)return;
                 var frame=await Task.Run(()=>ClipFrame(input.Path,times[index],token,1280,720),token)??throw new IOException("读取高清帧失败。");
                 if(id!=revision||session!=editSession||exporting)return;
-                var plan=CoverPlan.Load(songEdit==null?CoverScope.Clip:CoverScope.Song);
+                var plan=ProjectDesign();
                 if(use.IsChecked==true&&plan.Mode!=0){
                     Directory.CreateDirectory(dir);
                     string path=Path.Combine(dir,"choice.jpg");
@@ -144,7 +148,7 @@ namespace kirakira.WPF.Pages
                         Verify();receipt.Pending=true;Remember(receiptPath,receipt);
                     });
                 if(string.IsNullOrWhiteSpace(bv))throw new InvalidDataException("投稿结果未知。");
-                receipt.Bvid=bv;receipt.Pending=false;Remember(receiptPath,receipt);
+                receipt.Bvid=bv;receipt.Pending=false;Remember(receiptPath,receipt);RememberCuts(receipt,true);
                 retire=true;board.End("完成 · "+bv);
             }catch(OperationCanceledException)when(job.IsCancellationRequested){retire=true;board.End("已取消定时，保留导出文件");}
             catch(Exception ex){board.End(receipt.Pending||!string.IsNullOrEmpty(receipt.Bvid)?"投稿结果待核实，请先核对创作中心。":"定时投稿失败 · "+ex.Message);}

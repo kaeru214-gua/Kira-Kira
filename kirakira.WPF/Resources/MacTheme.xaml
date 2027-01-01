@@ -872,4 +872,26 @@
         </Style.Triggers>
     </Style>
     <Style TargetType="ScrollBar" BasedOn="{StaticResource SlimBar}"/>
+    <DataTemplate x:Key="PostingEntryRow">
+        <Grid Margin="6,6">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="118"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Border VerticalAlignment="Top" CornerRadius="6" Padding="7,4" Margin="0,0,12,0" Background="{DynamicResource MacAccentSoftBrush}">
+                <TextBlock Text="{Binding State}" Foreground="{DynamicResource MacAccentTextBrush}" TextAlignment="Center" FontWeight="SemiBold" FontSize="12"/>
+            </Border>
+            <StackPanel Grid.Column="1">
+                <TextBlock Text="{Binding Text}" TextWrapping="Wrap" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
+                <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" FontSize="12">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Hint}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                <DataTrigger Binding="{Binding Hint}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <ProgressBar Visibility="{Binding Meter}" Value="{Binding Percent,Mode=OneWay}" Maximum="100" Margin="0,6,0,0" Style="{StaticResource MacProgressBarStyle}"/>
+            </StackPanel>
+        </Grid>
+    </DataTemplate>
 </ResourceDictionary>

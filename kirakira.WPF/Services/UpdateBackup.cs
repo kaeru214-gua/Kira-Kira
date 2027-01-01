@@ -22,11 +22,13 @@ namespace kirakira.WPF.Services
         internal static void Prepare(string temp,string app,IRecorder? recorder)
         {
             if(recorder==null)throw new InvalidDataException("录播服务尚未就绪，无法备份设置");
-            recorder.SaveConfig();
-            RoomLists.Backup(recorder);
             var profile=Path.GetDirectoryName(recorder.Config.ConfigPathOverride??"");
             if(string.IsNullOrEmpty(profile))profile=new WorkDirectoryLoader().Read().Path;
             if(string.IsNullOrEmpty(profile))throw new InvalidDataException("无法定位配置目录，已暂停安装");
+            CheckData(app,profile!);
+            recorder.SaveConfig();
+            RoomLists.Backup(recorder);
+            CheckData(app,profile!);
             Capture(app,profile!,Snapshot);
             // Inno Setup rolls back its own installation. Keep the previous client binaries
             // separately in case setup was interrupted after replacing part of the client.
@@ -40,6 +42,30 @@ namespace kirakira.WPF.Services
                     File.Copy(file,Path.Combine(fallback,name));
             }
             if(!File.Exists(Path.Combine(fallback,"kirakira.WPF.exe")))throw new InvalidDataException("未找到原程序，已暂停更新");
+        }
+
+        internal static void CheckData(string app,string profile){
+            foreach(string name in Preferences.Concat(ProfileFiles)){
+                var file=Path.Combine(Preferences.Contains(name)?app:profile,name);
+                if(!File.Exists(file))continue;
+                try{
+                    if(new FileInfo(file).Length>32*1024*1024)throw new InvalidDataException();
+                    using var input=File.OpenText(file);
+                    using var reader=new JsonTextReader(input){MaxDepth=96,DateParseHandling=DateParseHandling.None};
+                    var obj=Newtonsoft.Json.Linq.JObject.Load(reader);
+                    if(reader.Read())throw new InvalidDataException();
+                    Newtonsoft.Json.Linq.JToken? Get(string k)=>obj.GetValue(k,StringComparison.OrdinalIgnoreCase);
+                    if(name=="path.json"&&!Path.IsPathRooted((string?)Get("Path")??""))throw new InvalidDataException();
+                    if(name=="config.json"){
+                        int version=(int?)Get("version")??0;
+                        if(version<1||version>3)throw new InvalidDataException();
+                        if(version==3&&Get("rooms") is Newtonsoft.Json.Linq.JToken rooms&&rooms.Type!=Newtonsoft.Json.Linq.JTokenType.Array)
+                            throw new InvalidDataException();
+                    }
+                }catch(Exception e)when(e is IOException||e is InvalidDataException||e is JsonException||e is UnauthorizedAccessException||e is ArgumentException||e is OverflowException||e is FormatException||e is InvalidCastException){
+                    throw new InvalidDataException("更新前检查未通过，"+name+" 无法读取或版本不兼容。已保留原设置，请检查配置再更新。");
+                }
+            }
         }
 
         internal static void Capture(string app,string profile,string destination)

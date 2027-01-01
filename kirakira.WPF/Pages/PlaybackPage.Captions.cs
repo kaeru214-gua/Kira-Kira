@@ -25,7 +25,7 @@ namespace kirakira.WPF.Pages
 
         void OpenCaptions(object sender,RoutedEventArgs e){
             if(exporting||editSession==null||source.Duration<=0){ClipHint.Text="请先打开视频。";return;}
-            OptionsScroll.Visibility=Visibility.Collapsed;
+            IndicateStep("text");OptionsScroll.Visibility=Visibility.Collapsed;
             CaptionPane.Visibility=Visibility.Visible;
             if(ProfileList.Items.Count==0)ReloadProfiles();
             if(!wordsLoaded){
@@ -42,7 +42,7 @@ namespace kirakira.WPF.Pages
             CaptionStatus.Text="";
         }
         void CloseCaptions(object sender,RoutedEventArgs e){
-            if(CommitOpenCue())HideCaptionPane();
+            if(CommitOpenCue()){HideCaptionPane();IndicateStep("range");}
         }
         void ClearCueSelection(){
             cueBusy=true;cueLayer=null;cueIndex=-1;cueDirty=false;
@@ -115,6 +115,48 @@ namespace kirakira.WPF.Pages
             if(play){cueStop=until;previewPlayer?.Play();}
         }
         double? cueStop;
+        void CutDialogue(object sender,RoutedEventArgs e){
+            if(exporting||!CommitOpenCue()||cueLayer?.Book==null)return;
+            var book=cueLayer.Book;
+            var list=new ListBox{MaxHeight=335,SelectionMode=SelectionMode.Extended,Style=(Style)Clips.FindResource("EditList")};
+            for(int i=0;i<book.Lines.Length;i++){
+                var row=book.Lines[i];
+                list.Items.Add(new ListBoxItem{Content=FineTime(cueLayer.Start+row.Start)+"   "+row,Tag=i,ToolTip=row.Text});
+            }
+            list.SelectedIndex=cueIndex;list.ScrollIntoView(list.SelectedItem);
+            var panel=new StackPanel();
+            panel.Children.Add(new TextBlock{Text="按住 Ctrl 多选，按住 Shift 连选。相邻台词会合成一段。",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,8)});
+            panel.Children.Add(list);
+            if(!EditorDialog("按台词剪辑",panel,"加入片段")||list.SelectedItems.Count==0)return;
+            var ranges=new List<Segment>();
+            double limit=cueLayer.End>0?Math.Min(cueLayer.End,source.Duration):source.Duration;
+            foreach(int i in list.SelectedItems.Cast<ListBoxItem>().Select(x=>(int)x.Tag).OrderBy(x=>x)){
+                var row=book.Lines[i];
+                double a=cueLayer.Start+row.Start,b=Math.Min(limit,cueLayer.Start+row.End);
+                if(b<=a)continue;
+                var previous=ranges.LastOrDefault();
+                if(previous!=null && a-previous.End<=.2)previous.End=Math.Max(previous.End,b);
+                else ranges.Add(new Segment{Start=a,End=b});
+            }
+            foreach(var r in ranges){
+                r.Start=Math.Max(0,r.Start-.1);r.End=Math.Min(limit,Math.Max(r.End+.1,r.Start+.5));
+            }
+            ranges.RemoveAll(r=>r.End-r.Start<.5||Segments.Items.Cast<Segment>().Any(s=>s.Start==r.Start&&s.End==r.End));
+            if(ranges.Count==0||ranges.Count+Segments.Items.Count>500){CaptionStatus.Text="所选台词已添加、太短或超出片段数量上限。";return;}
+            AppendRanges(ranges);
+            HideCaptionPane();
+            ClipHint.Text=$"已按台词加入 {ranges.Count} 段，可微调起止点。";
+        }
+        void AppendRanges(List<Segment> ranges){
+            Checkpoint();Segments.SelectedIndex=-1;
+            bool empty=!Segments.HasItems;
+            foreach(var r in ranges){
+                Segments.Items.Add(r);
+                if(editSession!=null)r.UpdateImage(source.Path,editSession.Token);
+            }
+            if(empty && ranges.Count>1)JoinParts.IsChecked=true;
+            UpdateOutput();Checkpoint();
+        }
         void ListenCue(object sender,RoutedEventArgs e){if(CommitOpenCue())FocusCue(true);}
         void SaveCue(object sender,RoutedEventArgs e){if(CommitOpenCue())FocusCue(false);}
 
@@ -141,6 +183,10 @@ namespace kirakira.WPF.Pages
                 double origin=Math.Min(layer.Start,start);
                 foreach(var c in book.Lines)c.Start+=layer.Start-origin;
                 foreach(var c in book.Lines)c.End+=layer.Start-origin;
+                if(layer.Pinned&&(Math.Abs(start-layer.Start-line.Start)>.00001||Math.Abs(end-layer.Start-line.End)>.00001)){
+                    CueWarning.Text="字幕时间已锁定，请先解锁。";return false;
+                }
+                if(line.Text!=CueText.Text.Trim().Replace("\r","")||Math.Abs((end-start)-(line.End-line.Start))>.001)line.GlyphEndsMs=null;
                 line.Start=start-origin;line.End=end-origin;line.Text=CueText.Text.Trim().Replace("\r","");
                 if(line.Text==line.Alternative)line.Alternative="";
                 if(line.Speaker!=CueSpeaker.Text.Trim()){line.Ink="";line.Effect=0;}
@@ -162,7 +208,8 @@ namespace kirakira.WPF.Pages
             ReplaceBook(next,cueIndex);
         }
         void CreateTrack(CaptionBook book,double start,double end,ClipLayer? original=null,bool focus=true){
-            var layer=new ClipLayer{FileName=CaptionBook.Id,Book=book,Ass=book.Ass(),X=original?.X??0,Y=original?.Y??0,Width=1,Start=start,End=end};
+            if(original==null&&templateText!=null)ApplyTemplateText(book,templateText);
+            var layer=new ClipLayer{FileName=CaptionBook.Id,Book=book,Ass=book.Ass(),X=original?.X??templateText?.X??0,Y=original?.Y??templateText?.Y??0,Width=1,Start=start,End=end};
             Checkpoint();
             if(original!=null)RemoveLayer(original);
             Layers.Add(layer);LayerList.Items.Add(layer);
@@ -204,6 +251,35 @@ namespace kirakira.WPF.Pages
             book.Lines=book.Lines.Where((_,i)=>i!=cueIndex).ToArray();
             ReplaceBook(book,cueIndex);FocusCue(false);
         }
+        void RememberCorrection(object sender,RoutedEventArgs e){
+            if(cueLayer?.Book==null||cueIndex<0||cueIndex>=cueLayer.Book.Lines.Length)return;
+            var old=cueLayer.Book.Lines[cueIndex].Text;
+            var after=CueText.Text.Trim().Replace("\r","");
+            if(old==after){CueWarning.Text="先在本句中改字，再点「记住改词」。";return;}
+            int a=0,b=0,n=Math.Min(old.Length,after.Length);
+            while(a<n&&old[a]==after[a])a++;
+            while(a+b<n&&old[old.Length-1-b]==after[after.Length-1-b])b++;
+            // Keep a little context instead of turning a one-character correction into a global rule.
+            if(b>0)b--;
+            if(a>0&&n-a-b<2)a--;
+            string Fragment(string value)=>value.Substring(a,value.Length-a-b).Replace("\n"," ").Trim();
+            var text=new TextBox{Text=Fragment(old)+"="+Fragment(after),MaxLength=161};
+            var panel=new StackPanel();
+            panel.Children.Add(new TextBlock{Text="请核对「错词=正确写法」，下次识别对白时会自动替换。请避免单字规则。",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,10)});
+            panel.Children.Add(text);
+            if(!EditorDialog("记住改词",panel,"保存到本机"))return;
+            try{
+                var parts=text.Text.Split('=');
+                if(parts.Length!=2||parts[0].Trim()==parts[1].Trim())throw new InvalidDataException("请填写一条不同的错词和正确写法。");
+                var rules=CorrectionText.Text.Replace("\r","").Split('\n')
+                    .Where(x=>x.Trim().Length>0&&x.Split('=')[0].Trim()!=parts[0].Trim()).Concat(new[]{text.Text.Trim()});
+                var value=string.Join(Environment.NewLine,rules);
+                if(value.Length>CorrectionText.MaxLength)throw new InvalidDataException("词库已满，请先整理。");
+                CaptionBook.DictionaryRule(value);
+                if(!CommitOpenCue())return;
+                CorrectionText.Text=value;SaveCorrections(sender,e);
+            }catch(Exception ex){CueWarning.Text=ex.Message;}
+        }
         void SaveCorrections(object sender,RoutedEventArgs e){
             try{
                 CaptionBook.DictionaryRule(CorrectionText.Text);
@@ -220,12 +296,105 @@ namespace kirakira.WPF.Pages
                 var correct=CaptionBook.DictionaryRule(CorrectionText.Text);
                 int count=0;
                 foreach(var c in next.Lines){
-                    var after=correct(c.Text);if(after!=c.Text)count++;c.Text=after;
+                    var after=correct(c.Text);if(after!=c.Text){count++;c.GlyphEndsMs=null;}c.Text=after;
                 }
                 ReplaceBook(next,cueIndex);CaptionStatus.Text="词库已修正 "+count+" 句。";
             }catch(Exception ex){CaptionStatus.Text=ex.Message;}
         }
 
+        sealed class TextPreset{
+            public string Name="",Font="Microsoft YaHei",Ink="FFFFFF";
+            public int Outline=-1,Style,Size;
+            public double X,Y;
+            public bool Colors,Names,Highlight;
+            public override string ToString()=>Name;
+        }
+        void CaptionPresets(object sender,RoutedEventArgs e){
+            if(!CommitOpenCue()||cueLayer?.Book==null||exporting)return;
+            var layer=cueLayer;
+            var book=layer.Book;
+            try{
+                var file=Path.Combine(Path.GetDirectoryName(SettingsFile)!,"subtitle-styles.json");
+                var list=File.Exists(file)?Newtonsoft.Json.JsonConvert.DeserializeObject<List<TextPreset>>(File.ReadAllText(file)):null;
+                list??=new List<TextPreset>();
+                var panel=new StackPanel();
+                void Add(string label,Control input){
+                    panel.Children.Add(new TextBlock{Text=label,Margin=new Thickness(0,7,0,4)});
+                    panel.Children.Add(input);
+                }
+                var pick=new ComboBox{ItemsSource=list};
+                var name=new TextBox{MaxLength=32};
+                var font=new ComboBox{ItemsSource=System.Windows.Media.Fonts.SystemFontFamilies.Select(f=>f.Source).OrderBy(f=>f).ToArray(),IsEditable=true,Text=book.Font};
+                var ink=new TextBox{Text="#"+book.BaseInk,MaxLength=7};
+                var outline=new ComboBox{ItemsSource=new[]{"跟随整轨样式"}.Concat(Enumerable.Range(0,11).Select(x=>x.ToString())).ToArray(),SelectedIndex=book.Outline+1};
+                Add("从收藏加载",pick);Add("字体",font);Add("默认文字颜色（关闭多人配色可统一颜色）",ink);Add("描边宽度",outline);
+                Add("收藏名称（留空只应用，同名会更新）",name);
+                var note=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,0),Text="同时保留整轨样式、字号、高亮、配色开关与当前位置。"};
+                panel.Children.Add(note);
+                pick.SelectionChanged+=(_,__)=>{
+                    if(pick.SelectedItem is TextPreset p){
+                        font.Text=p.Font;ink.Text="#"+p.Ink;outline.SelectedIndex=p.Outline+1;name.Text="";
+                        note.Text=p.Size+" 号 · 应用收藏时同时恢复位置和整轨选项，锁定的轨道保持原位。";
+                    }
+                };
+                if(!EditorDialog("字幕样式收藏",panel,"应用")||cueLayer!=layer||layer.Book!=book)return;
+                var next=book.Copy();double x=layer.X,y=layer.Y;
+                if(pick.SelectedItem is TextPreset old){
+                    next.Size=old.Size;next.Style=old.Style;next.Colors=old.Colors;next.Names=old.Names;next.Highlight=old.Highlight;
+                    if(!layer.Pinned&&Math.Abs(old.X)<=1&&Math.Abs(old.Y)<=1){x=old.X;y=old.Y;}
+                }
+                next.Font=font.Text.Trim();next.BaseInk=ink.Text.Trim().TrimStart('#').ToUpperInvariant();next.Outline=outline.SelectedIndex-1;
+                next.Validate();
+                string key=name.Text.Trim();
+                if(key.Length>0){
+                    list.RemoveAll(p=>p.Name==key);
+                    list.Insert(0,new TextPreset{Name=key,Font=next.Font,Ink=next.BaseInk,Outline=next.Outline,Style=next.Style,Size=next.Size,
+                        X=x,Y=y,Colors=next.Colors,Names=next.Names,Highlight=next.Highlight});
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                    File.WriteAllText(file,Newtonsoft.Json.JsonConvert.SerializeObject(list));
+                }
+                layer.X=x;layer.Y=y;ReplaceBook(next,cueIndex);
+                CaptionStatus.Text=key.Length>0?"已应用并收藏「"+key+"」。":"已应用样式。";
+            }catch(Exception ex){CaptionStatus.Text=ex.Message;}
+        }
+        async void AvoidLayers(object sender,RoutedEventArgs e){
+            if(!CommitOpenCue()||cueLayer?.Book==null||exporting)return;
+            var layer=cueLayer;var book=layer.Book;
+            if(layer.Pinned){CueWarning.Text="请先解除锁定。";return;}
+            double aspect=Math.Max(.1,Layers.Aspect),baseline=1-84d/1080;
+            double height=book.Lines.Max(c=>c.Text.Split('\n').Sum(row=>Math.Max(1,Math.Ceiling((row.Length+ (book.Names?c.Speaker.Length+2:0))*book.Size/1080d/aspect/.94))))*book.Size*1.2/1080;
+            var blocks=new List<(double top,double bottom)>();
+            var note="已知图层";
+            if(editingLocal&&!source.Dvr&&editSession!=null&&File.Exists(source.Path)&&book.Lines.Length>0){
+                var session=editSession;var token=session.Token;int rev=revision;
+                var path=source.Path;var trigger=sender as Button;
+                var times=new[]{0,book.Lines.Length/2,book.Lines.Length-1}.Select(i=>layer.Start+(book.Lines[i].Start+book.Lines[i].End)/2).ToArray();
+                if(trigger!=null)trigger.IsEnabled=false;
+                CaptionStatus.Text="正在本机抽查原画文字…";
+                try{
+                    blocks.AddRange(await Task.Run(()=>SongCut.ScreenTextBands(path,times,token),token));
+                    note="已知图层和抽查到的原画文字";
+                }catch(OperationCanceledException){return;}
+                catch(Exception ex){logger.Debug(ex,"原画文字抽查不可用");note="已知图层（系统文字识别不可用）";}
+                finally{if(trigger!=null)trigger.IsEnabled=true;}
+                if(token.IsCancellationRequested||session!=editSession||rev!=revision)return;
+                if(cueLayer!=layer||book!=layer.Book||layer.Pinned||exporting){CaptionStatus.Text="编辑已变化，请重新避让。";return;}
+                CaptionStatus.Text="本次检查了"+note+"。";
+            }
+            if(WithComments.IsChecked==true&&ComposedChat)blocks.Add((0,ChatArea.Value/100));
+            foreach(var other in LayerList.Items.Cast<ClipLayer>()){
+                if(other==layer||other.Sound||other.Zoom||!book.Lines.Any(c=>layer.Start+c.End>other.Start&&(other.End<=0||layer.Start+c.Start<other.End)))continue;
+                if(other.Caption)blocks.Add((baseline+other.Y-(other.Book?.Size??54)*2.4/1080,baseline+other.Y));
+                else blocks.Add((Math.Min(other.Y,other.ToY??other.Y),Math.Max(other.Y,other.ToY??other.Y)+other.Width*aspect/other.Aspect));
+            }
+            var positions=Enumerable.Range(0,96).Select(i=>.97-.01*i).Concat(new[]{baseline+layer.Y})
+                .Where(y=>y<=.97&&y-height>=.03&&blocks.All(r=>r.top>=y+.02||r.bottom<=y-height-.02))
+                .OrderBy(y=>Math.Abs(y-baseline-layer.Y)).ToList();
+            if(positions.Count==0){CueWarning.Text="没有整轨都合适的空位，请拖动字幕微调。";return;}
+            if(Math.Abs(positions[0]-baseline-layer.Y)<.001){CueWarning.Text="当前位置可用，请检查原画文字。";return;}
+            Checkpoint();layer.Y=positions[0]-baseline;Layers.Refresh(layer);Checkpoint();CheckOcclusion();
+            CaptionStatus.Text="已避开"+note+"，请回放检查。可撤销。";
+        }
         void CheckOcclusion(){
             if(cueLayer?.Book==null||cueIndex<0||cueDirty)return;
             var layer=cueLayer;var book=layer.Book;
@@ -275,7 +444,12 @@ namespace kirakira.WPF.Pages
                 var book=await Task.Run(()=>{
                     var clip=input.Dvr&&server!=null?server.EditorSource():input;
                     try{
-                        return CaptionBook.RecognizeWithReview(clip.Path,from,until,rules,identify,job.Token,(a,b)=>progress.Report(a*100/b),review,()=>progress.Report(-1));
+                        var words=rules;
+                        try{
+                            var profile=SpeakerLibrary.InRoom(SongCut.Room(clip.Path));
+                            if(profile!=null&&profile.Words.Length>0)words+="\n"+profile.Words;
+                        }catch(Exception ex){logger.Debug(ex,"读取主播纠错词失败，保留通用词库");}
+                        return CaptionBook.RecognizeWithReview(clip.Path,from,until,words,identify,job.Token,(a,b)=>progress.Report(a*100/b),review,()=>progress.Report(-1));
                     }finally{if(clip.Path!=input.Path)RemoveSnapshot(clip);}
                 },job.Token);
                 job.Token.ThrowIfCancellationRequested();
@@ -294,7 +468,7 @@ namespace kirakira.WPF.Pages
 
         ClipLayer[] OutputLayers(){
             var layers=Layers.Snapshot();
-            var options=new ClipLayer{FileName=":mix:",OriginalGain=OriginalVolume.Value/100,OriginalDelayMs=originalDelayMs,Vertical=Portrait.IsChecked==true,SpeechBoost=BoostSpeech.IsChecked==true,LevelMix=LevelAudio.IsChecked==true};
+            var options=new ClipLayer{FileName=":mix:",OriginalGain=OriginalVolume.Value/100,OriginalDelayMs=originalDelayMs,Vertical=Portrait.IsChecked==true,Follow=Portrait.IsChecked==true&&FollowPortrait.IsChecked==true,Camera=UsingCamera?cameraPath:null,SpeechBoost=BoostSpeech.IsChecked==true,LevelMix=LevelAudio.IsChecked==true};
             return options.Processing?layers.Concat(new[]{options}).ToArray():layers;
         }
         CancellationTokenSource? audioSample;

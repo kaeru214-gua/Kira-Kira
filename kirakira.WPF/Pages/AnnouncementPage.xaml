@@ -62,8 +62,8 @@
                 <StackPanel TextBlock.Foreground="{DynamicResource MacTextSecondaryBrush}" TextBlock.FontSize="14">
                     <TextBlock Text="说话人资料与识别缓存" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
                     <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Text="没有资料也可按声音临时编号。编号仅在当前字幕轨内有效，不能证明身份。录入声纹前请取得授权。导入样本会读取开头最多 32 秒提取特征，资料库不复制原音频。"/>
-                    <TextBlock Margin="0,7,0,0" TextWrapping="Wrap" Text="点击「保存资料」后，新增的名字、应援色、字幕样式及可选声纹会用当前 Windows 账号加密保存在本机。可在「语音字幕 → 说话人资料库」中选中并删除。删除资料不会改动旧工程、已生成字幕、成片或原始样本。"/>
-                    <TextBlock Margin="0,7,0,0" TextWrapping="Wrap" Text="已完成的转写、复听置信度和摘要会在本机加密缓存，超过 7 天后在后续使用时清理。可在「设置 → 模型管理 → 清除识别缓存」手动清除。清缓存不会删除说话人资料或工程。分享前请检查草稿、字幕和画面里是否有姓名。"/>
+                    <TextBlock Margin="0,7,0,0" TextWrapping="Wrap" Text="点击「保存资料」后，新增的名字、应援色、字幕样式、房间号、常用词、投稿偏好及可选声纹会用当前 Windows 账号加密保存在本机。可在「语音字幕 → 说话人资料库」中选中并删除。删除资料不会改动旧工程、已生成字幕、成片或原始样本。"/>
+                    <TextBlock Margin="0,7,0,0" TextWrapping="Wrap" Text="工程模板可保留字幕样式、自动封面文案及本机底图引用。压制测速只使用合成画面。手动导出的故障报告包括设备概况、开关状态和最多 30 场的处理时间及状态，仅保存到你指定的位置。已完成的转写、分段识别进度、跨录播检索使用的文件路径与台词、复听置信度和摘要会在本机加密缓存，超过 7 天后在后续使用时清理。可在「设置 → 模型管理 → 清除识别缓存」手动清除。清缓存不会删除说话人资料或工程。分享前请检查草稿、字幕和画面里是否有姓名。"/>
                 </StackPanel>
             </Border>
             <!-- 本地分析、模型下载与联网范围 -->
@@ -73,10 +73,10 @@
                     <TextBlock Text="本机文件与联网范围" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource MacTextPrimaryBrush}" FontFamily="{DynamicResource MacFontFamily}"/>
                     <TextBlock Margin="0,10,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
-                               Text="房间、偏好、登录状态及任务记录保存在本机。定时投稿会在本机保存账号 UID、上传时间、文案、封面和成片文件信息。等待期间退出后需到任务中心重新确认，取消等待或移除记录不会删除成片。智能推荐、查重和投稿文案仅供参考。语音字幕在本机识别，字幕文字及说话人名称随草稿和工程保存，专属词库单独保存在本机。剪辑工程和常用素材会记录本地文件路径，请保留原片与素材，分享工程前请检查路径和投稿信息。轻量预览会在本机临时创建视频副本。打开弹幕搜索或弹幕压制后，本次直播剪辑会收集弹幕供回看和定位。屏蔽词会随工程或自存预设保存在本机。&#10;&#10;检查更新会访问 GitHub，录制模式从安装包离线解压独立 Python 环境。可选模型通过 Hugging Face、hf-mirror.com 或 PyTorch 下载，下载请求不附带录播内容。查询直播、视频和日历时，客户端会访问相应的网络服务。请勿公开分享配置文件或登录信息。"/>
+                               Text="房间、偏好、登录状态及任务记录保存在本机。录播复核会使用稿件编号向 B 站查询公开状态。本机会保存处理记录、投稿标题、封面名称或类型、稿件编号、查重所需的文件标识和时间范围。定时投稿会在本机保存账号 UID、上传时间、文案、封面和成片文件信息。等待期间退出后需到任务中心重新确认，取消等待或移除记录不会删除成片。智能推荐、查重和投稿文案仅供参考。语音字幕在本机识别，字幕文字及说话人名称随草稿和工程保存，专属词库单独保存在本机。剪辑工程和常用素材会记录本地文件路径，请保留原片与素材，分享工程前请检查路径和投稿信息。轻量预览会在本机临时创建视频副本。打开弹幕搜索或弹幕压制后，本次直播剪辑会收集弹幕供回看和定位。屏蔽词会随工程或自存预设保存在本机。&#10;&#10;检查更新会访问 GitHub，录制模式从安装包离线解压独立 Python 环境。可选模型通过 Hugging Face、hf-mirror.com 或 PyTorch 下载，下载请求不附带录播内容。查询直播、视频和日历时，客户端会访问相应的网络服务。请勿公开分享配置文件或登录信息。"/>
                     <TextBlock Margin="0,6,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
-                               Text="启用联网识曲后，网易云接收音频指纹或曲名与歌手，AcoustID 接收音频指纹和时长，AudD 可能接收每段最多两次、每次 12 秒的原音频，LRCLIB 接收曲名和歌手。AcoustID 免费服务仅限非商业使用。请勿上传未获授权的素材。&#10;&#10;日程以主播公告为准。网络中断、平台接口变化和磁盘空间不足可能影响录制，请及时备份重要素材。"/>
+                               Text="启用联网识曲后，Shazam 接收音频指纹，网易云接收音频指纹或曲名与歌手，AcoustID 接收音频指纹和时长，AudD 可能接收每段每次识曲最多两次、每次 12 秒的原音频，LRCLIB 接收曲名和歌手。AcoustID 免费服务仅限非商业使用。请勿上传未获授权的素材。&#10;&#10;日程以主播公告为准。网络中断、平台接口变化和磁盘空间不足可能影响录制，请及时备份重要素材。"/>
                 </StackPanel>
             </Border>
 

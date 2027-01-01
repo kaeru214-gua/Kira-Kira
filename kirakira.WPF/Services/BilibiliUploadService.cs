@@ -177,9 +177,51 @@ namespace kirakira.WPF.Services
         public Task<(string filename, long cid)> UploadVideoAsync(string filePath, IProgress<double>? progress, CancellationToken ct)
             => UploadFileAsync(filePath, progress, ct, null);
 
+        DateTime verifiedUntil;
+        internal static async Task<string> LoginStatus(UserSession? session){
+            if(session==null||string.IsNullOrWhiteSpace(session.Cookie))return "未登录，请到「我的」登录";
+            try{
+                var service=new BiliUploadService(session.Cookie);
+                using(service.client){
+                    await service.VerifyAccount(CancellationToken.None).ConfigureAwait(false);
+                    return service.verifiedUntil>DateTime.UtcNow&&session.Uid.ToString()==service.account?
+                        session.Username+"   ·   登录有效":"未能核实登录状态，请检查网络和账号";
+                }
+            }catch(InvalidOperationException){return "登录已失效或账号已切换，请重新登录";}
+            catch{return "暂时无法核实登录状态";}
+        }
+        internal async Task VerifyBeforeCommit(CancellationToken ct){
+            ct.ThrowIfCancellationRequested();
+            var current=UserSessionStore.Load();
+            if(current==null||long.TryParse(account,out long uid)&&current.Uid!=uid||
+                !long.TryParse(account,out _)&&CompressionCheckpoint.Fingerprint(current.Cookie)!=account)
+                throw new InvalidOperationException("账号已切换或退出，请核对登录状态再继续。");
+            await VerifyAccount(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+        }
+        async Task VerifyAccount(CancellationToken ct){
+            if(DateTime.UtcNow<verifiedUntil)return;
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(10000);
+            try{
+                using var response=await client.GetAsync("https://api.bilibili.com/x/web-interface/nav",timeout.Token).ConfigureAwait(false);
+                if(!response.IsSuccessStatusCode)return;
+                var data=JObject.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                if((int?)data["code"]==-101 || ((int?)data["code"]==0 && (bool?)data["data"]?["isLogin"]==false))
+                    throw new InvalidOperationException("B 站登录已失效，请到「我的」重新登录后再试。");
+                if((bool?)data["data"]?["isLogin"]==true){
+                    if(long.TryParse(account,out var uid)&&(long?)data["data"]?["mid"]!=uid)
+                        throw new InvalidOperationException("登录账号已变更，请重新确认。");
+                    verifiedUntil=DateTime.UtcNow.AddMinutes(5);
+                }
+            }catch(Exception ex)when(ex is HttpRequestException||ex is OperationCanceledException||ex is JsonException){
+                ct.ThrowIfCancellationRequested();
+            }
+        }
         internal async Task<(string filename, long cid)> UploadFileAsync(string filePath, IProgress<double>? progress,
             CancellationToken ct, string? splitIdentity)
         {
+            await VerifyAccount(ct).ConfigureAwait(false);
             await WaitForFileUnlockedAsync(filePath, ct).ConfigureAwait(false);
             await WaitForFileStableAsync(filePath, ct).ConfigureAwait(false);
             using var fs = File.OpenRead(filePath);
@@ -546,6 +588,36 @@ namespace kirakira.WPF.Services
             response.EnsureSuccessStatusCode();
         }
 
+        // A single clock shared by automatic and manual transfers, including retries.
+        internal static int EffectiveLimit(int configured,bool recording,bool recognizing){
+            // Treat an explicit limit as a ceiling, including when activity changes mid-chunk.
+            int ceiling=recording?2:recognizing?4:0;
+            return ceiling==0?configured:configured==0?ceiling:Math.Min(configured,ceiling);
+        }
+        internal static int UploadLimit=>EffectiveLimit(BiliUploadSettings.LimitMiB,LocalInference.Recording,VideoCompressService.Recognizing);
+        sealed class PacedContent:HttpContent {
+            static readonly SemaphoreSlim slot=new SemaphoreSlim(1,1);
+            readonly byte[] bytes;
+            readonly int count;
+            readonly CancellationToken token;
+            public PacedContent(byte[] data,int length,CancellationToken ct){bytes=data;count=length;token=ct;}
+            protected override bool TryComputeLength(out long length){length=count;return true;}
+            protected override async Task SerializeToStreamAsync(Stream stream,System.Net.TransportContext? context){
+                for(int pos=0;pos<count;){
+                    token.ThrowIfCancellationRequested();
+                    int n=Math.Min(128*1024,count-pos);
+                    if(UploadLimit>0){
+                        await slot.WaitAsync(token).ConfigureAwait(false);
+                        try {
+                            int rate=UploadLimit;
+                            if(rate>0)await Task.Delay(Math.Max(1,(int)Math.Ceiling(n*1000d/1048576/rate)),token).ConfigureAwait(false);
+                        }finally{slot.Release();}
+                    }
+                    await stream.WriteAsync(bytes,pos,n,token).ConfigureAwait(false);
+                    pos+=n;
+                }
+            }
+        }
         private async Task<string> PutChunkAsync(string url, string auth, byte[] buffer, int length, CancellationToken ct)
         {
             for (var attempt = 1; ; attempt++)
@@ -554,7 +626,7 @@ namespace kirakira.WPF.Services
                 {
                     using var req = new HttpRequestMessage(HttpMethod.Put, url);
                     req.Headers.TryAddWithoutValidation("X-Upos-Auth", auth);
-                    req.Content = new ByteArrayContent(buffer, 0, length);
+                    req.Content = new PacedContent(buffer,length,ct);
                     req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
                     using var resp = await this.client.SendAsync(req, ct).ConfigureAwait(false);
                     var text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);

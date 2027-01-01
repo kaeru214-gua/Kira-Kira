@@ -164,6 +164,7 @@ namespace kirakira.WPF.Pages
         string EditFolder=>System.IO.Path.Combine(System.IO.Path.GetTempPath(),"kirakira-edit-"+editSessionId);
 
         void ShowEditorStart(bool show){
+            IndicateStep(show?"source":"range");
             StartEditing.Visibility=show?Visibility.Visible:Visibility.Collapsed;
             PreviewHost.Visibility=show?Visibility.Collapsed:Visibility.Visible;
         }
@@ -228,19 +229,20 @@ namespace kirakira.WPF.Pages
             ReleasePreview();Segments.Items.Clear();CleanOptions();
             ClipTitle.Text=("【"+entry.Anchor+"】"+entry.Title).Substring(0,Math.Min(80,entry.Anchor.Length+entry.Title.Length+2));
             ClipTags.Text=entry.Anchor+",直播切片";ClipDescription.Clear();
+            ApplyClipTemplate(entry.Anchor,entry.Title);
             await LoadSource();
         }
         void CleanOptions(){
             ApplyTools();
             HideCaptionPane();
             lastOriginal=OriginalVolume.Value=100;SetAudioOffset(0,false);
-            BoostSpeech.IsChecked=LevelAudio.IsChecked=Portrait.IsChecked=false;
-            PortraitHint.Visibility=ScheduleFields.Visibility=Visibility.Collapsed;
+            BoostSpeech.IsChecked=LevelAudio.IsChecked=FollowPortrait.IsChecked=Portrait.IsChecked=false;
+            RestoreCamera(null);ScheduleFields.Visibility=Visibility.Collapsed;
             SchedulePost.IsChecked=false;PostTime.Clear();
             JoinParts.IsChecked=FadeParts.IsChecked=false;
             ResetLayers();
             OptionsScroll.ScrollToHome();
-            ClipSource.Clear();UseClipPlan.IsChecked=true;cover=null;CoverPreview.Source=null;
+            ClipSource.Clear();templateDesign=null;templateText=null;UseClipPlan.IsChecked=true;cover=null;CoverPreview.Source=null;
             SaveMode.IsChecked=true;ExactFrames.IsChecked=false;AuthorizePost.IsChecked=RetryPost.IsChecked=WithComments.IsChecked=false;
             RetryPost.Visibility=Visibility.Collapsed;
             ChatSearch.IsExpanded=false;QueryChat.Clear();SearchRemoved.IsChecked=SearchSC.IsChecked=false;
@@ -280,7 +282,9 @@ namespace kirakira.WPF.Pages
                 var encoder=new JpegBitmapEncoder{QualityLevel=92};
                 encoder.Frames.Add(BitmapFrame.Create(frame));
                 using(var fs=File.Create(path))encoder.Save(fs);
-                if(CoverDesigner.ShowEditor(this,ClipContext(ClipTitle.Text.Trim()),video,path)){
+                if(CoverDesigner.ShowEditor(this,ClipContext(ClipTitle.Text.Trim()),video,path,
+                    songEdit==null&&templateDesign!=null?Newtonsoft.Json.JsonConvert.DeserializeObject<CoverPlan>(Newtonsoft.Json.JsonConvert.SerializeObject(templateDesign)):null)){
+                    if(templateDesign!=null&&songEdit==null){templateDesign=CoverPlan.Load(CoverScope.Clip);coverGeneration++;}
                     UseClipPlan.IsChecked=true;ChangeClipCover(this,e);
                     ClipHint.Text="已保存。导出后按成片选帧，投稿前可确认或更换。";
                 }

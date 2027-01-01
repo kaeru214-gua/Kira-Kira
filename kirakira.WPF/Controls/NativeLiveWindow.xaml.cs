@@ -185,7 +185,7 @@ namespace kirakira.WPF.Controls
                 if (!isPreview) PlaybackEffects.Current.Configure(this.player);
                 this.Video.MediaPlayer = this.player;
                 this.player.Playing += (s, a) => this.SetStatus("直播中");
-                if (isPreview) WatchMonitorAudio(this.player);
+                WatchMonitorAudio(this.player);
                 this.player.EndReached += (_, __) => QueueRetry();
                 this.player.EncounteredError += (s, a) =>
                 {
@@ -342,7 +342,7 @@ namespace kirakira.WPF.Controls
                     if (actualQn < qn) ShowLiveNotice(QualityName(qn) + "不可用，已切换到" + QualityName(actualQn));
                     rateTimer.Start();
                 }
-                this.player.Volume = (int)Sound.Value;
+                ApplyMonitorAudio();
                 PauseLive.IsEnabled = true;
                 this.SetStatus("直播中");
             });
@@ -847,7 +847,30 @@ namespace kirakira.WPF.Controls
         internal Grid MonitorSurface => VideoOverlay;
         private volatile bool editing;
         private bool hiddenBeforeEdit;
-        private double volumeBeforeEdit;
+        // The live monitor and the timeline own different VLC players. The editing
+        // volume is never copied to room preferences or to the export mix.
+        int editorLiveVolume,editorLastVolume;
+        int LiveGain=>editing?editorLiveVolume:(int)Sound.Value;
+        void SetEditorLiveGain(int value){
+            editorLiveVolume=Math.Max(0,Math.Min(100,value));
+            bool muted=editorLiveVolume==0;
+            if(!muted)editorLastVolume=editorLiveVolume;
+            EditorLiveGlyph.Active=muted;
+            EditorLiveLabel.Text=muted?"直播静音":"直播 "+editorLiveVolume+"%";
+            EditorLiveMark.Data=Geometry.Parse(muted?
+                "M2,9 H6 L12,4 V20 L6,15 H2 Z M16,9 L22,15 M16,15 L22,9":
+                "M2,9 H6 L12,4 V20 L6,15 H2 Z M16,8 Q20,12 16,16 M19,5 Q26,12 19,19");
+            System.Windows.Automation.AutomationProperties.SetName(EditorLiveAudio,muted?"打开直播声音":"静音直播");
+            ApplyMonitorAudio();
+        }
+        void ToggleEditorLiveAudio(object sender,RoutedEventArgs e){
+            if(editing)SetEditorLiveGain(editorLiveVolume==0?editorLastVolume:0);
+            e.Handled=true;
+        }
+        void EditorLiveWheel(object sender,MouseWheelEventArgs e){
+            if(editing)SetEditorLiveGain(editorLiveVolume+Math.Sign(e.Delta)*5);
+            e.Handled=true;
+        }
         internal void EditMode(bool enabled)
         {
             if (editing == enabled) return;
@@ -855,16 +878,15 @@ namespace kirakira.WPF.Controls
             if (enabled)
             {
                 hiddenBeforeEdit = ChatPanel.Visibility != Visibility.Visible;
-                volumeBeforeEdit = Sound.Value;
-                if (player != null) player.Mute = true;
-                Sound.Value = 0;
+                editorLastVolume=Sound.Value>0?(int)Sound.Value:35;
+                SetEditorLiveGain(0);
                 DanmakuCanvas.Children.Clear();
             }
             else
             {
-                Sound.Value = volumeBeforeEdit;
-                if (player != null) player.Mute = false;
+                ApplyMonitorAudio();
             }
+            EditorLiveAudio.Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
             bool hide = enabled || hiddenBeforeEdit;
             TopHeight.Height = new GridLength(hide ? 0 : 44);
             ChatWidth.Width = new GridLength(hide ? 0 : PanelWidth);
@@ -1082,8 +1104,10 @@ namespace kirakira.WPF.Controls
         private void ApplyMonitorAudio()
         {
             if (player == null || silentStream != null) return;
-            player.Volume = (int)Sound.Value;
-            player.Mute = MonitorMuted;
+            int volume=LiveGain;
+            if(volume==0)player.Mute=true;
+            player.Volume=volume;
+            if(volume>0)player.Mute=false;
         }
 
         internal async void MonitorVolume(double value)
@@ -1132,7 +1156,7 @@ namespace kirakira.WPF.Controls
 
         private void SetVolume(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (player != null) player.Volume = (int)e.NewValue;
+            if(player!=null)ApplyMonitorAudio();
             if (LiveVolumeGlyph != null) LiveVolumeGlyph.Active = e.NewValue == 0;
             if (MuteButton != null) MuteButtonIcon.Data = e.NewValue == 0 ? Geometry.Parse("M2,9 H6 L12,4 V20 L6,15 H2 Z M16,9 L22,15 M16,15 L22,9") : Geometry.Parse("M2,9 H6 L12,4 V20 L6,15 H2 Z M16,8 Q20,12 16,16 M19,5 Q26,12 19,19");
         }
@@ -1233,7 +1257,7 @@ namespace kirakira.WPF.Controls
                     Seconds = DmTime.Value, Area = Area.SelectedIndex, Ink = Ink.SelectedIndex,
                     Stroke = Stroke.IsChecked == true, Avoid = Avoid.IsChecked == true,
                     Sc = ScOn.IsChecked == true, ScRight = ScRight.IsChecked == true, ScOpacity = ScOpacity.Value,
-                    Volume = editing ? volumeBeforeEdit : Sound.Value, Quality = requestedQn
+                    Volume = Sound.Value, Quality = requestedQn
                 }.Save(true);
             try { this.room.DanmakuReceived -= this.Room_DanmakuReceived; } catch { }
             watchdog.Stop();

@@ -184,7 +184,13 @@ namespace kirakira.WPF.Services
                 var args=new List<string>{"-nostdin","-hide_banner","-loglevel","error","-progress","pipe:1","-nostats","-n","-ss",start.ToString("0.000",Inv),
                     "-i",input};
                 var fade=Fade(start,end,fadeIn,fadeOut,false);
-                var original=layers.Any(l=>l.Sound||l.Processing||l.Zoom)?MediaProbe.Probe(input)??throw new InvalidDataException("无法读取源视频参数"):null;
+                var original=layers.Any(l=>l.Sound||l.Processing||l.Zoom||l.Mask||l.Transform)?MediaProbe.Probe(input)??throw new InvalidDataException("无法读取源视频参数"):null;
+                var portrait=Array.FindIndex(layers,l=>l.Vertical&&l.Follow);
+                if(portrait>=0&&layers[portrait].Camera==null&&!layers.Any(l=>l.PathX!=null&&l.PathX.Length>0&&l.End>start&&l.Start<end)){
+                    layers=(ClipLayer[])layers.Clone();
+                    layers[portrait]=layers[portrait].Copy();
+                    layers[portrait].CropCenters=ClipSync.AutoCrop(input,start,end,ct);
+                }
                 bool mix=ClipLayer.NeedsMix(layers,original);
                 if(layers.Length>0||fade.Length>0)ClipLayer.Compose(args,layers,hasChat?ass:null,start,end,tmp,cleanup,fade,original,Fade(start,end,fadeIn,fadeOut,true));
                 else {

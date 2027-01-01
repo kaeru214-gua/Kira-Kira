@@ -464,6 +464,7 @@ namespace kirakira.WPF.Services
                     File.AppendAllText(list,$"file {partIndex}.mkv\nduration {N(length)}\n");
                     duration+=length;
                 }
+                if(audioTrack==null)throw new InvalidDataException("没有可合并的音轨，请检查所选片段。");
                 audioTrack.Finish();
                 audioTrack.Dispose();
                 audioTrack=null;

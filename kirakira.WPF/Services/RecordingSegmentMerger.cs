@@ -105,7 +105,7 @@ namespace kirakira.WPF.Services
                                 Logger.Warning("[合并] 合并结果校验失败，保留原分段：{Merged}", merged);
                                 continue;
                             }
-                            DeleteOriginalSegments(group, merged);
+                            await DeleteOriginalSegments(group, merged).ConfigureAwait(false);
                             Logger.Information("[合并] 已补合并历史分段：{Merged}", merged);
                             results.Add(new ExistingMergeResult
                             {
@@ -239,7 +239,7 @@ namespace kirakira.WPF.Services
                             await process(segment.Path);
                         continue;
                     }
-                    DeleteOriginalSegments(group, merged);
+                    await DeleteOriginalSegments(group, merged).ConfigureAwait(false);
                     Logger.Information("录制分段已合并：{Merged}", merged);
                     await process(merged);
                 }
@@ -291,7 +291,7 @@ namespace kirakira.WPF.Services
                     foreach (var item in items)
                     {
                         var p = item.Attribute("p")?.Value;
-                        if (string.IsNullOrWhiteSpace(p)) continue;
+                        if (p==null || string.IsNullOrWhiteSpace(p)) continue;
                         var parts = p.Split(',');
                         if (parts.Length == 0 ||
                             !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var time))
@@ -316,8 +316,11 @@ namespace kirakira.WPF.Services
         }
 
         /// <summary>合并结果校验通过后，删除未合并的分段视频和弹幕，避免重复占用空间。</summary>
-        private static void DeleteOriginalSegments(IReadOnlyList<Segment> segments, string mergedFlv)
+        private static async Task DeleteOriginalSegments(IReadOnlyList<Segment> segments, string mergedFlv)
         {
+            // An active watcher can still be reading the old file for its final detection pass.
+            while (segments.Any(s => SongCut.IsFollowing(s.Path)))
+                await Task.Delay(500).ConfigureAwait(false);
             var mergedXml = Path.ChangeExtension(mergedFlv, ".xml");
             var hasMergedXml = File.Exists(mergedXml) && new FileInfo(mergedXml).Length > 0;
             foreach (var segment in segments)

@@ -98,6 +98,30 @@
                     <Border x:Name="CaptureNotice" Background="#C0202020" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,78" Visibility="Collapsed" CornerRadius="6" Padding="14,7" IsHitTestVisible="False" Panel.ZIndex="8">
                         <TextBlock Name="CaptureText" Foreground="White"/>
                     </Border>
+                    <Button x:Name="EditorLiveAudio" Panel.ZIndex="6" Visibility="Collapsed"
+                            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" Padding="9,5"
+                            Background="#E5171924" Foreground="White" BorderThickness="0" Cursor="Hand"
+                            Click="ToggleEditorLiveAudio" PreviewMouseWheel="EditorLiveWheel"
+                            ToolTip="只控制右上角直播 · 点击静音或恢复 · 滚轮调节音量">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Plate" Background="{TemplateBinding Background}" CornerRadius="8"
+                                        BorderBrush="#66FFFFFF" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Plate" Property="BorderBrush" Value="{DynamicResource MacAccentBrush}"/></Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Plate" Property="BorderBrush" Value="White"/></Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <StackPanel Orientation="Horizontal">
+                            <ann:ThemeGlyph x:Name="EditorLiveGlyph" Icon="57" Width="22" Height="22" Active="True">
+                                <Path x:Name="EditorLiveMark" Style="{StaticResource LiveIcon24}" Stroke="White" StrokeThickness="2.1"/>
+                            </ann:ThemeGlyph>
+                            <TextBlock x:Name="EditorLiveLabel" Foreground="White" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center" Text="直播静音"/>
+                        </StackPanel>
+                    </Button>
                     <Grid x:Name="HoverTools" Panel.ZIndex="4">
                         <Border x:Name="LiveOptions" HorizontalAlignment="Left" VerticalAlignment="Bottom" Visibility="Collapsed"
                                 Panel.ZIndex="6" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource MacBorderBrush}"

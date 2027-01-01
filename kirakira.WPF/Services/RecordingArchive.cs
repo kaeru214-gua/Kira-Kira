@@ -91,6 +91,15 @@ namespace kirakira.WPF.Services
 
         internal static async Task Finish(string work, string input, Func<long,bool> busy)
         {
+            if(string.IsNullOrWhiteSpace(work)||!File.Exists(input))return;
+            try{
+            var parent=new FileInfo(input).Directory;
+            if(parent?.Parent==null||!Room(parent.Parent.FullName,out var roomId))return;
+            bool marked=UploadHistoryStore.Contains(roomId,parent.FullName,Path.GetFileNameWithoutExtension(input));
+            if(!await UploadHistoryStore.Verify(input,marked).ConfigureAwait(false))return;
+            }catch(Exception ex){Log.Warning(ex,"场次复核失败，保留源文件");return;}
+            using var claim=UploadHistoryStore.Reserve(input);
+            if(claim==null)return;
             await Gate.WaitAsync().ConfigureAwait(false);
             try
             {
@@ -111,7 +120,7 @@ namespace kirakira.WPF.Services
                     var keep = MaterialSettings.Enabled;
                     var root = MaterialSettings.ArchiveRoot;
                     var uploaded = UploadHistoryStore.Contains(id,dir,stem);
-                    bool Blocked() => busy(id) || (BiliUploadSettings.AutoUploadEnabled && !uploaded) ||
+                    bool Blocked() => !UploadHistoryStore.Allowed(input,uploaded) || SongCut.IsFollowing(flv) || busy(id) || (BiliUploadSettings.AutoUploadEnabled && !uploaded) ||
                         (!uploaded && !VideoCompressSettings.Current.AutoCompressEnabled) ||
                         MaterialSettings.Enabled != keep || MaterialSettings.ArchiveRoot != root;
                     if (Blocked()) { Log.Debug("[素材] 场次占用或等待投稿，稍后复查 {File}",input); return; }
@@ -141,6 +150,7 @@ namespace kirakira.WPF.Services
                     if (remaining.Length == 1 && Path.GetFileName(remaining[0])=="group_tag.json" && Plain(remaining[0]))
                         File.Delete(remaining[0]);
                     if (!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir,false);
+                    UploadHistoryStore.Record(input,r=>r.Archive=keep?"素材已归档，源文件已清理":"已按设置清理");
                     Log.Information("[录播] 已清理本场文件 {File}",input);
                 }).ConfigureAwait(false);
             }

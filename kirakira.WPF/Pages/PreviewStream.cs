@@ -56,8 +56,8 @@ namespace kirakira.WPF.Pages
                     2=>"atempo=2",3=>"atempo=1.5,atempo=2",4=>"atempo=2,atempo=2",
                     5=>"atempo=1.25,atempo=2,atempo=2",_=>"anull"
                 };
-                int h=!hd?408:720;
-                int w=h==408?726:1280;
+                int h=hd?720:480;
+                int w=hd?1280:854;
                 string filter=$"settb=AVTB,setpts=PTS/{rate},fps={Num(Math.Min(24,fps))},scale=w='min({w},iw)':h='min({h},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2:flags=fast_bilinear,format=yuv420p";
                 if(!string.IsNullOrEmpty(ass)){
                     subtitle=Path.Combine(Path.GetTempPath(),"preview-"+Guid.NewGuid().ToString("N")+".ass");

@@ -32,7 +32,7 @@ namespace kirakira.Core
                 ?? raw.SelectToken("data.uinfo.medal") as JObject
                 ?? raw.SelectToken("data.medal_info") as JObject;
             var name = (medal?["name"] ?? medal?["medal_name"] ?? raw.SelectToken("info[3][1]"))?.ToString().Trim();
-            if (!string.IsNullOrEmpty(name) && name.Length <= 24 && name.IndexOfAny(new[] {'\r','\n'}) < 0)
+            if (name != null && name.Length > 0 && name.Length <= 24 && name.IndexOfAny(new[] {'\r','\n'}) < 0)
             {
                 MedalName = name;
                 MedalLevel = Level(medal?["level"] ?? medal?["medal_level"] ?? raw.SelectToken("info[3][0]"));

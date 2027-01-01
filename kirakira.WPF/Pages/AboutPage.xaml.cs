@@ -92,6 +92,7 @@ namespace kirakira.WPF.Pages
 
             if (!GitHubReleaseService.IsNewer(info.TagName, kirakiraVersion.FullSemVer))
             {
+                kirakira.WPF.Services.TaskBoard.LatestUpdate="";
                 this.UpdateStatusText.Text = "已是最新版本（" + kirakiraVersion.FullSemVer + "）";
                 return;
             }
@@ -103,6 +104,7 @@ namespace kirakira.WPF.Pages
 
             if (r != MessageBoxResult.Yes)
             {
+                kirakira.WPF.Services.TaskBoard.LatestUpdate="发现新版本 "+info.TagName;
                 this.UpdateStatusText.Text = "发现新版本 " + info.TagName + "，点击查看更新内容";
                 return;
             }

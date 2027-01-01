@@ -20,6 +20,13 @@ namespace kirakira.WPF.Services
         static readonly Regex Noise=new Regex(@"哈{2,}|呵{2,}|(哎呀){2,}|(.)\2{2,}|^(嗯|啊|就是|那个)+");
         static readonly Regex Detail=new Regex("突然|原来|没想到|居然|因为|所以|发现|结果|后来|最后|然后|拿到|抢|送给|以为|跑到|变成|但是|有一次|小时候|原來|結果|後來|發現|搶");
         static readonly Regex Empty=new Regex(@"^(主播|她|他|我|你|大家|正在|讲了|讲|说了|一个|故事|聊天|分享|的|自己|事情|有趣|经历|。|，|了|是|这个|那个)+$");
+        internal static bool HasWords(string line){
+            int label=line.IndexOf("  ",StringComparison.Ordinal);
+            if(label>=0&&label<20)line=line.Substring(label+2);
+            string text=Noise.Replace(line,"").Trim(' ','啊','呀','哎','，','。');
+            return text.Where(char.IsLetterOrDigit).Distinct().Take(3).Count()==3&&!Empty.IsMatch(text);
+        }
+
         internal static string Extract(KeyValuePair<int,string>[] lines,int second){
             var candidates=lines.Select(x=>new{time=x.Key,text=Noise.Replace(x.Value,"").Trim(' ','啊','呀','哎','，','。')})
                 .Where(x=>x.text.Length>=4&&x.text.Distinct().Count()>=3&&!Empty.IsMatch(x.text))
@@ -28,7 +35,7 @@ namespace kirakira.WPF.Services
             var chosen=new SortedDictionary<int,string>();
             var focus=candidates.First(x=>Math.Abs(second-x.time)<=15);
             chosen[focus.time]=focus.text;
-            var context=candidates.FirstOrDefault(x=>x.time<focus.time&&x.text.Length>=8&&!focus.text.Contains(x.text)&&!x.text.Contains(focus.text));
+            var context=candidates.FirstOrDefault(x=>x.time<focus.time&&focus.time-x.time<=25&&x.text.Length>=8&&!focus.text.Contains(x.text)&&!x.text.Contains(focus.text));
             if(context!=null)chosen[context.time]=context.text;
             foreach(var x in candidates){
                 if(chosen.Values.Any(y=>y.Contains(x.text)||x.text.Contains(y)))continue;
@@ -66,11 +73,13 @@ namespace kirakira.WPF.Services
         }
 
         internal static bool CanSummarize(KeyValuePair<int,string>[] lines,int second)=>
-            lines.Length>=3&&lines.Any(x=>Math.Abs(x.Key-second)<14)&&Extract(lines,second).Length>0;
+            lines.Length>=3 && lines.Any(x=>Math.Abs(x.Key-second)<14&&HasWords(x.Value)) &&
+            lines.Where(x=>Math.Abs(x.Key-second)<=18&&HasWords(x.Value)).Select(x=>x.Value.Trim())
+                .Distinct().Take(2).Count()==2 && Extract(lines,second).Length>0;
 
         static string RunModel(string model,string file,CancellationToken token){
             var threads=LocalInference.Threads;
-            var info=new ProcessStartInfo(Cli,$"-m \"{Path.GetFileName(model)}\" -ngl 0 -t {threads} -c 1024 -n 70 --temp 0 --no-warmup -tb {threads} --no-display-prompt -no-cnv --simple-io -f \"{file}\""){
+            var info=new ProcessStartInfo(Cli,$"-m \"{Path.GetFileName(model)}\" -ngl 0 --device none -t {threads} -c 1024 -n 70 --temp 0 --no-warmup -tb {threads} --no-display-prompt -no-cnv --simple-io -f \"{file}\""){
                 WorkingDirectory=Path.GetDirectoryName(model),UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,
                 StandardOutputEncoding=System.Text.Encoding.UTF8};
             token.ThrowIfCancellationRequested();
@@ -85,16 +94,20 @@ namespace kirakira.WPF.Services
         }
 
         internal static async Task<string?> Generate(KeyValuePair<int,string>[] lines,int second,CancellationToken token,Dictionary<int,string>? speakers=null){
-            if(!Ready)return null;
-            var focus=lines.Where(x=>Math.Abs(x.Key-second)<=18&&x.Value.Distinct().Count()>2).ToArray();
+            if(!Ready||!CanSummarize(lines,second))return null;
+            var focus=lines.Where(x=>Math.Abs(x.Key-second)<=18&&HasWords(x.Value)).ToArray();
             var named=speakers??new Dictionary<int,string>();
-            var nearby=named.Where(x=>Math.Abs(x.Key-second)<=12).GroupBy(x=>x.Value).OrderByDescending(x=>x.Count()).ToArray();
+            var nearby=named.Where(x=>Math.Abs(x.Key-second)<=12&&focus.Any(line=>line.Key==x.Key)).GroupBy(x=>x.Value).OrderByDescending(x=>x.Count()).ToArray();
             if(nearby.Length==1&&nearby[0].Count()<2)return null;
             string subject=nearby.Length==1?nearby[0].Key:"";
-            var transcript=string.Join("，",(focus.Length>=5?focus:lines).OrderBy(x=>Math.Abs(x.Key-second)).Take(20).OrderBy(x=>x.Key)
-                .Select(x=>(named.TryGetValue(x.Key,out var who)?who+"：":"")+(x.Value.Length>32?x.Value.Substring(0,32):x.Value).Replace("<","＜").Replace(">","＞")).Distinct());
-            var instruction=nearby.Length==0?"用第三人称，不写姓名。":"保留冒号前的发言人原名，区分不同发言人。";
-            var prompt="<|im_start|>system\n用一句简短的中文概括转写中最具体的一件事，保留动作、对象和结果。不要虚构，不要列举，没有明确情节只写未知。"+instruction+"<|im_end|>\n<|im_start|>user\n"+transcript+"<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"+subject;
+            var transcript=string.Join("\n",focus.OrderBy(x=>Math.Abs(x.Key-second)).Take(14).OrderBy(x=>x.Key)
+                .Select(x=>(named.TryGetValue(x.Key,out var who)?who+"：":"")+(x.Value.Length>40?x.Value.Substring(0,40):x.Value)).Distinct())
+                .Replace("<","＜").Replace(">","＞");
+            var instruction=nearby.Length==0?"省略主语，不写人名。":"用发言人原名作主语，只写主要事件，不抄对话。";
+            var task=nearby.Length>1
+                ?"概括对话中最具体的一件事。用原名和原句中的动词、名词，写清谁遇到什么问题，另一人如何回应。示例：小明忘记带雨伞，小丽建议一起去借雨伞。不要解释，不要照抄示例。不超过35字。"
+                :"把以下口语转写压缩成一句中文短句，约15到30字。保留原文中的具体动作、对象和结果。只输出这一句，不写冒号、引号或解释。不推测，没有具体事件就写未知。"+instruction;
+            var prompt="<|im_start|>system\n"+task+"<|im_end|>\n<|im_start|>user\n"+transcript+"<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"+subject;
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
             await Gate.WaitAsync(token).ConfigureAwait(false);
             timeout.CancelAfter(100000);
@@ -102,26 +115,37 @@ namespace kirakira.WPF.Services
             try{
                 var model=Model;
                 var id=RecognitionCache.Version(model);
-                var cacheKey=RecognitionCache.Key("qwen-v1|"+id+"|"+prompt);
+                var cacheKey=RecognitionCache.Key("qwen-v3|"+id+"|"+prompt);
                 if(RecognitionCache.TryRead(cacheKey,out var saved))return saved;
+                using var priority=VideoCompressService.Recognition(token);
                 var answer=await LocalInference.Complete(model,id,prompt,timeout.Token).ConfigureAwait(false);
                 if(answer==null){
                     File.WriteAllText(file,prompt,new System.Text.UTF8Encoding(false));
                     answer=await Task.Run(()=>RunModel(model,file,timeout.Token),timeout.Token).ConfigureAwait(false);
                 }
-                if(subject.Length==0&&nearby.Length==0&&answer.StartsWith("我")&&!answer.StartsWith("我们")&&transcript.Contains("我"))
-                    answer="说话人"+answer.Substring(1);
-                if(!Supported(answer,transcript))return null;
+                answer=answer.Trim();
+                if(nearby.Length==0&&transcript.Contains("我"))
+                    answer=Regex.Replace(answer,@"(^|[，。])我(?!们|的)","$1说话人");
+                if(!string.IsNullOrEmpty(subject)&&!answer.StartsWith(subject))answer=subject+answer;
+                if(answer.Length>42||Regex.IsMatch(answer,@"[：:]|(^|[，。])[我你]")||!Supported(answer,transcript))return null;
                 if(nearby.Length>1){
+                    if(new[]{"小明","小丽","雨伞"}.Any(word=>answer.Contains(word)&&!transcript.Contains(word)))return null;
                     if(!nearby.Any(g=>answer.StartsWith(g.Key)))return null;
+                    // For attributed clauses require some evidence from that speaker's own lines.
+                    foreach(var clause in Regex.Split(answer,"[，。；,]")){
+                        var speaker=nearby.OrderByDescending(g=>g.Key.Length).FirstOrDefault(g=>clause.StartsWith(g.Key));
+                        if(speaker==null)continue;
+                        string action=SongCut.Clean(clause.Substring(speaker.Key.Length));
+                        string own=SongCut.Clean(string.Join(" ",focus.Where(x=>named.TryGetValue(x.Key,out var name)&&name==speaker.Key).Select(x=>x.Value)));
+                        if(action.Length<2||!Enumerable.Range(0,action.Length-1).Any(i=>own.Contains(action.Substring(i,2))))return null;
+                    }
                     if(Regex.IsMatch(answer,"回应|回答|对.+说|问了|反驳")&&nearby.Count(g=>answer.Contains(g.Key))<2)return null;
                 }
-                if(!answer.StartsWith(subject))answer=subject+answer;
                 token.ThrowIfCancellationRequested();
                 RecognitionCache.Save(cacheKey,answer);
                 return answer;
             }catch(Exception)when(!token.IsCancellationRequested){return null;}
-            finally{Gate.Release();try{File.Delete(file);}catch(IOException){}}
+            finally{Gate.Release();if(VideoCompressService.IsRunning)LocalInference.YieldIdleGpu();try{File.Delete(file);}catch(IOException){}}
         }
     }
 }

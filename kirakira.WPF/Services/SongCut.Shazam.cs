@@ -43,7 +43,7 @@ namespace kirakira.WPF.Services
                     string uri=(string)data["signature"]?["uri"];
                     if(uri==null || uri.Length>32000 || !uri.StartsWith("data:audio/vnd.shazam.sig",StringComparison.Ordinal))throw new IOException("sig size "+uri?.Length);
                     return new JObject{["timezone"]=(string)data["timezone"],["timestamp"]=(long)data["timestamp"],
-                        ["signature"]=new JObject{["uri"]=uri,["samplems"]=(int)data["signature"]["samplems"]}}.ToString();
+                        ["signature"]=new JObject{["uri"]=uri,["samplems"]=(int?)data["signature"]?["samplems"]??throw new InvalidDataException("缺少识曲采样时长")}}.ToString();
                 }
             }
         }
@@ -52,7 +52,7 @@ namespace kirakira.WPF.Services
         {
             if(!(reply["matches"] is JArray matches) || matches.Count==0)return null;
             var track=reply["track"];
-            string title=((string)track?["title"]??"").Trim();
+            string title=TrackName((string)track?["title"]);
             if(title.Length==0 || title.Length>150)return null;
             string name=Regex.Replace(title,@"(?i)\s*(?:full\s+ver\.?\s*)?[\(\[（]?\s*(?:less\s+vocals?|off\s+vocals?|instrumental|伴奏版?|カラオケ)\s*[\)\]）]?(?:\s*\[bonus track\])?\s*$","").TrimEnd(' ','-');
             if(name.Length==0)return null;
@@ -64,7 +64,7 @@ namespace kirakira.WPF.Services
         int[] WindowsFor(string file,CancellationToken ct){
             if(sampleWindows!=null)return sampleWindows;
             int length=End-Start;
-            if(length<24)return sampleWindows=new[]{Math.Max(0,(length-12)/2)};
+            if(length<24)return sampleWindows=new[]{Math.Max(0,freshLookup?length-12:(length-12)/2)};
             int[] fallback={length/3-6,2*length/3-6};
             if(length>1800)return sampleWindows=fallback;
             try{
@@ -81,9 +81,18 @@ namespace kirakira.WPF.Services
                         }
                         energy[i]=Math.Log(1+energy[i]/2000);
                     }
-                    int Pick(int a,int b,int center)=>Enumerable.Range(a,b-a-11)
-                        .OrderByDescending(i=>energy.Skip(i).Take(12).OrderBy(x=>x).Skip(1).Take(8).Average()
-                            -.8*Math.Abs(i-center)/n).First();
+                    int Pick(int a,int b,int center){
+                        var ranked=Enumerable.Range(a,b-a-11)
+                            .OrderByDescending(i=>energy.Skip(i).Take(12).OrderBy(x=>x).Skip(1).Take(8).Average()
+                                -.8*Math.Abs(i-center)/n).ToArray();
+                        // On explicit retry prefer different material, within the same two-request budget.
+                        if(freshLookup){
+                            int gap=Math.Min(12,(b-a-12+1)/2);
+                            foreach(int i in ranked)
+                                if(Math.Abs(i-ranked[0])>=gap && energy.Skip(i).Take(12).Count(x=>x>1)>=8)return i;
+                        }
+                        return ranked[0];
+                    }
                     return sampleWindows=new[]{Pick(0,n/2,fallback[0]),Pick(n/2,n,fallback[1])};
                 }
             }catch(Exception) when(!ct.IsCancellationRequested){return sampleWindows=fallback;}
@@ -96,6 +105,7 @@ namespace kirakira.WPF.Services
             JObject first=null;
             foreach(int at in WindowsFor(path,ct).Select(x=>Start+x)){
                 if(at<Start || at+12>End)return null;
+                try{
                 string data=Signature(path,at,ct);
                 if(data==null){if(length<24)break;continue;}
                 string url="https://amp.shazam.com/discovery/v5/en/US/iphone/-/tag/"+Guid.NewGuid()+"/"+Guid.NewGuid()+"?sync=true&webv3=true&sampling=true&shazamapiversion=v3";
@@ -105,17 +115,20 @@ namespace kirakira.WPF.Services
                     using(var req=new HttpRequestMessage(HttpMethod.Post,url){Content=body}){
                         req.Headers.UserAgent.ParseAdd("kirakira/2.0");
                         using(var response=await Client.SendAsync(req,timeout.Token).ConfigureAwait(false)){
-                            if((int)response.StatusCode==429){shazamWait=DateTime.UtcNow.AddMinutes(10);return null;}
+                            if((int)response.StatusCode==429){shazamWait=DateTime.UtcNow.AddMinutes(10);return first;}
                             response.EnsureSuccessStatusCode();
                             var hit=ShazamTrack(JObject.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false)));
                             if(hit==null){if(length<24)break;continue;}
                             if(first!=null){
-                                if(Clean((string)first["title"])!=Clean((string)hit["title"]))return null;
+                                if(!SameTitle((string)first["title"],(string)hit["title"]))return null;
                                 if(!SameArtist((string)first["artist"],(string)hit["artist"]))return first;
                                 first["confirmed"]=true;
                             }else first=hit;
                         }
                     }
+                }
+                }catch(Exception ex) when(!ct.IsCancellationRequested && (ex is HttpRequestException || ex is OperationCanceledException || ex is IOException || ex is Newtonsoft.Json.JsonException)){
+                    Serilog.Log.Debug("Shazam 采样未完成 {Kind}",ex.GetType().Name);
                 }
                 if(length<24)break;
             }

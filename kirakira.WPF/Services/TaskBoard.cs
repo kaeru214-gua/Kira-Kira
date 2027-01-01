@@ -11,6 +11,7 @@ namespace kirakira.WPF.Services
     // Only the current session is kept. Never serialize upload delegates or login data.
     internal sealed class TaskBoard
     {
+        internal static string LatestUpdate="";
         static readonly List<TaskBoard> jobs=new List<TaskBoard>();
         internal readonly string Kind,Name;
         readonly string key;
@@ -45,9 +46,16 @@ namespace kirakira.WPF.Services
                 }
             }
         }
+        internal string? Output,Published;
+        internal void Posted(string code){
+            lock(jobs){
+                if(System.Text.RegularExpressions.Regex.IsMatch(code??"",@"\ABV[A-Za-z0-9]{10}\z"))Published=code;
+                End("已提交，等待复核 · "+code);
+            }
+        }
         static Row DescribeJob(TaskBoard job){
             int n=waiting.IndexOf(job);
-            var row=new Row(job.Kind,job.Name,n>=0?"排队第 "+(n+1)+" 位":job.status,job.percent,!job.done){Retry=job.retry,Stop=job.stop};
+            var row=new Row(job.Kind,job.Name,n>=0?"排队第 "+(n+1)+" 位":job.status,job.percent,!job.done){BV=job.Published,Retry=job.retry,Stop=job.stop,FilePath=job.done?job.Output:null};
             if(n>0)row.First=job.Promote;
             return row;
         }
@@ -77,6 +85,21 @@ namespace kirakira.WPF.Services
         internal static Row[] Snapshot(IRecorder? rec)
         {
             var list=new List<Row>();
+            if(LatestUpdate.Length>0)list.Add(new Row("更新",LatestUpdate,"可到设置查看更新内容",null,false));
+            if(rec!=null&&rec.Rooms.Any(r=>r.Recording)){
+                try{
+                    var dir=RecordingModeSettings.RecordingDirectory;
+                    double rate=rec.Rooms.Where(r=>r.Recording&&r.Stats.SessionDuration.TotalSeconds>5)
+                        .Sum(r=>r.Stats.TotalInputBytes/r.Stats.SessionDuration.TotalSeconds);
+                    if(!string.IsNullOrEmpty(dir)&&rate>0){
+                        var drive=new System.IO.DriveInfo(System.IO.Path.GetPathRoot(dir));
+                        if(drive.DriveType==System.IO.DriveType.Fixed){
+                            double free=drive.AvailableFreeSpace,hours=free/rate/3600;
+                            list.Add(new Row("空间",hours<2?"录制空间偏低":"录制磁盘",$"剩余 {free/1073741824:0.0} GB · 按当前录制速度约 {hours:0.0} 小时，未计压制文件",null,true));
+                        }
+                    }
+                }catch(Exception){ }
+            }
             if(rec!=null)
                 foreach(var room in rec.Rooms.Where(x=>x.Recording || (x.Streaming && x.RoomConfig.AutoRecord && !x.SuppressAutoRecord && RecordingModeSettings.AutoRecordEnabled)))
                 {
@@ -91,7 +114,7 @@ namespace kirakira.WPF.Services
                 }
             var compression=CompressSession.Instance;
             if(compression.IsBusy)list.Add(new Row("压制",compression.CurrentName,
-                (compression.IsPaused?"已暂停":"整批")+"   "+compression.CountText,compression.OverallPercent,true));
+                (compression.IsPaused?"已暂停":VideoCompressService.Recognizing?"暂停 · 识别优先":"整批")+"   "+compression.CountText,compression.OverallPercent,true));
             var failed=compression.Items.Count(x=>x.StatusText=="失败");
             if(failed>0)list.Add(new Row("压制",failed+" 项失败",compression.IsBusy?"等待队列空闲":"保留已完成和手动停止的任务",null,false){
                 Retry=compression.IsBusy?null:(Action)(()=>compression.Start(VideoCompressSettings.Current))});
@@ -111,6 +134,9 @@ namespace kirakira.WPF.Services
             public bool Pending {get;}
             public double Percent {get;}
             public Visibility Meter {get;}
+            internal string? FilePath,BV;
+            public Visibility CanView=>BV==null?Visibility.Collapsed:Visibility.Visible;
+            public Visibility CanOpen=>FilePath==null?Visibility.Collapsed:Visibility.Visible;
             public Visibility CanRetry=>Retry==null?Visibility.Collapsed:Visibility.Visible;
             public Visibility CanPromote=>First==null?Visibility.Collapsed:Visibility.Visible;
             internal string? PostPath;

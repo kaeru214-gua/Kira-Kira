@@ -20,24 +20,36 @@ namespace kirakira.WPF.Pages
             public string File="";
             public double X,Y,Width,Start,End;
             public double? ToX,ToY;
+            [JsonProperty(NullValueHandling=NullValueHandling.Ignore)]
+            public ClipLayer.MotionKey[]? Motion;
+            public double[]? PathX,PathY;
+            public double Angle,EndAngle,EndScale=1,MaskAspect=1;
             public double Gain=.65,SoundIn;
-            public bool Soften;
+            public bool Soften,Pinned;
+            [JsonProperty(DefaultValueHandling=DefaultValueHandling.Ignore)]
+            public bool Ease;
+            public double RestoreGain=.65;
             public CaptionBook? Book;
             public Placement(){}
             public Placement(ClipLayer item){
-                Book=item.Book;Gain=item.Gain;SoundIn=item.SoundIn;Soften=item.Soften;File=item.FileName;ToX=item.ToX;ToY=item.ToY;X=item.X;Y=item.Y;Width=item.Width;Start=item.Start;End=item.End;
+                Ease=item.Ease;Motion=item.Motion.Length>0?item.Motion:null;
+                PathX=item.PathX;PathY=item.PathY;Angle=item.Angle;EndAngle=item.EndAngle;EndScale=item.EndScale;if(item.Mask)MaskAspect=item.Aspect;
+                Pinned=item.Pinned;RestoreGain=item.RestoreGain;Book=item.Book;Gain=item.Gain;SoundIn=item.SoundIn;Soften=item.Soften;File=item.FileName;ToX=item.ToX;ToY=item.ToY;X=item.X;Y=item.Y;Width=item.Width;Start=item.Start;End=item.End;
             }
             public ClipLayer Place(Asset asset){
                 var item=asset.Data.Copy();
+                item.Ease=Ease;item.Motion=Motion??Array.Empty<ClipLayer.MotionKey>();
+                item.PathX=PathX;item.PathY=PathY;item.Angle=Angle;item.EndAngle=EndAngle;item.EndScale=EndScale;if(item.Mask)item.Aspect=MaskAspect;
                 item.Book=Book;
                 if(Book!=null)item.Ass=Book.Ass();
-                item.Gain=Gain;item.SoundIn=SoundIn;item.Soften=Soften;item.ToX=ToX;item.ToY=ToY;item.X=X;item.Y=Y;item.Width=Width;item.Start=Start;item.End=End;
+                item.Pinned=Pinned;item.RestoreGain=RestoreGain;item.Gain=Gain;item.SoundIn=SoundIn;item.Soften=Soften;item.ToX=ToX;item.ToY=ToY;item.X=X;item.Y=Y;item.Width=Width;item.Start=Start;item.End=End;
                 return item;
             }
         }
         sealed class Edits {
             public double Left,Right;
-            public bool Join,Fade,Boost,Level,Vertical;
+            public bool Join,Fade,Boost,Level,Vertical,Follow;
+            public CameraPath? Camera;
             public double OriginalGain=1;
             public int OriginalDelayMs;
             public ChatOptions Chat=new();
@@ -48,12 +60,14 @@ namespace kirakira.WPF.Pages
             public int Selected=-1,Active=-1;
             [JsonIgnore] public Dictionary<string,Asset> Assets=new(StringComparer.OrdinalIgnoreCase);
             [JsonIgnore] public string Signature="";
+            [JsonIgnore] public long HistoryBytes;
         }
         sealed class Project {
             public int Version;
             public string Video="",Title="",Intro="",Tags="",Origin="";
             public long Bytes,Modified;
             public bool Exact,Comments,Pro,Template;
+            public CoverPlan? Design;
             public double Position,Zoom,Offset;
             public Edits Edit=new();
             public string? Cover;
@@ -76,7 +90,7 @@ namespace kirakira.WPF.Pages
         }
         Edits Capture(){
             var e=new Edits {
-                Left=left,Right=right,OriginalGain=OriginalVolume.Value/100,OriginalDelayMs=originalDelayMs,Vertical=Portrait.IsChecked==true,Boost=BoostSpeech.IsChecked==true,Level=LevelAudio.IsChecked==true,Chat=ChatState(),Join=Joining,Fade=Joining&&FadeParts.IsChecked==true,Active=LayerList.SelectedIndex,Selected=Segments.SelectedIndex,
+                Left=left,Right=right,OriginalGain=OriginalVolume.Value/100,OriginalDelayMs=originalDelayMs,Vertical=Portrait.IsChecked==true,Follow=FollowPortrait.IsChecked==true,Camera=cameraPath,Boost=BoostSpeech.IsChecked==true,Level=LevelAudio.IsChecked==true,Chat=ChatState(),Join=Joining,Fade=Joining&&FadeParts.IsChecked==true,Active=LayerList.SelectedIndex,Selected=Segments.SelectedIndex,
                 Library=Library.Items.Cast<Asset>().Select(a=>a.PathName).ToArray(),
                 Layers=LayerList.Items.Cast<ClipLayer>().Select(l=>new Placement(l)).ToArray(),
                 Ranges=Segments.Items.Cast<Segment>().Select(r=>new Segment{Start=r.Start,End=r.End}).ToArray(),
@@ -88,7 +102,17 @@ namespace kirakira.WPF.Pages
                 if(current!=null && current.Assets.TryGetValue(layer.FileName,out var asset))e.Assets[layer.FileName]=asset;
                 else e.Assets[layer.FileName]=new Asset(layer.Copy(),false);
             }
-            e.Signature=JsonConvert.SerializeObject(new{e.Left,e.Right,e.Join,e.Fade,e.Vertical,e.Boost,e.Level,e.OriginalGain,e.OriginalDelayMs,e.Chat,e.Library,e.Layers,e.Ranges,e.Markers});
+            // Hash the serialized state as it streams out instead of holding another
+            // full copy of every caption and image reference in every undo entry.
+            using(var digest=System.Security.Cryptography.SHA256.Create())
+            using(var pipe=new System.Security.Cryptography.CryptoStream(Stream.Null,digest,System.Security.Cryptography.CryptoStreamMode.Write))
+            using(var writer=new StreamWriter(pipe,new System.Text.UTF8Encoding(false),4096,true)){
+                JsonSerializer.CreateDefault().Serialize(writer,new{e.Left,e.Right,e.Join,e.Fade,e.Vertical,e.Follow,e.Camera,e.Boost,e.Level,e.OriginalGain,e.OriginalDelayMs,e.Chat,e.Library,e.Layers,e.Ranges,e.Markers});
+                writer.Flush();pipe.FlushFinalBlock();
+                e.Signature=Convert.ToBase64String(digest.Hash);
+            }
+            e.HistoryBytes=512L+e.Ranges.Length*48L+e.Markers.Length*8L+e.Library.Sum(x=>2L*x.Length)
+                +LayerList.Items.Cast<ClipLayer>().Sum(l=>512L+l.Ass.Length*2L+(l.Book?.Lines.Sum(c=>128L+2L*c.Text.Length)??0)+(l.PathX?.Length??0)*16L+l.Motion.Length*64L);
             return e;
         }
         string Fields()=>JsonConvert.SerializeObject(new[]{ClipTitle.Text,ClipTags.Text,ClipSource.Text,ClipDescription.Text,
@@ -108,7 +132,7 @@ namespace kirakira.WPF.Pages
             var fresh=Capture();
             if(fresh.Signature!=current.Signature){
                 back.Add(current);
-                if(back.Count>50)back.RemoveAt(0);
+                while(back.Count>50 || (back.Count>1 && back.Sum(x=>x.HistoryBytes)>16000000))back.RemoveAt(0);
                 forward.Clear();Changed();
             }
             current=fresh;
@@ -137,7 +161,8 @@ namespace kirakira.WPF.Pages
         }
         void ApplyEdits(Edits edit){
             ClearCueSelection();StopAudioSample();
-            Portrait.IsChecked=edit.Vertical;PortraitHint.Visibility=edit.Vertical?Visibility.Visible:Visibility.Collapsed;
+            FollowPortrait.IsChecked=edit.Follow;Portrait.IsChecked=edit.Vertical;
+            RestoreCamera(edit.Camera);
             OriginalVolume.Value=edit.OriginalGain*100;
             SetAudioOffset(edit.OriginalDelayMs,true);
             BoostSpeech.IsChecked=edit.Boost;LevelAudio.IsChecked=edit.Level;
@@ -165,6 +190,7 @@ namespace kirakira.WPF.Pages
             left=edit.Left;right=edit.Right;Bounds();RangeMessage();
         }
         void BeginProject(){
+            templateText=null;
             current=Capture();savedFields=Fields();
             Clips.Focus();
             SaveState.Text=editingLocal?"":"直播剪辑";
@@ -216,7 +242,7 @@ namespace kirakira.WPF.Pages
                 Title=ClipTitle.Text,Intro=ClipDescription.Text,Tags=ClipTags.Text,
                 Origin=string.IsNullOrWhiteSpace(selectedFile?.Room)?ClipSource.Text:"https://live.bilibili.com/"+selectedFile!.Room,
                 Pro=ProMode.IsChecked==true,Exact=ExactFrames.IsChecked==true,Comments=WithComments.IsChecked==true,
-                Template=UseClipPlan.IsChecked==true};
+                Design=songEdit==null?templateDesign:null,Template=UseClipPlan.IsChecked==true};
             if(!project.Template && cover!=null && File.Exists(cover))
                 project.Cover=Convert.ToBase64String(File.ReadAllBytes(cover));
             var json=JsonConvert.SerializeObject(project);
@@ -240,6 +266,15 @@ namespace kirakira.WPF.Pages
                 TypeNameHandling=TypeNameHandling.None,MaxDepth=12,CheckAdditionalContent=true
             });
             if(doc==null || doc.Version!=1 || doc.Edit==null)throw new InvalidDataException("工程版本不支持。");
+            // Old v1 exports sometimes use null for optional arrays and fields.
+            // Never guess the source, timeline range, or version.
+            var edit=doc.Edit;
+            edit.Chat??=new ChatOptions();
+            edit.Library??=Array.Empty<string>();edit.Ranges??=Array.Empty<Segment>();
+            edit.Layers??=Array.Empty<Placement>();edit.Markers??=Array.Empty<int>();
+            doc.Intro??="";doc.Title??="";doc.Tags??="";doc.Origin??="";
+            if(edit.Layers.Any(p=>p==null)||edit.Ranges.Any(r=>r==null)||edit.Library.Any(string.IsNullOrWhiteSpace))
+                throw new InvalidDataException("工程中有损坏的图层、片段或素材，请尝试上一份草稿。");
             ValidatePath(doc.Video);
             if(!new[]{".mp4",".flv",".mkv",".mov",".webm",".ts",".m4v",".avi"}.Contains(Path.GetExtension(doc.Video).ToLowerInvariant()))
                 throw new InvalidDataException("不支持该视频格式。");
@@ -251,13 +286,15 @@ namespace kirakira.WPF.Pages
                 path.IndexOfAny(Path.GetInvalidPathChars())>=0||path.IndexOf(':',2)>=0||Path.GetFullPath(path)!=path)
                 throw new InvalidDataException("工程仅支持本机文件。");
         }
+        static bool Fits(double d,double from,double to)=>d>=from&&d<=to;
         static void Prepare(Project doc,double duration){
+            CheckDesign(doc.Design);
             var e=doc.Edit;
+            e.Camera?.Validate(duration);
             (e.Chat??throw new InvalidDataException("弹幕设置缺失。")).Validate();
             if(doc.Title==null||doc.Intro==null||doc.Tags==null||doc.Origin==null||
                 doc.Title.Length>80||doc.Intro.Length>2000||doc.Tags.Length>4096||doc.Origin.Length>200)
                 throw new InvalidDataException("工程中的投稿资料格式异常。");
-            bool Fits(double d,double from,double to)=>d>=from&&d<=to;
             bool Range(double a,double b)=>Fits(a,0,duration)&&Fits(b,a+.499999,duration+.000001);
             if(!Fits(e.OriginalDelayMs,-10000,10000)||!Fits(e.OriginalGain,0,1.5)||!Range(e.Left,e.Right)||!Fits(doc.Position,0,duration)||!Fits(doc.Zoom,0,1)||!Fits(doc.Offset,0,duration)
                 ||e.Ranges.Length>500||e.Library.Length>500||e.Layers.Length>200||e.Markers.Length>2000||
@@ -266,13 +303,27 @@ namespace kirakira.WPF.Pages
             foreach(var part in e.Layers){
                 if((part.File==CaptionBook.Id)!=(part.Book!=null))throw new InvalidDataException("字幕轨格式异常。");
                 part.Book?.Validate();
+                if(part.Motion!=null){
+                    if(part.Motion.Length>12||(!part.ToX.HasValue&&part.File!=ClipLayer.ZoomId&&!ClipLayer.IsSound(part.File))||part.PathX!=null||part.Book!=null||
+                       part.File==ClipLayer.MaskId||part.End<=part.Start)
+                        throw new InvalidDataException("图层关键帧轨道无效。");
+                    double previous=0;
+                    foreach(var key in part.Motion){
+                        if(key==null||!Fits(key.When,previous+.0001,.9999)||!Fits(key.X,0,1)||!Fits(key.Y,0,1)||
+                           !Fits(key.Angle,-720,720)||!Fits(key.Scale,ClipLayer.IsSound(part.File)?0:.1,ClipLayer.IsSound(part.File)?1.5:3))throw new InvalidDataException("图层关键帧参数无效。");
+                        previous=key.When;
+                    }
+                }
+                if((part.PathX==null)!=(part.PathY==null)||part.PathX!=null&&(!part.ToX.HasValue||
+                    part.PathX.Length<2||part.PathX.Length>50||part.PathX.Length!=part.PathY!.Length||
+                    part.PathX.Concat(part.PathY).Any(v=>!Fits(v,0,1))))throw new InvalidDataException("跟踪路径不正确。");
             }
             foreach(var p in e.Layers)
-                if(!Fits(p.Gain,0,1.5) || !Fits(p.SoundIn,0,TimeSpan.MaxValue.TotalSeconds) || (p.File==ClipLayer.ZoomId&&(!Fits(p.Width,.33,.95)||!Fits(p.X,0,1)||!Fits(p.Y,0,1)||p.End<=p.Start)) || (p.ToX.HasValue!=p.ToY.HasValue) || (p.ToX.HasValue && (!Fits(p.ToX.Value,0,1)||!Fits(p.ToY!.Value,0,1)||p.End<=p.Start)) || !Fits(p.Width,.000001,1)||!Fits(p.X,-1,1)||!Fits(p.Y,-1,1)||!Fits(p.Start,0,duration)||
+                if(!Fits(p.Angle,-720,720)||!Fits(p.EndAngle,-720,720)||!Fits(p.EndScale,.1,3)||!Fits(p.MaskAspect,.2,10)||!Fits(p.RestoreGain,0,1.5)||!Fits(p.Gain,0,1.5) || !Fits(p.SoundIn,0,TimeSpan.MaxValue.TotalSeconds) || (p.File==ClipLayer.ZoomId&&(!Fits(p.Width,.33,.95)||!Fits(p.X,0,1)||!Fits(p.Y,0,1)||p.End<=p.Start)) || (p.ToX.HasValue!=p.ToY.HasValue) || (p.ToX.HasValue && (!Fits(p.ToX.Value,0,1)||!Fits(p.ToY!.Value,0,1)||p.End<=p.Start)) || !Fits(p.Width,.000001,1)||!Fits(p.X,-1,1)||!Fits(p.Y,-1,1)||!Fits(p.Start,0,duration)||
                     !(p.End==0||Fits(p.End,p.Start,duration)))throw new InvalidDataException("图层位置或时间无效。");
             if(e.Layers.Count(p=>p.File==ClipLayer.ZoomId)>1)throw new InvalidDataException("仅支持一条放大轨道。");
             foreach(var path in e.Library.Concat(e.Layers.Select(x=>x.File)).Distinct(StringComparer.OrdinalIgnoreCase)){
-                if(path==ClipLayer.ZoomId||path==CaptionBook.Id){
+                if(path==ClipLayer.MaskId||path==ClipLayer.ZoomId||path==CaptionBook.Id){
                     if(e.Library.Contains(path))throw new InvalidDataException("内置效果不能作为文件导入。");
                     e.Assets[path]=new Asset(new ClipLayer{FileName=path},false);continue;
                 }
@@ -300,6 +351,7 @@ namespace kirakira.WPF.Pages
                 ApplyEdits(doc.Edit);
                 ClipTitle.Text=doc.Title;ClipDescription.Text=doc.Intro;ClipTags.Text=doc.Tags;ClipSource.Text=doc.Origin;
                 ExactFrames.IsChecked=doc.Exact;WithComments.IsChecked=doc.Comments;
+                templateDesign=songEdit==null?doc.Design:null;
                 UseClipPlan.IsChecked=doc.Template;ChangeClipCover(this,new RoutedEventArgs());
                 AuthorizePost.IsChecked=false;RetryPost.IsChecked=false;SaveMode.IsChecked=true;ModeClick(this,new RoutedEventArgs());
                 if(doc.Comments)CommentsClick(this,new RoutedEventArgs());
@@ -327,15 +379,105 @@ namespace kirakira.WPF.Pages
             if(dialog.ShowDialog()!=true)return;
             LoadDocument(dialog.FileName);
         }
+        sealed class WorkspaceTemplate{
+            public string Name="";
+            public double? Side,Library;
+            public double Height,Volume;
+            public bool Pro,Exact,Portrait,Boost,Level,Cover;
+            public CoverPlan? Design;
+            public TextPreset? Text;
+            public ChatOptions Chat=new();
+            public override string ToString()=>Name;
+        }
+        TextPreset? templateText;
+        CoverPlan? templateDesign;
+        static void CheckDesign(CoverPlan? value){
+            if(value==null)return;
+            if(value.Mode<0||value.Mode>=CoverPlan.Choices.Length||value.Align<0||value.Align>3||
+               value.Head==null||value.Byline==null||value.Head.Length>300||value.Byline.Length>300||
+               value.Accent==null||value.Accent.Length>24||value.Asset==null||
+               (value.Asset!=""&&!System.Text.RegularExpressions.Regex.IsMatch(value.Asset,@"\A[0-9a-fA-F]{32}\.png\z")))
+                throw new InvalidDataException("工程封面设置无效，请重新选择模板。");
+        }
+        CoverPlan ProjectDesign(){
+            if(songEdit!=null)return CoverPlan.Load(CoverScope.Song);
+            if(templateDesign==null)return CoverPlan.Load(CoverScope.Clip);
+            CheckDesign(templateDesign);
+            var copy=JsonConvert.DeserializeObject<CoverPlan>(JsonConvert.SerializeObject(templateDesign))!;
+            if(copy.Mode>=3&&!File.Exists(copy.Artwork))throw new InvalidDataException("封面底图已移动，请重新编辑封面模板。");
+            return copy;
+        }
+        static void ApplyTemplateText(CaptionBook b,TextPreset p){
+            b.Size=p.Size;b.Font=p.Font;b.Style=p.Style;b.BaseInk=p.Ink;b.Outline=p.Outline;
+            b.Highlight=p.Highlight;b.Colors=p.Colors;b.Names=p.Names;b.Validate();
+        }
+        void WorkspaceTemplates(bool save){
+            if(exporting||projectBusy||!CommitOpenCue())return;
+            try{
+                var file=Path.Combine(Path.GetDirectoryName(SettingsFile)!,"clip-templates.json");
+                var items=File.Exists(file)?JsonConvert.DeserializeObject<List<WorkspaceTemplate>>(File.ReadAllText(file)):null;
+                items??=new List<WorkspaceTemplate>();
+                var panel=new StackPanel();
+                var names=new ComboBox{IsEditable=save,ItemsSource=items,SelectedIndex=save?-1:0};
+                panel.Children.Add(names);
+                var layer=LayerList.SelectedItem as ClipLayer;
+                if(layer?.Book==null)layer=LayerList.Items.Cast<ClipLayer>().FirstOrDefault(l=>l.Book!=null);
+                panel.Children.Add(new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,10,0,0),
+                    Text=(save?"输入名称，同名会更新。":"应用到本工程。")+"包含布局、弹幕、声音、竖屏、精确剪切和自动封面设计。底图引用本机素材，不保存账号、原片、台词或投稿授权。"+(layer!=null?"字幕样式取当前或第一条对白轨。":"加载的字幕样式用于新识别的对白。")});
+                if(!save&&items.Count==0){ClipHint.Text="先保存一份工程模板。";return;}
+                if(!EditorDialog(save?"保存工程模板":"套用工程模板",panel,save?"保存":"应用"))return;
+                if(save){
+                    string key=names.Text.Trim();
+                    if(key.Length<1||key.Length>40){ClipHint.Text="请输入 1～40 字的模板名。";return;}
+                    var chat=ChatState();chat.Hidden=Array.Empty<string>();
+                    var preset=templateText;
+                    if(layer?.Book is CaptionBook b)preset=new TextPreset{Font=b.Font,Size=b.Size,Style=b.Style,Ink=b.BaseInk,Outline=b.Outline,
+                        Names=b.Names,Colors=b.Colors,Highlight=b.Highlight,X=layer.X,Y=layer.Y};
+                    items.RemoveAll(t=>t.Name==key);
+                    items.Insert(0,new WorkspaceTemplate{Name=key,Side=sideWidth,Library=libraryWidth,Height=extraHeight,
+                        Volume=OriginalVolume.Value,Pro=ProMode.IsChecked==true,Exact=ExactFrames.IsChecked==true,Portrait=Portrait.IsChecked==true,
+                        Boost=BoostSpeech.IsChecked==true,Level=LevelAudio.IsChecked==true,Cover=UseClipPlan.IsChecked==true,Design=UseClipPlan.IsChecked==true?ProjectDesign():null,Chat=chat,Text=preset});
+                    Directory.CreateDirectory(Path.GetDirectoryName(file)!);File.WriteAllText(file,JsonConvert.SerializeObject(items));
+                    ClipHint.Text="已保存工程模板「"+key+"」。";return;
+                }
+                if(names.SelectedItem is not WorkspaceTemplate chosen)return;
+                chosen.Chat.Validate();CheckDesign(chosen.Design);
+                if(!Fits(chosen.Height,0,160)||!Fits(chosen.Volume,0,150)||!Fits(chosen.Side??300,220,500)||!Fits(chosen.Library??200,156,400))
+                    throw new InvalidDataException("模板参数超出范围。");
+                var next=layer?.Book?.Copy()??new CaptionBook{Lines=new[]{new CaptionBook.Cue{End=1,Text="预览"}}};
+                if(chosen.Text!=null){
+                    ApplyTemplateText(next,chosen.Text);
+                    if(!Fits(chosen.Text.X,-1,1)||!Fits(chosen.Text.Y,-1,1))throw new InvalidDataException("模板字幕位置无效。");
+                }
+                Checkpoint();StopAudioSample();
+                templateText=chosen.Text;templateDesign=chosen.Design;coverGeneration++;
+                if(templateText!=null&&layer!=null){
+                    if(!layer.Pinned){layer.X=templateText.X;layer.Y=templateText.Y;}
+                    layer.Book=next;layer.Ass=next.Ass();Layers.Refresh(layer);if(layer==cueLayer)ShowCues(cueIndex);
+                }
+                sideWidth=chosen.Side;libraryWidth=chosen.Library;extraHeight=chosen.Height;
+                ProMode.IsChecked=chosen.Pro;EasyMode.IsChecked=!chosen.Pro;
+                OriginalVolume.Value=chosen.Volume;ExactFrames.IsChecked=chosen.Exact;
+                FollowPortrait.IsChecked=false;Portrait.IsChecked=chosen.Portrait;RestoreCamera(null);
+                BoostSpeech.IsChecked=chosen.Boost;LevelAudio.IsChecked=chosen.Level;
+                UseClipPlan.IsChecked=chosen.Cover;ChangeClipCover(this,new RoutedEventArgs());
+                chosen.Chat.Hidden=removedChat.ToArray();SetChatState(chosen.Chat);
+                LayoutEditor();ApplyTools();SaveWorkspace();Checkpoint();
+                ClipHint.Text="已套用「"+chosen.Name+"」，请核对字幕和封面。";
+            }catch(Exception ex){ClipHint.Text=ex.Message;}
+        }
         void ProjectMenu(object sender,RoutedEventArgs e){
             var menu=new ContextMenu{PlacementTarget=ProjectButton,Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom};
             void Add(string label,Action action,bool enabled=true){
                 var item=new MenuItem{Header=label,IsEnabled=enabled};
                 item.Click+=(_,__)=>action();menu.Items.Add(item);
             }
+            Add("跨录播搜台词…",()=>_=FindAcrossAsync(),editingLocal&&songEdit==null);
             Add("最近草稿…",()=>_=RecentDraftsAsync(),editingLocal&&songEdit==null);
             Add("打开剪辑工程…",OpenProject,editingLocal&&songEdit==null);
             Add("另存工程…    Ctrl+S",SaveProject,editingLocal&&current!=null);
+            Add("保存工程模板…",()=>WorkspaceTemplates(true),editingLocal&&songEdit==null);
+            Add("套用工程模板…",()=>WorkspaceTemplates(false),editingLocal&&songEdit==null);
             Add("恢复默认布局",()=>{sideWidth=libraryWidth=null;extraHeight=0;LayoutEditor();ApplyTools();SaveWorkspace();});
             Add("设置剪辑快捷键…",CustomizeKeys);
             menu.IsOpen=true;

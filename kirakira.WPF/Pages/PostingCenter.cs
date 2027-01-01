@@ -1,0 +1,210 @@
+#nullable disable
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using System.Threading.Tasks;
+using System.Windows.Media;
+using System.IO;
+using kirakira.WPF.Services;
+
+namespace kirakira.WPF.Pages {
+    internal static class PostingCenter {
+        static Window Dialog(FrameworkElement owner,string title,object content,int w=740,int h=560){
+            var window=new Window{Owner=Window.GetWindow(owner),Title=title,Width=Math.Min(w,SystemParameters.WorkArea.Width-32),
+                Height=Math.Min(h,SystemParameters.WorkArea.Height-48),WindowStartupLocation=WindowStartupLocation.CenterOwner,Content=content};
+            window.SetResourceReference(Control.BackgroundProperty,"MacCardBrush");window.SetResourceReference(Control.ForegroundProperty,"MacTextPrimaryBrush");
+            return window;
+        }
+        static TextBlock Label(string text,int size=14)=>new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap,FontSize=size,Margin=new Thickness(2,6,2,6)};
+        static Button Add(Panel parent,string text,Action click,bool primary=false){
+            var b=new Button{Content=text,Margin=new Thickness(0,4,8,4),MinHeight=32,Padding=new Thickness(12,4,12,4)};
+            b.SetResourceReference(FrameworkElement.StyleProperty,primary?"MacAccentButtonStyle":"MacQuietButtonStyle");
+            b.Click+=(_,__)=>{try{click();}catch(Exception ex){Prompt(b,ex.Message);}};parent.Children.Add(b);return b;
+        }
+        // Close, Escape and the default button never authorize a public post.
+        internal static MessageBoxResult Prompt(FrameworkElement owner,string text,string title="投稿提示",
+            string confirm=null,string alternative=null){
+            var root=new DockPanel{Margin=new Thickness(20,16,20,16)};
+            var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,0,0)};
+            DockPanel.SetDock(actions,Dock.Bottom);root.Children.Add(actions);
+            var label=Label(text);label.SetResourceReference(TextBlock.ForegroundProperty,"MacTextPrimaryBrush");
+            root.Children.Add(new ScrollViewer{Content=label,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+            var dialog=Dialog(owner,title,root,500,alternative!=null?330:234);
+            dialog.ShowInTaskbar=false;
+            MessageBoxResult result=MessageBoxResult.Cancel;
+            void Finish(MessageBoxResult choice){result=choice;dialog.Close();}
+            if(confirm!=null){
+                Add(actions,"取消",()=>Finish(MessageBoxResult.Cancel)).IsCancel=true;
+                if(alternative!=null)
+                    Add(actions,alternative,()=>Finish(MessageBoxResult.No),true).IsDefault=true;
+                Add(actions,confirm,()=>Finish(MessageBoxResult.Yes),alternative==null);
+            }else Add(actions,"知道了",()=>Finish(MessageBoxResult.OK),true).IsDefault=true;
+            dialog.ShowDialog();
+            return result;
+        }
+        internal static bool Preview(FrameworkElement owner,UploadOverrides d,ImageSource cover,string files,string section){
+            var body=new StackPanel{Margin=new Thickness(22)};
+            var dialog=Dialog(owner,"公开投稿前预览",new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},640,680);
+            if(cover!=null)body.Children.Add(new Image{Source=cover,Height=220,Stretch=Stretch.Uniform});
+            body.Children.Add(Label(string.IsNullOrWhiteSpace(d.Title)?"请返回填写标题":d.Title,21));
+            body.Children.Add(Label((UserSessionStore.Load()?.Username??"未登录")+"   ·   "+section+"   ·   "+(d.Copyright==1?"自制":"转载")));
+            body.Children.Add(Label(d.Desc??""));body.Children.Add(Label("标签   "+d.Tags));
+            body.Children.Add(Label("封面   "+(d.CoverPath==null?"自动生成，提交时以生成结果为准":Path.GetFileName(d.CoverPath))));
+            if(d.Copyright==2)body.Children.Add(Label("来源   "+(string.IsNullOrWhiteSpace(d.Source)?d.Title+"【直播录像】":d.Source)));
+            body.Children.Add(Label((d.NoReprint?"禁止转载":"允许转载")+"   ·   "+(d.CloseDanmu?"关闭弹幕":"允许弹幕")+"   ·   "+(d.CloseReply?"关闭评论":"允许评论")));
+            body.Children.Add(Label(files));var actions=new WrapPanel();body.Children.Add(actions);
+            Add(actions,"返回编辑",()=>dialog.DialogResult=false).IsCancel=true;
+            Add(actions,"确认公开投稿",()=>dialog.DialogResult=true,true).IsEnabled=!string.IsNullOrWhiteSpace(d.Title);
+            return dialog.ShowDialog()==true;
+        }
+        internal static void Templates(FrameworkElement owner,long uid){
+            if(uid<=0){Prompt(owner,"请先登录");return;}
+            var panel=new StackPanel{Margin=new Thickness(20)};
+            var dialog=Dialog(owner,"投稿模板",new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},570,590);
+            var saved=new ComboBox{DisplayMemberPath="Key"};panel.Children.Add(saved);
+            panel.Children.Add(Label("主播留空时作为同类型的通用模板，指定主播的模板优先。留空的字段沿用原设置。"));
+            var type=new ComboBox{ItemsSource=new[]{"录播","普通切片","歌舞"},SelectedIndex=0};panel.Children.Add(type);
+            TextBox Box(string name,int length){
+                panel.Children.Add(Label(name));var box=new TextBox{MaxLength=length,MinHeight=30,AcceptsReturn=length==2000,TextWrapping=TextWrapping.Wrap};
+                panel.Children.Add(box);return box;
+            }
+            var host=Box("主播名称",100);var title=Box("标题    可用 {主播} 和 {标题}，歌舞的标题为歌名",80);
+            var tags=Box("标签    多个标签用逗号分隔",512);var desc=Box("简介",2000);desc.MinHeight=74;
+            PostingDesk.Item selected=null;
+            void Reload(){
+                selected=null;
+                saved.ItemsSource=new[]{new {Key="新建模板",Item=(PostingDesk.Item)null}}.Concat(PostingDesk.Items(uid,true)
+                    .Select(i=>new{Key=i.Kind+"   ·   "+(i.Name==""?"通用":i.Name),Item=i})).ToList();
+                saved.SelectedValuePath="Item";saved.SelectedIndex=0;
+            }
+            saved.SelectionChanged+=(_,__)=>{
+                selected=saved.SelectedValue as PostingDesk.Item;
+                host.Text=selected?.Name??"";type.SelectedItem=selected?.Kind??"录播";
+                title.Text=selected?.Fields.Title??"";tags.Text=selected?.Fields.Tags??"";desc.Text=selected?.Fields.Desc??"";
+            };Reload();
+            var actions=new WrapPanel();panel.Children.Add(actions);
+            Add(actions,"保存模板",()=>{
+                if(UserSessionStore.Load()?.Uid!=uid)throw new InvalidDataException("登录账号已切换");
+                var item=new PostingDesk.Item{Name=host.Text,Kind=(string)type.SelectedItem,Fields=new UploadOverrides{Title=title.Text,Tags=tags.Text,Desc=desc.Text}};
+                if(PostingDesk.Items(uid,true).Any(x=>x.Kind==item.Kind&&string.Equals(x.Name,item.Name.Trim(),StringComparison.OrdinalIgnoreCase))&&
+                    Prompt(dialog,"替换已有的同名模板？","保存模板","替换")!=MessageBoxResult.Yes)return;
+                PostingDesk.Save(uid,item,true);dialog.Close();
+            },true);
+            Add(actions,"删除所选",()=>{if(selected!=null&&Prompt(dialog,"删除所选模板？","投稿模板","删除")==MessageBoxResult.Yes){
+                PostingDesk.Remove(uid,selected.Key,true);Reload();
+            }});
+            dialog.ShowDialog();
+        }
+        sealed class Entry{
+            public string State{get;set;}
+            public string Text{get;set;}
+            public string BV;
+            public string Hint{get;set;}
+            public double Percent{get;set;}
+            public Visibility Meter{get;set;}=Visibility.Collapsed;
+            public UploadHistoryStore.Receipt Receipt;
+            public PostingDesk.Item Draft;
+            public Action Act;
+            public override string ToString()=>State+"     "+Text;
+        }
+        internal static void Show(FrameworkElement owner,Action<string> openDraft){
+            var root=new DockPanel{Margin=new Thickness(18)};var window=Dialog(owner,"投稿管理",root,820,590);
+            var head=new StackPanel();DockPanel.SetDock(head,Dock.Top);root.Children.Add(head);
+            var login=Label("正在检查登录状态");head.Children.Add(login);
+            var tabs=new ComboBox{ItemsSource=new[]{"全部","草稿","待投稿","上传中","审核中 / 待复核","待核实","需处理","已完成"},SelectedIndex=0,MinWidth=155};
+            var bar=new WrapPanel();head.Children.Add(bar);bar.Children.Add(tabs);
+            var search=new TextBox{Margin=new Thickness(0,7,0,1),MinWidth=140,ToolTip="搜索标题、BV 号或状态"};
+            search.SetResourceReference(FrameworkElement.StyleProperty,"EditorField");
+            var queryRow=new DockPanel();head.Children.Add(queryRow);
+            var titleLabel=Label("查找稿件  ");titleLabel.VerticalAlignment=VerticalAlignment.Center;
+            queryRow.Children.Add(titleLabel);
+            var count=Label("");DockPanel.SetDock(count,Dock.Right);queryRow.Children.Add(count);
+            queryRow.Children.Add(search);
+            var foot=new WrapPanel();DockPanel.SetDock(foot,Dock.Bottom);root.Children.Add(foot);
+            var list=new ListBox{Margin=new Thickness(0,10,0,8)};root.Children.Add(list);
+            list.SetResourceReference(ItemsControl.ItemTemplateProperty,"PostingEntryRow");
+            list.SetResourceReference(Control.BackgroundProperty,"MacCardBrush");
+            list.SetResourceReference(Control.BorderBrushProperty,"MacBorderBrush");
+            list.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
+            var session=UserSessionStore.Load();long uid=session?.Uid??0;
+            var entries=new List<Entry>();var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
+            bool busy=false;
+            void Filter(){
+                string key=list.SelectedItem?.ToString();
+                string query=search.Text.Trim();
+                var rows=entries.Where(x=>(tabs.SelectedIndex==0||x.State==(string)tabs.SelectedItem)
+                    &&x.ToString().IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0).ToList();
+                count.Text="  "+rows.Count+" 条";
+                list.ItemsSource=rows;list.SelectedItem=rows.FirstOrDefault(x=>x.ToString()==key);
+                window.Title="投稿管理   ·   "+rows.Count+" 条";
+            }
+            DateTime nextLogin=DateTime.MinValue;
+            async Task Refresh(){
+                if(busy)return;busy=true;
+                try{
+                    if((UserSessionStore.Load()?.Uid??0)!=uid){window.Close();return;}
+                    var local=await Task.Run(()=>(PostingDesk.Items(uid),UploadHistoryStore.Recent()));
+                    var queue=await PlaybackPage.ListPostsAsync();
+                    if(!window.IsVisible)return;
+                    if((UserSessionStore.Load()?.Uid??0)!=uid){window.Close();return;}
+                    entries.Clear();
+                    foreach(var j in TaskBoard.Snapshot(null).Where(x=>x.Category=="上传"&&(x.Meter==Visibility.Visible||x.Retry!=null||x.Pending&&x.Status.Contains("按队列"))))
+                        entries.Add(new Entry{Meter=j.Meter,Percent=j.Percent,Hint=j.Advice,State=j.Retry!=null?"需处理":j.Status.Contains("排队")||j.Status.Contains("按队列")?"待投稿":"上传中",Text=j.Title+"    "+j.Status});
+                    foreach(var j in queue)entries.Add(new Entry{State="待投稿",Text=j.Title+"    "+j.Status,Act=()=>PlaybackPage.ResumePost(window,j.PostPath)});
+                    foreach(var d in local.Item1)entries.Add(new Entry{State="草稿",Draft=d,Text=d.Fields.Title+"    "+Path.GetFileName(d.File),Act=()=>{
+                        if(!File.Exists(d.File)||PostingDesk.Draft(uid,d.File)!=d.Key)throw new IOException("文件已移动或变化，请重新选取并核对。");
+                        window.Close();openDraft(d.File);
+                    }});
+                    foreach(var r in local.Item2.Where(r=>r.Pending||r.Aid>0||!string.IsNullOrEmpty(r.BV)||!string.IsNullOrEmpty(r.Status)))
+                        entries.Add(new Entry{Receipt=r,State=PostingDesk.State(r),Text=(string.IsNullOrEmpty(r.Title)?r.Session:r.Title)+"    "+r.BV+"\n"+r.Status,BV=r.BV,
+                            Hint=PostingDesk.State(r)=="待核实"?"请到创作中心核对，避免重复投稿。":PostingDesk.State(r)=="需处理"?
+                                (r.Aid>0?"已保留素材，请核对原稿和退回原因。":ClipDelivery.Advice(r.Status??"")):""});
+                    Filter();
+                    if(DateTime.UtcNow>=nextLogin){
+                        nextLogin=DateTime.UtcNow.AddMinutes(5);
+                        var current=UserSessionStore.Load();
+                        if((current?.Uid??0)!=uid){window.Close();return;}
+                        login.Text=await BiliUploadService.LoginStatus(current);
+                    }
+                }catch{login.Text="部分记录无法读取，可稍后刷新。";}finally{busy=false;}
+            }
+            tabs.SelectionChanged+=(_,__)=>Filter();search.TextChanged+=(_,__)=>Filter();
+            Add(bar,"刷新",()=>{nextLogin=DateTime.MinValue;_=Refresh();});Add(bar,"投稿模板",()=>Templates(window,uid));
+            Add(bar,"定时队列",async ()=>{try{await PlaybackPage.ReviewQueue(window);await Refresh();}catch(Exception ex){if(window.IsVisible)Prompt(window,ex.Message);}});
+            Add(foot,"打开所选",()=>{
+                if(!(list.SelectedItem is Entry entry))return;
+                if(entry.Act!=null)entry.Act();
+                else if(System.Text.RegularExpressions.Regex.IsMatch(entry.BV??"",@"\ABV[A-Za-z0-9]{10}\z"))
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://www.bilibili.com/video/"+entry.BV){UseShellExecute=true});
+                else Prompt(window,entry.Text);
+            },true);
+            bool checking=false;
+            Add(foot,"复核所选稿件",async ()=>{
+                if(checking)return;
+                if(!(list.SelectedItem is Entry row)||row.Receipt==null){Prompt(window,"请先选择一条已提交的稿件。");return;}
+                try{
+                    checking=true;login.Text="正在复核稿件…";
+                    login.Text=await UploadHistoryStore.CheckOne(row.Receipt);
+                    await Refresh();
+                }catch{login.Text="无法完成复核，请检查网络或前往创作中心核实。";}
+                finally{checking=false;}
+            });
+            Add(foot,"删除所选草稿",()=>{
+                if(list.SelectedItem is Entry row &&row.Draft!=null&&Prompt(window,"只删除这份投稿草稿，保留视频和封面。确定删除？","草稿箱","删除")==MessageBoxResult.Yes){
+                    PostingDesk.Remove(uid,row.Draft.Key);RecognitionCache.Remove(row.Draft.Key);_=Refresh();
+                }
+            });
+            Add(foot,"去创作中心核对",()=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://member.bilibili.com/platform/upload-manager/article"){UseShellExecute=true}));
+            timer.Tick+=async (_,__)=>await Refresh();window.Closed+=(_,__)=>timer.Stop();
+            window.Loaded+=async (_,__)=>{
+                timer.Start();await Refresh();
+
+            };
+            window.ShowDialog();
+        }
+    }
+}

@@ -88,6 +88,7 @@ namespace kirakira.WPF
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
+            if(Services.GlobalKeys.Current==null)_=new Services.GlobalKeys(this);
             _=EnableMaterialAfterOpening();
 
             if (PresentationSource.FromVisual(this) is HwndSource source)

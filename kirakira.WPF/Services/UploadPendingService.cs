@@ -77,8 +77,12 @@ namespace kirakira.WPF.Services
                             // 正在写入或刚写完的产物先不抢。
                             if (complete.Any(x => DateTime.Now - File.GetLastWriteTime(x.Path) < youngest))
                                 continue;
-                            if (UploadHistoryStore.Contains(roomId, titleDir, baseName)) continue;
-                            if (!BiliUploadOrchestrator.HasFangzhuang(basePath)) continue;
+                            if (UploadHistoryStore.Contains(roomId, titleDir, baseName)||
+                                UploadHistoryStore.Protected(Path.Combine(titleDir,baseName+".mp4"))) continue;
+                            if (!BiliUploadSettings.AllowMissingIntro && !BiliUploadOrchestrator.HasFangzhuang(basePath)){
+                                UploadHistoryStore.Waiting(basePath,"等待防撞视频 · 补齐或在设置中允许无防撞投稿");
+                                continue;
+                            }
                             if (IsCompressionActive(baseName, titleDir)) continue;
 
                             result.Add(new Entry

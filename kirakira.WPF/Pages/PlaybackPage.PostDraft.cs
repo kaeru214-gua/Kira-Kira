@@ -114,6 +114,77 @@ namespace kirakira.WPF.Pages
             }
             return result;
         }
+        internal static async System.Threading.Tasks.Task ReviewQueue(System.Windows.Window owner){
+            var active=new HashSet<string>(Submitting,StringComparer.OrdinalIgnoreCase);
+            var rows=await System.Threading.Tasks.Task.Run(()=>{
+                var items=new List<(string label,string path,bool draft)>();
+                foreach(var row in InterruptedPosts(new HashSet<string>())){
+                    string path=row.PostPath!;
+                    items.Add(((active.Contains(ReceiptFor(path))?"定时中  ·  ":"待恢复  ·  ")+row.Title,path,false));
+                }
+                if(Directory.Exists(DraftDirectory)){
+                    foreach(var f in new DirectoryInfo(DraftDirectory).EnumerateFiles("*.kkclip").OrderByDescending(x=>x.LastWriteTimeUtc).Take(30)){
+                        try{
+                            var doc=ReadDocument(f.FullName);
+                            if(doc.Edit.Ranges.Length==0)continue;
+                            var label=string.IsNullOrWhiteSpace(doc.Title)?Path.GetFileName(doc.Video):doc.Title;
+                            items.Add(("草稿  ·  "+f.LastWriteTime.ToString("MM-dd HH:mm")+"  "+label,f.FullName,true));
+                        }catch(Exception ex){logger.Debug(ex,"剪辑草稿读取失败");}
+                    }
+                }
+                return items;
+            });
+            var panel=new System.Windows.Controls.StackPanel{Margin=new System.Windows.Thickness(14)};
+            var dialog=new System.Windows.Window{Owner=owner,Title="批量核对 · 仅查看，恢复需分别确认",Width=590,Height=Math.Min(620,System.Windows.SystemParameters.WorkArea.Height-60),
+                WindowStartupLocation=System.Windows.WindowStartupLocation.CenterOwner,ShowInTaskbar=false};
+            dialog.SetResourceReference(System.Windows.Window.BackgroundProperty,"MacCardBrush");dialog.SetResourceReference(System.Windows.Window.ForegroundProperty,"MacTextPrimaryBrush");
+            var list=new System.Windows.Controls.ListBox{MaxHeight=170};
+            foreach(var item in rows)list.Items.Add(item.label);
+            var add=new System.Windows.Controls.Button{Content="选择多个剪辑工程…",Margin=new System.Windows.Thickness(0,0,0,8),HorizontalAlignment=System.Windows.HorizontalAlignment.Left};
+            add.SetResourceReference(System.Windows.Controls.Control.StyleProperty,"MacQuietButtonStyle");
+            add.Click+=(_,__)=>{
+                var pick=new Microsoft.Win32.OpenFileDialog{Filter="剪辑工程|*.kkclip",Multiselect=true};
+                if(pick.ShowDialog(dialog)!=true)return;
+                int first=rows.Count;
+                foreach(var path in pick.FileNames.Distinct(StringComparer.OrdinalIgnoreCase)){
+                    if(rows.Any(x=>string.Equals(x.path,path,StringComparison.OrdinalIgnoreCase)))continue;
+                    var label="工程  ·  "+Path.GetFileName(path);
+                    rows.Add((label,path,true));list.Items.Add(label);
+                }
+                if(rows.Count>first){list.SelectedIndex=first;list.ScrollIntoView(list.SelectedItem);}
+            };
+            panel.Children.Add(add);
+            var details=new System.Windows.Controls.TextBlock{TextWrapping=System.Windows.TextWrapping.Wrap,Margin=new System.Windows.Thickness(0,9,0,6)};
+            var preview=new System.Windows.Controls.Image{MaxHeight=178};
+            panel.Children.Add(list);panel.Children.Add(details);panel.Children.Add(preview);
+            list.SelectionChanged+=(_,__)=>{
+                preview.Source=null;int index=list.SelectedIndex;if(index<0)return;
+                try{
+                    byte[] image;
+                    if(rows[index].draft){
+                        var project=ReadDocument(rows[index].path);
+                        details.Text=(string.IsNullOrWhiteSpace(project.Title)?"尚未填写标题":project.Title)+
+                            "\n标签  "+project.Tags+"\n来源  "+project.Origin+"\n简介  "+project.Intro+
+                            "\n"+project.Edit.Ranges.Length+" 个选段"+(MatchesVideo(project,project.Video)?"":" · 原片缺失或已修改");
+                        if(project.Template){details.Text+="\n自动封面将在导出时生成，请在投稿前核对。";return;}
+                        if(string.IsNullOrEmpty(project.Cover)){details.Text+="\n尚未指定封面";return;}
+                        image=Convert.FromBase64String(project.Cover!);
+                    }else{
+                    var doc=PostDraft.Read(rows[index].path);
+                    details.Text=doc.Title+"\n"+doc.When.ToString("yyyy-MM-dd HH:mm")+"  /  UID "+doc.Uid+"\n标签  "+doc.Tags+
+                        "\n来源  "+doc.Source+"\n"+doc.Files.Length+" 个文件"+(doc.Files.Any(f=>!File.Exists(f))?" · 有文件缺失":"");
+                    image=doc.Cover;
+                    }
+                    using var bytes=new MemoryStream(image);
+                    var bmp=new System.Windows.Media.Imaging.BitmapImage();
+                    bmp.BeginInit();bmp.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;bmp.DecodePixelWidth=360;
+                    bmp.StreamSource=bytes;bmp.EndInit();preview.Source=bmp;
+                }catch(Exception ex){details.Text="记录或封面无法读取 · "+ex.Message;}
+            };
+            if(rows.Count>0)list.SelectedIndex=0;
+            else details.Text="可选择多个已保存的工程，逐个核对封面、标题和标签。不会提交或改变定时任务。";
+            dialog.Content=new System.Windows.Controls.ScrollViewer{Content=panel};dialog.ShowDialog();
+        }
         internal static void ForgetPost(string path){
             if(Submitting.Contains(ReceiptFor(path)))throw new IOException("任务正在运行，请使用取消定时。");
             using var lease=ReservePost(path);

@@ -84,19 +84,62 @@ namespace kirakira.WPF.Services
                 return new JObject {["title"]=(string)rec["title"],["artist"]=(string)rec["artists"]?.FirstOrDefault()?["name"]??""};
             }
         }
+        bool freshLookup;
+        // Some fingerprint providers store a file name instead of a track title.
+        static string TrackName(string value){
+            string raw=(value??"").Trim();
+            string name=System.Text.RegularExpressions.Regex.Replace(raw,@"(?i)\.(?:ape|flac|mp3|wav|m4a|ogg|aac|wma)$","").Trim();
+            if(name.Length==raw.Length)return raw;
+            int dash=name.IndexOf(" - ",StringComparison.Ordinal);
+            if(dash>0 && dash+3<name.Length)name=name.Substring(dash+3).Trim();
+            return name.Length==0?raw:name;
+        }
+        internal static JToken Reconcile(JToken first,JToken other,out string provider){
+            provider=first==null?"NetEase":"Shazam";
+            if(first==null)return other;
+            if(other==null)return first;
+            if(SameRelease((string)first["title"],(string)first["artist"],(string)other["title"],(string)other["artist"])){
+                provider="Shazam + NetEase";
+                other["confirmed"]=true;
+                if((bool?)first["backing"]==true)other["backing"]=true;
+                return other;
+            }
+            bool a=(bool?)first["confirmed"]==true,b=(bool?)other["confirmed"]==true;
+            if(a!=b){
+                if(b)provider="NetEase";
+                return b?other:first;
+            }
+            // Equally supported, contradictory releases cannot authorize an automatic post.
+            // Preserve the timed edition as a review candidate if both sources heard
+            // the same title but disagree on the artist. Never approve that conflict.
+            bool timed=a && b && (long?)other["neteaseId"]>0 && (int?)other["originMs"]!=null &&
+                SameTitle((string)first["title"],(string)other["title"]);
+            var choice=(timed?other:first).DeepClone();
+            var alternative=timed?first:other;
+            if(timed)provider="NetEase";
+            choice["confirmed"]=false;
+            choice["alternative"]=(string)alternative["title"];
+            choice["alternativeArtist"]=(string)alternative["artist"];
+            return choice;
+        }
         async Task<JToken> Lookup(string path,string key,CancellationToken ct)
         {
             await LookupGate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
                 var ak=string.IsNullOrWhiteSpace(AcoustKey)?ReadAppKey():AcoustKey.Trim();
+                if(!File.Exists(path))throw new InvalidDataException("原片已移动，请用提取的切片重新听歌");
+                if(!freshLookup&&ReadCorrection(ManualKey(path,Start,End),out string correction)&&!string.IsNullOrWhiteSpace(correction)){
+                    Provider="本机校正 · 请核对";
+                    return new JObject{["title"]=correction,["confirmed"]=false};
+                }
                 string fp=null;
-                try {fp=Fingerprint(path,ct);}
+                try {if(!string.IsNullOrWhiteSpace(ak))fp=Fingerprint(path,ct);}
                 catch(Exception ex) when(!ct.IsCancellationRequested) {Serilog.Log.Warning(ex,"本地指纹不可用");}
                 Directory.CreateDirectory(CacheFolder);
-                string id=Digest("v5|"+(string.IsNullOrWhiteSpace(fp)?Path.GetFullPath(path):fp)+"|"+Start+"|"+End+"|"+File.GetLastWriteTimeUtc(path).Ticks);
+                string id=Digest("v6|"+(string.IsNullOrWhiteSpace(fp)?Path.GetFullPath(path):fp)+"|"+Start+"|"+End+"|"+File.GetLastWriteTimeUtc(path).Ticks);
                 string cache=Path.Combine(CacheFolder,id+".json");
-                if(File.Exists(cache))
+                if(!freshLookup && File.Exists(cache))
                 {
                     try {var cached=JObject.Parse(File.ReadAllText(cache));if(!string.IsNullOrWhiteSpace((string)cached["title"])){Provider="本地缓存";return cached;}}
                     catch(Newtonsoft.Json.JsonException){}
@@ -109,13 +152,8 @@ namespace kirakira.WPF.Services
                     JToken other=null;
                     try{other=await NcmLookup(path,ct).ConfigureAwait(false);}
                     catch(Exception) when(!ct.IsCancellationRequested){}
-                    if(other!=null){
-                        if(hit!=null && SameRelease((string)hit["title"],(string)hit["artist"],(string)other["title"],(string)other["artist"])){
-                            other["confirmed"]=true;Provider="Shazam + NetEase";hit=other;
-                        }else if(hit==null || ((bool?)hit["confirmed"]!=true && (bool?)other["confirmed"]==true)){
-                            Provider="NetEase";hit=other;
-                        }
-                    }
+                    hit=Reconcile(hit,other,out var provider);
+                    if(hit!=null)Provider=provider;
                 }
                 if(hit==null && !string.IsNullOrWhiteSpace(fp) && !string.IsNullOrWhiteSpace(ak))
                 {
@@ -131,12 +169,15 @@ namespace kirakira.WPF.Services
                     if(DateTime.UtcNow<auddWait || (File.Exists(cap) && File.GetLastWriteTimeUtc(cap)>DateTime.UtcNow.AddHours(-1)))
                         throw new InvalidDataException("AudD 限流暂停中，已保留片段");
                     string miss=cache+".miss";
-                    if(File.Exists(miss) && File.GetLastWriteTimeUtc(miss)>DateTime.UtcNow.AddDays(-1))
+                    if(!freshLookup && File.Exists(miss) && File.GetLastWriteTimeUtc(miss)>DateTime.UtcNow.AddDays(-1))
                         throw new InvalidDataException("相同片段近期未匹配，已节省重复请求");
                     try
                     {
-                        hit=await Recognize(path,Start+(End-Start)/3,key,ct).ConfigureAwait(false);
-                        if(hit==null && samples<2)hit=await Recognize(path,Start+(End-Start)*2/3,key,ct).ConfigureAwait(false);
+                        foreach(var offset in WindowsFor(path,ct)){
+                            if(End-Start-offset<12 || samples>=2)break;
+                            hit=await Recognize(path,Start+offset,key,ct).ConfigureAwait(false);
+                            if(hit!=null)break;
+                        }
                     }
                     catch(InvalidDataException) when(samples<=2)
                     {
@@ -147,7 +188,7 @@ namespace kirakira.WPF.Services
                     if(hit==null){File.WriteAllText(miss,"");return null;}
                     Provider="AudD";
                 }
-                if(!string.IsNullOrWhiteSpace((string)hit["title"]) && (hit["recording"]==null && hit["neteaseId"]==null || (bool?)hit["confirmed"]==true))
+                if(!string.IsNullOrWhiteSpace((string)hit["title"]) && (bool?)hit["confirmed"]==true)
                     File.WriteAllText(cache,hit.ToString());
                 return hit;
             }

@@ -70,7 +70,7 @@ namespace kirakira.WPF.Pages
             SizeChanged+=(_,__)=>ArrangePicture();
             Unloaded+=(_,__)=>{foreach(var item in items)item.Stop();};
         }
-        Rect Picture{
+        internal Rect Picture{
             get{
                 double w=Math.Min(ActualWidth,ActualHeight*aspect),h=w/aspect;
                 return new Rect((ActualWidth-w)/2,(ActualHeight-h)/2,w,h);
@@ -115,6 +115,7 @@ namespace kirakira.WPF.Pages
         }
 
         internal void ScaleAtCenter(ClipLayer data,double width){
+            data.PathX=data.PathY=null;
             var w=data.Width;var x=data.X;var y=data.Y;
             Resize(data,width);
             var shift=(w-data.Width)/2;
@@ -139,6 +140,7 @@ namespace kirakira.WPF.Pages
                 owner=parent;Data=data;
                 SetZIndex(View,Data.Caption?2:1);
                 View.MouseLeftButtonDown+=(_,e)=>{
+                    if(Data.Pinned){owner.Selected?.Invoke(Data);e.Handled=true;return;}
                     origin=e.GetPosition(owner);
                     initialX=owner.EndEditor==Data?Data.ToX??Data.X:Data.X;
                     initialY=owner.EndEditor==Data?Data.ToY??Data.Y:Data.Y;
@@ -156,13 +158,14 @@ namespace kirakira.WPF.Pages
                         px=Align(px,w,r.Width);py=Align(py,h,r.Height);
                     }
                     px=Math.Max(0,Math.Min(1-w,px))-x;py=Math.Max(0,Math.Min(1-h,py))-y;
+                    Data.PathX=Data.PathY=null;
                     if(owner.EndEditor==Data){Data.ToX=px;Data.ToY=py;}
                     else {Data.X=px;Data.Y=py;}
                     Place();e.Handled=true;
                 };
                 View.MouseLeftButtonUp+=(_,e)=>{View.ReleaseMouseCapture();e.Handled=true;};
                 View.MouseWheel+=(_,e)=>{
-                    if(Data.Caption)return;
+                    if(Data.Caption||Data.Pinned)return;
                     owner.Selected?.Invoke(Data);owner.ScaleAtCenter(Data,Data.Width*(e.Delta>0?1.12:1/1.12));e.Handled=true;
                 };
             }
@@ -171,6 +174,13 @@ namespace kirakira.WPF.Pages
                 View.Width=r.Width*(Data.Caption?ink.Width:Data.Width);
                 View.Height=Data.Caption?r.Height*ink.Height:View.Width/Data.Aspect;
                 double time=owner.EndEditor==Data?Data.End:View.IsMouseCaptured?Data.Start:owner.clock;
+                if(Data.Transform){
+                    var change=new TransformGroup();
+                    double scale=Data.ScaleAt(time);
+                    change.Children.Add(new ScaleTransform(scale,scale));
+                    change.Children.Add(new RotateTransform(Data.RotateAt(time)));
+                    View.RenderTransformOrigin=new Point(.5,.5);View.RenderTransform=change;
+                }else View.RenderTransform=Transform.Identity;
                 SetLeft(View,r.Left+(Data.AtX(time)+(Data.Caption?ink.X:0))*r.Width);
                 SetTop(View,r.Top+(Data.AtY(time)+(Data.Caption?ink.Y:0))*r.Height);
                 if(owner.active==Data){
@@ -188,6 +198,16 @@ namespace kirakira.WPF.Pages
                 if(!Data.Visible(time)){View.Visibility=Visibility.Hidden;if(owner.active==Data)owner.outline.Visibility=Visibility.Collapsed;return;}
                 if(View.Visibility!=Visibility.Visible){View.Visibility=Visibility.Visible;Place();}
                 else if(Data.ToX.HasValue)Place();
+                if(Data.Mask){
+                    if(View.Source==null){
+                        var tile=BitmapSource.Create(4,2,96,96,PixelFormats.Gray8,null,new byte[]{70,140,85,120,115,55,150,60},4);
+                        tile.Freeze();View.Source=tile;
+                        RenderOptions.SetBitmapScalingMode(View,BitmapScalingMode.NearestNeighbor);
+                        View.ToolTip="马赛克区域示意 · 导出时将像素化此区域";
+                        Place();
+                    }
+                    return;
+                }
                 wanted=Data.Caption || Data.Loop>0?(int)((time-Data.Start)*FrameReader.Fps):0;
                 if(failed || reading!=null || View.IsMouseCaptured || !owner.IsVisible)return;
                 if(Data.Caption && pipe!=null && Math.Abs(pipe.Aspect-owner.aspect)>.001)Stop();

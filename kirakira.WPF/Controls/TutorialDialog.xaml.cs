@@ -23,6 +23,26 @@ namespace kirakira.WPF.Controls
                 button.Click += (_, __) => Reader.ScrollToVerticalOffset(heading.TranslatePoint(new Point(), Sections).Y - 10);
                 Chapters.Children.Add(button);
             }
+            var blocks=Sections.Children.OfType<TextBlock>().ToArray();
+            int index=-1;
+            TextBlock? marked=null;
+            void Find(bool next){
+                if(marked!=null)marked.ClearValue(TextBlock.BackgroundProperty);
+                marked=null;
+                var q=SearchTutorial.Text.Trim();
+                if(q.Length==0){NextMatch.Content="搜索教程";return;}
+                var matches=blocks.Where(b=>b.Text.IndexOf(q,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
+                if(matches.Length==0){NextMatch.Content="没有找到";return;}
+                index=next?(index+1)%matches.Length:0;
+                marked=matches[index];marked.SetResourceReference(TextBlock.BackgroundProperty,"MacAccentSoftBrush");
+                NextMatch.Content=$"{index+1} / {matches.Length}  下一处";
+                Reader.ScrollToVerticalOffset(marked.TranslatePoint(new Point(),Sections).Y-12);
+            }
+            SearchTutorial.TextChanged+=(_,__)=>Find(false);
+            SearchTutorial.PreviewKeyDown+=(_,e)=>{
+                if(e.Key==System.Windows.Input.Key.Enter){Find(true);e.Handled=true;}
+            };
+            NextMatch.Click+=(_,__)=>Find(true);
             Reader.ScrollChanged+=(s,e)=>{
                 var progress=Reader.VerticalOffset>=Reader.ScrollableHeight-1?100:Math.Floor(100*Reader.VerticalOffset/Reader.ScrollableHeight);
                 ProgressLabel.Text="阅读进度  "+progress+"%";

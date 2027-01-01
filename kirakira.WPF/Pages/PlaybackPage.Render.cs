@@ -18,7 +18,25 @@ namespace kirakira.WPF.Pages
         bool proxyEnabled;
         string PreviewInput=>proxyEnabled&&proxy!=null?proxy:source.Path;
         CancellationTokenSource? proxyJob;
+        long lastPreviewTick;
+        int slowTicks;
+        bool proxySuggested;
+        void WatchPreview(bool playing){
+            var now=System.Diagnostics.Stopwatch.GetTimestamp();
+            double elapsed=(now-lastPreviewTick)/(double)System.Diagnostics.Stopwatch.Frequency;
+            lastPreviewTick=now;
+            if(proxySuggested||!playing||!editingLocal||proxyEnabled||exporting||grip!=0||proxyJob!=null||frameH<=480||elapsed>3){
+                slowTicks=0;return;
+            }
+            slowTicks=elapsed>.35?slowTicks+2:Math.Max(0,slowTicks-1);
+            if(slowTicks<6)return;
+            proxySuggested=true;
+            ProxyButton.Content="建议轻量预览";
+            ProxyButton.ToolTip="检测到预览刷新较慢。点此生成本地 480p 副本，导出仍使用原片。";
+            if(string.IsNullOrEmpty(ClipHint.Text))ClipHint.Text="刷新较慢，可在专业模式开启轻量预览。";
+        }
         void ResetProxy(){
+            lastPreviewTick=0;slowTicks=0;proxySuggested=false;
             proxyJob?.Cancel();proxyJob=null;proxyEnabled=false;
             ProxyButton.Content="轻量预览";
             var old=proxy;proxy=null;
@@ -96,6 +114,8 @@ namespace kirakira.WPF.Pages
             var owner=editSession;
             board.Report("等待导出");
             try{
+                var cutRecord=new ClipReceipt();
+                if(!input.Dvr)TrackRanges(cutRecord,input.Path,cuts);
                 // Freeze generated ASS files before the editor can remove the session directory.
                 var rows=comments==null?live:await Task.Run(()=>File.ReadAllLines(comments));
                 await board.EnterRender();
@@ -117,7 +137,8 @@ namespace kirakira.WPF.Pages
                         }
                         return last;
                     });
-                    board.End("完成 · "+result);
+                    RememberCuts(cutRecord,false);
+                    board.Output=result;board.End("完成 · "+result);
                     if(owner==editSession&&!exporting)ClipHint.Text="后台导出完成 · "+result;
                 }finally{board.LeaveRender();}
             }catch(Exception ex){

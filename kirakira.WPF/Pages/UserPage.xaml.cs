@@ -39,10 +39,12 @@ namespace kirakira.WPF.Pages
                 return;
             }
             this.InitializeTidComboBox();
-            BiliUploadSession.Instance.PropertyChanged += (s, e) =>
-                this.Dispatcher.BeginInvoke(new Action(this.RefreshAutoUploadStatus));
-            BiliUploadQueue.Instance.PropertyChanged += (s, e) =>
-                this.Dispatcher.BeginInvoke(new Action(this.RefreshAutoUploadStatus));
+            SpeedCap.SelectedIndex=Math.Max(0,Array.IndexOf(new[]{0,1,2,4,8,16},BiliUploadSettings.LimitMiB));
+            draftTimer.Tick+=(_,__)=>FlushDraft();Unloaded+=(_,__)=>FlushDraft();
+            foreach(var box in new[]{TitleBox,TagsBox,DescBox,SourceBox})box.TextChanged+=QueueDraft;
+            TidComboBox.SelectionChanged+=QueueDraft;
+            foreach(System.Windows.Controls.Primitives.ToggleButton box in new System.Windows.Controls.Primitives.ToggleButton[]{CopyrightZizhiRadio,CopyrightZhuanzaiRadio,NoReprintCheckBox,CloseDanmuCheckBox,CloseReplyCheckBox})box.Click+=QueueDraft;
+            checkAccount.Tick+=(_,__)=>_ = CheckLogin();
         }
 
         internal enum ViewMode { Profile, Upload, Messages, Switch }
@@ -292,13 +294,37 @@ namespace kirakira.WPF.Pages
         }
         private void RetrySpace_Click(object sender, RoutedEventArgs e) => this.RefreshLoginState();
 
+        readonly System.Windows.Threading.DispatcherTimer checkAccount=new(){Interval=TimeSpan.FromMinutes(5)};
+        bool probing;
+        async Task CheckLogin(){
+            if(loginOnly||mode!=ViewMode.Upload||!IsLoaded||probing)return;
+            var current=UserSessionStore.Load();
+            probing=true;
+            try{
+                var result=await BiliUploadService.LoginStatus(current);
+                if(IsLoaded&&mode==ViewMode.Upload&&current?.Uid==UserSessionStore.Load()?.Uid)
+                    AccountValidity.Text=result;
+            }catch{AccountValidity.Text="登录状态暂无法确认";}finally{probing=false;}
+        }
+        void UploadChanged(object? sender,System.ComponentModel.PropertyChangedEventArgs e){
+            if(!Dispatcher.HasShutdownStarted)Dispatcher.BeginInvoke(new Action(()=>{if(IsLoaded)RefreshAutoUploadStatus();}));
+        }
         private void UserPage_Loaded(object sender, RoutedEventArgs e)
         {
+            if(!loginOnly){
+                BiliUploadSession.Instance.PropertyChanged+=UploadChanged;
+                BiliUploadQueue.Instance.PropertyChanged+=UploadChanged;
+            }
             this.RefreshLoginState();
         }
 
         private void UserPage_Unloaded(object sender, RoutedEventArgs e)
         {
+            checkAccount.Stop();
+            if(!loginOnly){
+                BiliUploadSession.Instance.PropertyChanged-=UploadChanged;
+                BiliUploadQueue.Instance.PropertyChanged-=UploadChanged;
+            }
             this.StopQrPolling();
             this.qrGeneration++;
             this.CloseSpace();
@@ -307,7 +333,14 @@ namespace kirakira.WPF.Pages
 
         private void RefreshLoginState()
         {
+            checkAccount.Stop();
             var session = UserSessionStore.Load();
+            if(draftKey.Length!=0&&session?.Uid!=draftUid){
+                FlushDraft();draftUid=null;draftKey="";dirtyDraft=false;
+                PickedFileText.Text="";_coverPath=null;coverVersion++;CoverPreview.Source=null;
+                TitleBox.Clear();TagsBox.Clear();DescBox.Clear();SourceBox.Clear();_streamerFolder=null;
+                UpdateUploadPreview();
+            }
             this.CloseSpace();
             this.CancelSwitch.Visibility = this.loginOnly || this.mode == ViewMode.Switch ? Visibility.Visible : Visibility.Collapsed;
             if (session is not null && this.mode != ViewMode.Switch)
@@ -351,6 +384,8 @@ namespace kirakira.WPF.Pages
 
             if (upload)
             {
+                AccountValidity.Text="正在核对登录状态…";
+                _=CheckLogin();checkAccount.Start();
                 this.AutoUploadBox.IsChecked = BiliUploadSettings.AutoUploadEnabled;
                 this.RefreshAutoUploadStatus();
             }
@@ -670,16 +705,72 @@ namespace kirakira.WPF.Pages
             BiliUploadSettings.AutoUploadEnabled = auto;
         }
 
+                UploadOverrides CurrentPost()=>new UploadOverrides
+                {
+                    Title = this.TitleBox.Text.Trim(),
+                    Desc = this.DescBox.Text,
+                    Tags = this.TagsBox.Text.Trim(),
+                    Tid = (this.TidComboBox.SelectedItem as TidOption)?.Tid ?? 0,
+                    CoverPath = this._coverPath,
+                    Copyright = this.CopyrightZizhiRadio.IsChecked == true ? 1 : 2,
+                    Source = this.SourceBox.Text.Trim(),
+                    NoReprint = this.NoReprintCheckBox.IsChecked == true,
+                    CloseDanmu = this.CloseDanmuCheckBox.IsChecked == true,
+                    CloseReply = this.CloseReplyCheckBox.IsChecked == true,
+                };
+
+        void OpenDesk(object sender,RoutedEventArgs e){
+            FlushDraft();
+            PostingCenter.Show(this,SelectRecording);
+        }
+        void EditPresets(object sender,RoutedEventArgs e)=>PostingCenter.Templates(this,UserSessionStore.Load()?.Uid??0);
+        long? draftUid;
+        bool dirtyDraft;
+        string draftKey="";
+        readonly System.Windows.Threading.DispatcherTimer draftTimer=new(){Interval=TimeSpan.FromMilliseconds(800)};
+        void QueueDraft(object sender,RoutedEventArgs e){
+            if(draftKey.Length==0||UserSessionStore.Load()?.Uid!=draftUid)return;
+            dirtyDraft=true;draftTimer.Stop();draftTimer.Start();
+        }
+        void FlushDraft(){
+            draftTimer.Stop();
+            if(draftKey.Length==0)return;
+            if(!dirtyDraft||draftUid.GetValueOrDefault()<=0||draftUid!=UserSessionStore.Load()?.Uid)return;
+            try{
+                PostingDesk.Save(draftUid.Value,new PostingDesk.Item{File=PickedFileText.Text,Fields=CurrentPost(),Key=draftKey});
+                dirtyDraft=false;
+            }catch{UploadStatusText.Text="草稿未能保存，请检查视频和磁盘空间。";}
+        }
+        void LoadDraft(string path){
+            try{
+                draftUid=UserSessionStore.Load()?.Uid;
+                draftKey=RecognitionCache.Key("manual-1|"+draftUid+"|"+RecognitionCache.Version(path));
+                var d=draftUid>0?PostingDesk.Read(draftUid.Value,draftKey)?.Fields:null;
+                if(d==null&&RecognitionCache.TryRead(draftKey,out var json))d=Newtonsoft.Json.JsonConvert.DeserializeObject<UploadOverrides>(json);
+                if(d==null)return;
+                TitleBox.Text=d.Title??"";DescBox.Text=d.Desc??"";TagsBox.Text=d.Tags??"";SourceBox.Text=d.Source??"";
+                CopyrightZizhiRadio.IsChecked=d.Copyright==1;CopyrightZhuanzaiRadio.IsChecked=d.Copyright!=1;
+                NoReprintCheckBox.IsChecked=d.NoReprint;CloseDanmuCheckBox.IsChecked=d.CloseDanmu;CloseReplyCheckBox.IsChecked=d.CloseReply;
+                TidComboBox.SelectedItem=TidComboBox.Items.OfType<TidOption>().FirstOrDefault(x=>x.Tid==d.Tid)??TidComboBox.Items[0];
+                if(File.Exists(d.CoverPath)){coverVersion++;_coverPath=d.CoverPath;ShowCoverPreview(d.CoverPath!);}
+                UploadStatusText.Text="已恢复这份录播的投稿草稿，请核对。";
+            }catch(Exception){UploadStatusText.Text="无法恢复投稿草稿，请重新填写。";}
+        }
+        void LimitChanged(object sender,SelectionChangedEventArgs e){
+            if(SpeedCap.IsLoaded&&SpeedCap.SelectedIndex>=0)BiliUploadSettings.LimitMiB=new[]{0,1,2,4,8,16}[SpeedCap.SelectedIndex];
+        }
         private void PickRecording_Click(object sender, RoutedEventArgs e)
         {
             var d = new Microsoft.Win32.OpenFileDialog { Title = "选择录播文件", Filter = "录播文件|*.flv;*.mp4" };
-            if (d.ShowDialog() == true)
-            {
-                this.PickedFileText.Text = d.FileName;
-                this.TryAutoFillInfo(d.FileName);
-                this.UpdateUploadPreview();
-                _ = this.LoadCoverPreviewAsync(d.FileName);
-            }
+            if(d.ShowDialog()==true)SelectRecording(d.FileName);
+        }
+        void SelectRecording(string path){
+            FlushDraft();draftKey="";dirtyDraft=false;
+            TitleBox.Clear();DescBox.Clear();SourceBox.Clear();TagsBox.Clear();
+            PickedFileText.Text=path;
+            TryAutoFillInfo(path);UpdateUploadPreview();
+            _=LoadCoverPreviewAsync(path);LoadDraft(path);
+            if(draftKey.Length>0){dirtyDraft=true;draftTimer.Stop();draftTimer.Start();}
         }
 
         private int coverVersion;
@@ -716,7 +807,7 @@ namespace kirakira.WPF.Pages
             var d = new Microsoft.Win32.OpenFileDialog { Title = "选择封面", Filter = "图片|*.jpg;*.jpeg;*.png;*.webp" };
             if (d.ShowDialog() == true)
             {
-                coverVersion++;this._coverPath = d.FileName;
+                coverVersion++;this._coverPath = d.FileName;QueueDraft(sender,e);
                 this.ShowCoverPreview(d.FileName);
             }
         }
@@ -752,6 +843,8 @@ namespace kirakira.WPF.Pages
 
                 var desc = streamerFolder == null ? string.Empty : ReadDescTxtLocal(streamerFolder);
                 if (!string.IsNullOrEmpty(desc)) this.DescBox.Text = desc;
+                var preset=PostingDesk.Apply(UserSessionStore.Load()?.Uid??0,"录播",streamerName,liveTitle,CurrentPost());
+                TitleBox.Text=preset.Title;TagsBox.Text=preset.Tags;DescBox.Text=preset.Desc;
             }
             catch { }
         }
@@ -775,32 +868,27 @@ namespace kirakira.WPF.Pages
 
                 var dir = Path.GetDirectoryName(flv) ?? string.Empty;
                 var baseName = Path.GetFileNameWithoutExtension(flv);
-                var clean = Path.Combine(dir, baseName + "【纯净版】.mp4");
-                var danmaku = Path.Combine(dir, baseName + "【弹幕版】.mp4");
-                var streamerDir = Path.GetDirectoryName(dir) ?? dir;
+                var clean=BiliUploadOrchestrator.FindVariant(dir,baseName,"【纯净版】");
+                var danmaku=BiliUploadOrchestrator.FindVariant(dir,baseName,"【弹幕版】");
                 var fangzhuang = BiliUploadOrchestrator.RecordingIntro(dir);
 
                 var sb = new System.Text.StringBuilder();
-                sb.AppendLine((File.Exists(clean) ? "✔ 纯净版  " : "✘ 纯净版  ") + Path.GetFileName(clean));
-                sb.AppendLine((File.Exists(danmaku) ? "✔ 弹幕版  " : "✘ 弹幕版  ") + Path.GetFileName(danmaku));
+                if(UploadHistoryStore.Protected(flv))sb.AppendLine("已有提交记录，请先到创作中心核实。");
+                if(UserSessionStore.Load()==null)sb.AppendLine("请先登录 B 站。");
+                if(clean==null && danmaku==null)sb.AppendLine("没有压制成片，请先压制。");
+                sb.AppendLine(clean==null?"— 未找到纯净版":"✔ 纯净版  "+Path.GetFileName(clean));
+                sb.AppendLine(danmaku==null?"— 未找到弹幕版":"✔ 弹幕版  "+Path.GetFileName(danmaku));
                 sb.AppendLine(fangzhuang != null
                     ? "✔ 防撞    " + Path.GetFileName(fangzhuang)
-                    : "✘ 防撞    （主播目录下未找到）");
+                    : "— 未找到防撞视频，手动投稿可跳过");
+                var selected=new[]{clean,danmaku,fangzhuang}.Where(p=>p!=null).ToArray();
+                if(clean!=null||danmaku!=null){
+                    var bytes=selected.Sum(p=>new FileInfo(p!).Length);
+                    sb.AppendLine($"预计上传 {selected.Length} 个文件 · {bytes/1048576d:0.0} MB");
+                }
                 this.UploadFilesText.Text = sb.ToString().TrimEnd();
             }
             catch { }
-        }
-
-        private static string? FindFangzhuangLocal(string folder)
-        {
-            try
-            {
-                if (!Directory.Exists(folder)) return null;
-                foreach (var f in Directory.EnumerateFiles(folder, "*.mp4", SearchOption.TopDirectoryOnly))
-                    if (Path.GetFileName(f).Contains("防撞")) return f;
-            }
-            catch { }
-            return null;
         }
 
         private static string ReadDescTxtLocal(string folder)
@@ -869,20 +957,9 @@ namespace kirakira.WPF.Pages
                     return;
                 }
 
-                var overrides = new UploadOverrides
-                {
-                    Title = this.TitleBox.Text.Trim(),
-                    Desc = this.DescBox.Text,
-                    Tags = this.TagsBox.Text.Trim(),
-                    Tid = (this.TidComboBox.SelectedItem as TidOption)?.Tid ?? 0,
-                    CoverPath = this._coverPath,
-                    Copyright = this.CopyrightZizhiRadio.IsChecked == true ? 1 : 2,
-                    Source = this.SourceBox.Text.Trim(),
-                    NoReprint = this.NoReprintCheckBox.IsChecked == true,
-                    CloseDanmu = this.CloseDanmuCheckBox.IsChecked == true,
-                    CloseReply = this.CloseReplyCheckBox.IsChecked == true,
-                };
-
+                var overrides=CurrentPost();
+                FlushDraft();
+                if(!PostingCenter.Preview(this,overrides,CoverPreview.Source,UploadFilesText.Text,TidComboBox.Text))return;
                 var info = new RecordingInfo { FlvPath = flv };
                 await this.RunUploadAsync(info, overrides);
             }
@@ -898,13 +975,26 @@ namespace kirakira.WPF.Pages
             var session = UserSessionStore.Load();
             if (session == null) { MessageBox.Show("请先登录B站", "B站上传", MessageBoxButton.OK, MessageBoxImage.Warning); return; }
 
+            if(draftKey.Length!=0&&session.Uid!=draftUid){
+                MessageBox.Show("账号已切换，请重新选择录播文件，核对当前账号的草稿。");return;
+            }
+            string? approval;
+            try{approval=UploadHistoryStore.Confirmation(info.FlvPath);}
+            catch(Exception){MessageBox.Show("读取场次记录失败，为避免重复投稿已停止，请检查投稿历史。");return;}
+            if(approval!=null &&
+                MessageBox.Show("这场录播已有投稿或提交结果待核实。请先检查创作中心，确认需要重新投稿吗？",
+                    "防止重复投稿",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            if(!ManualPost.IsEnabled){MessageBox.Show("已有手动投稿正在处理，请等待完成。");return;}
+            string submittedKey=draftKey;
+            var submittedFields=Newtonsoft.Json.JsonConvert.SerializeObject(overrides);
+            ManualPost.IsEnabled=false;
             this.UploadProgress.Visibility = Visibility.Visible;
             this.UploadProgress.Value = 0;
             this.UploadStatusText.Text = "准备上传...";
             var progress = new Progress<string>(s => this.UploadStatusText.Text = s);
             try
             {
-                var sender=new BiliUploadOrchestrator{ManualMatch=overrides?.CoverPath==null?CoverMatch.Preview(info.FlvPath):null};
+                var sender=new BiliUploadOrchestrator{RepostApproval=approval,ManualMatch=overrides?.CoverPath==null?CoverMatch.Preview(info.FlvPath):null};
                 sender.RetryUpload=()=>{
                     if(TaskBoard.Busy || BiliUploadQueue.Instance.IsRunning){MessageBox.Show("请等待当前任务结束");return;}
                     var dir=System.IO.Path.GetDirectoryName(info.FlvPath)??"";
@@ -915,7 +1005,11 @@ namespace kirakira.WPF.Pages
                 var bvid = await sender.UploadAsync(info, session.Cookie, progress, CancellationToken.None, overrides,
                     new Progress<double>(p=>UploadProgress.Value=p));
                 this.UploadProgress.Value = 100;
-                this.UploadStatusText.Text = "投稿成功: " + bvid;
+                this.UploadStatusText.Text = "已提交，等待复核  " + bvid;
+                if(submittedKey!=""&&draftKey==submittedKey&&Newtonsoft.Json.JsonConvert.SerializeObject(CurrentPost())==submittedFields){
+                    try{dirtyDraft=false;draftKey="";PostingDesk.Remove(session.Uid,submittedKey);RecognitionCache.Remove(submittedKey);}
+                    catch{UploadStatusText.Text+="  ·  草稿未能移除，请勿重复提交"; }
+                }
                 if (RootPage.Current != null) await RootPage.Current.FinishRecordingAsync(info.FlvPath);
                 MessageBox.Show("投稿成功: " + bvid, "B站上传", MessageBoxButton.OK, MessageBoxImage.Information);
             }
@@ -929,7 +1023,7 @@ namespace kirakira.WPF.Pages
                 this.UploadStatusText.Text = "上传失败: " + ex.Message;
                 MessageBox.Show("上传失败: " + ex.Message, "B站上传", MessageBoxButton.OK, MessageBoxImage.Error);
             }
-            finally { this.UploadProgress.Visibility = Visibility.Collapsed; }
+            finally { ManualPost.IsEnabled=true;this.UploadProgress.Visibility = Visibility.Collapsed;UpdateUploadPreview(); }
         }
 
     }

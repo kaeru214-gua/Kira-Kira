@@ -1,3 +1,7 @@
+using System.Linq;
+using System.Threading;
+using CliWrap;
+using CliWrap.Buffered;
 using System;
 using System.IO;
 using System.Windows;
@@ -14,6 +18,44 @@ namespace kirakira.WPF.Pages
         readonly TextBlock runtime;
         readonly Button[] action=new Button[5],remove=new Button[5];
         readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
+        static string Occupancy(){
+            long Bytes(string path){
+                try{return File.Exists(path)?new FileInfo(path).Length:0;}catch(Exception){return 0;}
+            }
+            long Files(string path,string pattern){
+                try{return Directory.EnumerateFiles(path,pattern).Sum(Bytes);}catch(Exception){return 0;}
+            }
+            double M(long bytes)=>bytes/1048576d;
+            var models=Enumerable.Range(0,4).Sum(i=>Bytes(ModelDepot.Existing(i)));
+            var recognition=Files(Path.Combine(ModelDepot.Home,"Recognition-v1"),"*.cache");
+            var temp=Path.GetTempPath();
+            var proxy=Files(temp,"kirakira-proxy-*.mp4");
+            var sound=Files(temp,"kira-*.wav")+Files(temp,"kirakira-*.wav");
+            return $"可选模型 {M(models):0.#} MiB   ·   识别缓存 {M(recognition):0.#} MiB\n轻量预览 {M(proxy):0.#} MiB   ·   临时音频 {M(sound):0.#} MiB";
+        }
+        internal static async Task<string> MeasureEncoder(CancellationToken ct){
+            if(LocalInference.Recording||VideoCompressService.IsRunning||VideoCompressService.Recognizing)
+                return "录制、识别或压制正在运行，请等任务结束再测速。";
+            using var limit=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(25));
+            async Task<double> Speed(string codec){
+                var args=new[]{"-nostdin","-loglevel","error","-f","lavfi","-i","testsrc2=size=1280x720:rate=30",
+                    "-frames:v","90","-an","-c:v",codec,"-threads","2","-preset",codec=="h264_nvenc"?"p4":"veryfast","-f","null","-"};
+                var watch=System.Diagnostics.Stopwatch.StartNew();
+                var result=await Cli.Wrap(VideoCompressService.FfmpegPath).WithArguments(args)
+                    .WithValidation(CommandResultValidation.None).ExecuteBufferedAsync(limit.Token).ConfigureAwait(false);
+                return result.ExitCode==0?90/Math.Max(.001,watch.Elapsed.TotalSeconds):0;
+            }
+            var gpu=await Speed("h264_nvenc");
+            if(LocalInference.Recording||VideoCompressService.IsRunning||VideoCompressService.Recognizing)
+                return "检测到新的处理任务，已停止测速。";
+            var cpu=await Speed("libx264");
+            string Fps(double fps)=>fps>0?$"{fps:0.#} 帧/秒":"未通过";
+            var advice=gpu<=0&&cpu<=0?"请检查内置编码器。":
+                gpu<=0?"显卡测速未通过，可使用处理器。":cpu<=0?"处理器测速未通过，可试显卡。":
+                gpu>cpu*1.1?"本次显卡更快。":cpu>gpu*1.1?"本次处理器更快，长片可用显卡减轻处理器负担。":"两种方式的短片耗时接近。";
+            return $"720p 合成样片（90 帧，含启动耗时）\n显卡 NVENC {Fps(gpu)}   ·   处理器 {Fps(cpu)}\n"+advice+"仅供参考，不改变压制设置。";
+        }
         public ModelPanel()
         {
             var panel=new StackPanel{Margin=new Thickness(24)};
@@ -27,18 +69,42 @@ namespace kirakira.WPF.Pages
             Label("模型管理",26);
             var hardware=Label("检测千问加速设备…",14);
             runtime=Label(LocalInference.Status,13);
-            Label("连续摘要共用一次加载，空闲 30 秒后释放。转写与摘要结果在本机加密缓存 7 天。中断后用相同选区和模型重新识别，可复用已完成的片段。",13);
+            Label("识别优先，后台压制自动等待。小显存显卡优先分担少量层，显存不足或加速失败时改用处理器。连续摘要共用一次加载，空闲 30 秒后释放。转写与摘要结果在本机加密缓存 7 天。中断后用相同选区和模型重新识别，可复用已完成的片段。",13);
+            var disk=Label("计算本机文件大小…",13);
+            var inspect=new Button{Content="重新检测性能与占用",HorizontalAlignment=HorizontalAlignment.Left,Padding=new Thickness(12,5,12,5),Margin=new Thickness(0,0,0,6)};
+            panel.Children.Add(inspect);
+            async Task InspectHardwareAsync(){
+                if(!inspect.IsEnabled)return;
+                inspect.IsEnabled=false;
+                try{hardware.Text=await Task.Run(LocalInference.Report);disk.Text=await Task.Run(Occupancy);}
+                catch(Exception){hardware.Text="设备检测未完成，仍可使用基础转写。";}
+                finally{inspect.IsEnabled=true;}
+            }
+            inspect.Click+=async(_,__)=>await InspectHardwareAsync();
+            var speed=new Button{Content="测试压制速度",ToolTip="用内置 720p 样片对比显卡和处理器，不读取你的录像",HorizontalAlignment=HorizontalAlignment.Left,Padding=new Thickness(12,5,12,5)};
+            panel.Children.Add(speed);
+            var measured=Label("测速只用合成画面，不保存视频。",13);
+            CancellationTokenSource? probe=null;
+            Unloaded+=(_,__)=>probe?.Cancel();
+            speed.Click+=async(_,__)=>{
+                if(probe!=null){probe.Cancel();return;}
+                using var job=new CancellationTokenSource();
+                probe=job;speed.Content="取消测速";measured.Text="正在测试显卡和处理器…";
+                try{measured.Text=await MeasureEncoder(job.Token);}
+                catch(OperationCanceledException){measured.Text=job.IsCancellationRequested?"测速已取消。":"测速超时。";}
+                catch(Exception){measured.Text="测速未完成，请检查内置压制工具。";}
+                finally{probe=null;speed.Content="测试压制速度";}
+            };
             var clear=new Button{Content="清除识别缓存",HorizontalAlignment=HorizontalAlignment.Left,Padding=new Thickness(12,5,12,5)};
             panel.Children.Add(clear);
             clear.Click+=async(s,e)=>{
                 clear.IsEnabled=false;
-                try{await Task.Run(RecognitionCache.Clear);clear.Content="已清除识别缓存";}
+                try{await Task.Run(RecognitionCache.Clear);clear.Content="已清除识别缓存";disk.Text=await Task.Run(Occupancy);}
                 catch(Exception){clear.Content="清除失败，点击重试";}
                 finally{clear.IsEnabled=true;}
             };
             Loaded+=async(s,e)=>{
-                var plan=await Task.Run(LocalInference.Detect);
-                hardware.Text="千问摘要 · "+plan+"（检测时）";
+                await InspectHardwareAsync();
             };
             var cores=Environment.ProcessorCount;
             Label($"本机 {cores} 个逻辑处理器  ·  "+(cores<6?"建议使用内置基础转写，精细复听仅用于短片段。":cores<12?"推荐增强转写，复听时再选精细模型。":"推荐增强转写和智能摘要，长录播可分段分析。"),14);
@@ -73,7 +139,7 @@ namespace kirakira.WPF.Pages
             }
             Label(ModelDepot.Home,12).Opacity=.65;
             timer.Tick+=(s,e)=>Refresh();
-            Loaded+=(s,e)=>{Refresh();timer.Start();};
+            Loaded+=async(s,e)=>{Refresh();timer.Start();await InspectHardwareAsync();};
             Unloaded+=(s,e)=>timer.Stop();
         }
         void Refresh(){

@@ -152,7 +152,10 @@
                     BorderThickness="1" CornerRadius="6" Padding="16">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
-                        <TextBlock Text="投稿中心" FontSize="18" FontWeight="Bold"/>
+                        <WrapPanel><TextBlock Text="投稿中心" FontSize="18" VerticalAlignment="Center" FontWeight="Bold"/>
+                        <Button Click="OpenDesk" Margin="18,0,0,0" Padding="12,4" ToolTip="查看草稿、投稿进度和需要处理的稿件">投稿管理与草稿</Button>
+                        <Button Click="EditPresets" Margin="8,0,0,0" Padding="12,4">投稿模板</Button></WrapPanel>
+                        <TextBlock x:Name="AccountValidity" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,8,0,0"/>
                         <CheckBox x:Name="AutoUploadBox" Content="自动上传（压制完成后自动投稿）" Margin="0,12,0,0"
                                   Checked="AutoUploadBox_Changed" Unchecked="AutoUploadBox_Changed"/>
 
@@ -174,6 +177,13 @@
                         </Border>
                         <StackPanel x:Name="ManualPanel" Margin="0,8,0,0">
     <TextBlock Text="手动投稿" FontSize="16" FontWeight="SemiBold" Margin="0,10,0,10"/>
+    <WrapPanel Margin="0,8">
+        <TextBlock VerticalAlignment="Center" Text="全部上传限速    " ToolTip="录制中最高 2 MiB/s，识别中最高 4 MiB/s。手动设置更低时沿用手动上限，空闲时自动恢复。"/>
+        <ComboBox Name="SpeedCap" SelectionChanged="LimitChanged" Width="118" ToolTip="自动、手动和切片共用，单位为每秒传输的文件大小">
+            <ComboBoxItem>不限速</ComboBoxItem><ComboBoxItem>1 MiB/s</ComboBoxItem><ComboBoxItem>2 MiB/s</ComboBoxItem><ComboBoxItem>4 MiB/s</ComboBoxItem><ComboBoxItem>8 MiB/s</ComboBoxItem><ComboBoxItem>16 MiB/s</ComboBoxItem>
+        </ComboBox>
+        <TextBlock VerticalAlignment="Center" Margin="12,0" Text="重新选择同一文件可恢复草稿"/>
+    </WrapPanel>
     <Button Style="{StaticResource MacQuietButtonStyle}" Content="选择录播文件（.flv / .mp4）" HorizontalAlignment="Left" Click="PickRecording_Click"/>
     <TextBlock x:Name="PickedFileText" Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
     <TextBlock FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap" Margin="0,2,0,0"
@@ -245,7 +255,7 @@
 
     <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
         <Button Content="保存标签预设" Click="SaveTags_Click" Margin="0,0,8,0"/>
-        <Button Style="{StaticResource MacAccentButtonStyle}" Content="立即投稿" Click="ManualUpload_Click"/>
+        <Button Style="{StaticResource MacAccentButtonStyle}" x:Name="ManualPost" Content="立即投稿" Click="ManualUpload_Click"/>
     </StackPanel>
 </StackPanel>
 

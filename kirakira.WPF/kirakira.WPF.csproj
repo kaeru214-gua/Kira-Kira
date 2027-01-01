@@ -118,6 +118,9 @@
     <Compile Include="Services\BiliUploadOrchestrator.cs" />
     <Compile Include="Services\SongCut.cs" />
     <Compile Include="Services\SongCut.LocalText.cs" />
+    <Compile Include="Services\SongCut.Anchors.cs" />
+    <Compile Include="Services\SongCut.Forced.cs" />
+    <EmbeddedResource Include="Assets\Mandarin.txt"><LogicalName>Kira.Mandarin</LogicalName></EmbeddedResource>
     <Compile Include="Services\SongCut.Reading.cs" />
     <Compile Include="Services\SongCut.Stem.cs" />
 
@@ -128,7 +131,7 @@
     <Compile Include="Services\SongCut.Lookup.cs" />
     <Compile Include="Services\SongCut.Shazam.cs" />
     <None Include="lib\chromaprint\*"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <None Include="lib\perform\FullScan.py;lib\perform\reading.py;lib\perform\reading_deps\**\*;lib\perform\stem.py;lib\perform\signature.py;lib\perform\shazamio_core\*;lib\perform\analyze.py;lib\perform\speakers.py;lib\perform\*.pt;lib\perform\*.onnx;lib\perform\onnxruntime\**\*" Exclude="lib\perform\**\*.pyc">
+    <None Include="lib\perform\FullScan.py;lib\perform\reading.py;lib\perform\reading_deps\**\*;lib\perform\stem.py;lib\perform\portrait.py;lib\perform\signature.py;lib\perform\shazamio_core\*;lib\perform\analyze.py;lib\perform\speakers.py;lib\perform\*.pt;lib\perform\*.onnx;lib\perform\onnxruntime\**\*" Exclude="lib\perform\**\*.pyc">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="Assets\SongStyles\Default.ass"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
@@ -147,6 +150,9 @@
     <Compile Include="Services\SelfUpdater.cs" />
     <Compile Include="Services\UpdateBackup.cs" />
     <Compile Include="Services\TaskBoard.cs" />
+    <Compile Include="Services\PostingDesk.cs" />
+    <Compile Include="Services\GlobalKeys.cs" />
+    <Compile Include="Pages\PostingCenter.cs" />
     <Compile Include="Services\OverlapJoin.cs" />
     <Compile Include="Services\SongCut.Cast.cs" />
     <Compile Include="Services\SongCut.Batch.cs" />
@@ -441,6 +447,8 @@
     <Compile Include="Pages\PlaybackPage.Resume.cs" />
     <Compile Include="Services\ClipDelivery.cs" />
     <Compile Include="Services\ClipWave.cs" />
+    <Compile Include="Services\CameraPath.cs" />
+    <Compile Include="Pages\PlaybackPage.Camera.cs" />
     <Compile Include="Services\ClipSync.cs" />
     <Compile Include="Services\TimelineClip.Sequence.cs" />
     <Compile Include="Pages\PlaybackPage.Tracks.cs" />

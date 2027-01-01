@@ -30,13 +30,18 @@ namespace kirakira.WPF.Services
             SoundIn=Math.Max(0,originalIn+(Start-originalStart));
         }
         internal double Ramp=>Math.Min(.4,(Limit-Start)/3);
-        internal double Envelope(double clock)=>!Soften?Gain:Gain*Math.Max(0,Math.Min(1,Math.Min(clock-Start,Limit-clock)/Math.Max(.001,Ramp)));
-        internal double ZoomAmount(double clock)=>Math.Max(0,Math.Min(1,Math.Min(clock-Start,End-clock)/Math.Max(.001,Ramp)))*(1-Width);
+        internal double Envelope(double clock)=>Gain*(Motion.Length==0?1:ScaleAt(clock))*( !Soften?1:Math.Max(0,Math.Min(1,Math.Min(clock-Start,Limit-clock)/Math.Max(.001,Ramp))));
+        internal double ZoomAmount(double clock)=>Math.Max(0,Math.Min(1,Math.Min(clock-Start,End-clock)/Math.Max(.001,Ramp)))*Math.Min(.75,ScaleAt(clock)*(1-Width));
         void AddZoom(StringBuilder graph,double start,double fps){
             if(!(fps>0))throw new InvalidDataException("读不到帧率，无法放大画面。");
             var t="(in/"+N(fps)+"+("+N(start-Start)+"))";
             var k="clip(min("+t+","+N(End-Start)+"-"+t+")/"+N(Math.Max(.001,Ramp))+",0,1)*"+N(1-Width);
-            string Side(string dim,double anchor,bool far)=>"'"+dim+"*("+(far?"1-":"")+N(far?1-anchor:anchor)+"*"+k+")'";
+            string Curve(double p,Func<MotionKey,double> get)=>Coordinate(p,null,start,null,get).Replace("t+(","in/"+N(fps)+"+(");
+            if(Motion.Length>0)k="("+k+"*min("+N(.75/(1-Width))+","+Curve(1,m=>m.Scale)+"))";
+            string Side(string dim,double anchor,bool far){
+                var position=Motion.Length==0?N(anchor):Curve(anchor,m=>dim=="W"?m.X:m.Y);
+                return "'"+dim+"*("+(far?"1-(1-"+position+")":position)+"*"+k+")'";
+            }
             graph.Append(",perspective=eval=frame");
             for(int i=0;i<4;i++)
                 graph.Append(":x").Append(i).Append("=").Append(Side("W",X,i%2==1))
@@ -73,7 +78,8 @@ namespace kirakira.WPF.Services
                 args.AddRange(new[]{"-i",track.FileName});
                 graph.Append(";[").Append(id).Append(":a:0]aresample=48000,asetpts=PTS-STARTPTS");
                 if(track.SoundIn>0)graph.Append(",atrim=start=").Append(N(track.SoundIn)).Append(",asetpts=PTS-STARTPTS");
-                graph.Append(",volume=").Append(N(track.Gain));
+                if(track.Motion.Length==0)graph.Append(",volume=").Append(N(track.Gain));
+                else graph.Append(",volume='").Append(N(track.Gain)).Append("*").Append(track.Coordinate(1,null,track.Start,null,m=>m.Scale)).Append("':eval=frame");
                 if(track.Soften)graph.Append(",afade=t=in:d=").Append(N(track.Ramp)).Append(",afade=t=out:st=")
                     .Append(N(track.Limit-track.Start-track.Ramp)).Append(":d=").Append(N(track.Ramp));
                 graph.Append(",atrim=start=").Append(N(Math.Max(0,start-track.Start))).Append(":end=")

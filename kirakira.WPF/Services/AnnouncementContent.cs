@@ -4,15 +4,35 @@ namespace kirakira.WPF.Services
 {
     public static class AnnouncementContent
     {
-        public const string Version = "2.0.11";
-        public const string Headline = "一键粗剪、自动字幕和本机加速";
-        public const string Intro = "到「工具箱 → 时间轴剪辑」试试一键粗剪。教程的「一键粗剪」里有音画对齐方法，「自动字幕」里有多人配色方法。「设置 → 声明」可查看声纹和识别缓存的保存、清除方式。";
+        public const string Version = "2.0.14";
+        public const string Headline = "歌舞复听、投稿管理与时间轴精剪";
+        public const string Intro = "歌词有疑问可以逐句复听，投稿草稿可在「我的」里继续编辑。";
         public const string Footer = "更多操作请查看使用教程。";
         public static string[] Items => ForUpgrade(AnnouncementState.PreviousVersion);
 
         internal static string[] ForUpgrade(string previous)
         {
             var items = new List<string> {
+                "歌舞切片可导入多份 LRC 或 TXT，比较不同版本或按文件名顺序匹配串烧。先轻量识别，困难段再按已安装模型复核。对齐检查可筛选待复核行并跳转试听，未匹配的行不直接写入。曲名纠正单独保存在本机。",
+                "「我的」新增投稿管理、分类文案模板、独立录播草稿和提交预览。可按标题、BV 号和状态搜索。审核结果以创作中心为准，结果不明确请先核实，避免重复投稿。",
+                "直播剪辑右上角默认静音，点击喇叭或滚轮单独调节直播声。时间轴可循环试听选段或切点前后各一秒，歌舞微调也能用。",
+                "Ctrl+K 可在播放头切开片段。关键帧可选缓入缓出。选段自动吸附，按住 Shift 暂停。可勾选口头禅生成保留片段。竖屏点「镜头跟踪」可在预览中框选人物，整首歌可连续跟踪，跟丢时继续寻找，也能从播放头补跟，保留前面的轨迹。未选人时仍能自动取景。",
+                "录制时上传最高 2 MiB/s，识别时最高 4 MiB/s，手动限速更低时按手动值。空闲后恢复。更新前增加配置检查，清理七天前的临时预览和音频。",
+                "工具箱可配置全局快捷键、运行软件编码自检，并从已提交的任务查看稿件。"
+            };
+            var thirteen = new List<string> {
+                "歌词匹配增加同音字、跨句与重复段定位。手动匹配时，条件合适会换模型复听。对齐检查中的估算时间请试听，未对齐的歌词不会强行写入。",
+                "多段剪辑可按列表连播。专业模式增加口头禅候选、外加音轨音量关键帧及局部放大关键帧。竖屏可选择跟随已跟踪图层，画面两侧可能被裁掉。",
+                "「我的」新增上传限速，自动和手动共用。重选同一文件可恢复近期投稿草稿。任务中心增加环境自检、显存读数和定位后台导出文件。",
+            };
+            var last = new List<string> {
+                "自动投稿只使用压制成品。关闭自动压制后等待手动压制。缺少防撞视频默认等待，可在设置中选择允许无防撞投稿，开启前请核对历史录播。",
+                "手动投稿预览与实际上传查找相同的成片。提交结果不明时请先检查创作中心。关闭自动录制后，已投稿的录播仍可在复核通过后按设置归档。",
+                "歌舞切片分阶段显示进度和预计剩余时间。歌词对时可从跨句的识别结果里定位整句，短段复听补充遗漏，估算时间需要复核。",
+                "识别缓存命中时避免打断后台压制。千问连续处理摘要时定期检查可用显存。工程读取兼容旧版缺失的可选字段。",
+                "时间轴支持贴纸中间关键帧、字幕样式收藏、马赛克和短时跟踪。任务中心可查看场次记录，跨录播搜索可查找已识别的对白。"
+            };
+            var previousItems = new List<string> {
                 "一键粗剪可根据标记、互动和已识别对白生成可编辑片段。没有线索时按音量变化推荐。专业模式下可检查断句、重复和长静音。",
                 "专业模式点「自动音画对齐」，软件自行抽取画面和声音寻找一致的时间差。证据不足时保持原偏移，可手动调整。",
                 "录制模式下，语音字幕支持按声音分组。说话人资料库可保存任意主播的名字、应援色、字幕样式和授权声音样本的声纹。结果仅供参考，支持整组改名。歌舞歌词沿用独立流程。",
@@ -47,6 +67,12 @@ namespace kirakira.WPF.Services
                 if (version.Major == 2 && version.Build < 0 && version.Minor >= 6)
                     version = new System.Version(2, 0, version.Minor);
             } else version = new System.Version(0, 0);
+            if(version<new System.Version(2,0,13)){thirteen[0]="2.0.13 回顾 · "+thirteen[0];items.AddRange(thirteen);}
+            if(version<new System.Version(2,0,12)){last[0]="2.0.12 回顾 · "+last[0];items.AddRange(last);}
+            if(version<new System.Version(2,0,11)){
+                previousItems[0]="2.0.11 回顾 · "+previousItems[0];
+                items.AddRange(previousItems);
+            }
             if (version < new System.Version(2, 0, 10)){
                 prior[0]="2.0.10 回顾 · "+prior[0];
                 items.AddRange(prior);

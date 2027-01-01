@@ -365,7 +365,7 @@ namespace kirakira.WPF.Pages
             await LoadAsync(true);
             if(id!=null && visibleItems.ElementAtOrDefault(cardIndex)?.DynamicId==id && cardIndex+1<visibleItems.Count)
                 cardIndex++;
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(AlignCard));
+            await Dispatcher.InvokeAsync(AlignCard,System.Windows.Threading.DispatcherPriority.Loaded);
         }
         private int cardIndex;
         private readonly Dictionary<long,string> cursors=new();

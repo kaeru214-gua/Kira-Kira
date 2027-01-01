@@ -79,6 +79,7 @@ namespace kirakira.WPF.Services
             try
             {
                 var mp4=Path.ChangeExtension(flv,".mp4");
+                if(Present(flv)||Present(mp4))UploadHistoryStore.Record(flv,r=>r.Recording=IsFixedPart(flv)?"已修复分段":"已有录播");
                 if(File.Exists(flv) && !Present(mp4))
                     await Produce(mp4,async temp=>{
                         var mini=Path.Combine(AppContext.BaseDirectory,"lib","miniffmpeg");
@@ -104,7 +105,9 @@ namespace kirakira.WPF.Services
                             throw new InvalidDataException("弹幕转换结果无效");
                     })).ConfigureAwait(false);
             }
+            catch(Exception ex){UploadHistoryStore.Record(flv,r=>r.Remux="转封装或弹幕失败 · "+ex.GetType().Name);throw;}
             finally{Gate.Release();}
+            if(Present(Path.ChangeExtension(flv,".mp4")))UploadHistoryStore.Record(flv,r=>r.Remux="MP4 已就绪");
         }
 
         static async Task Produce(string target,Func<string,Task> generate)

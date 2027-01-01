@@ -470,7 +470,7 @@ namespace kirakira.WPF.Pages
 
         private static bool IsCalendarArtist(string? name)
         {
-            if (string.IsNullOrWhiteSpace(name)) return false;
+            if (name==null || string.IsNullOrWhiteSpace(name)) return false;
             return name.IndexOf("A-SOUL", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    name.IndexOf("闪耀舞台", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    name.IndexOf("枝江", StringComparison.OrdinalIgnoreCase) >= 0 ||

@@ -56,6 +56,7 @@ namespace kirakira.WPF.Services
             await VoiceGate.WaitAsync(token).ConfigureAwait(false);
             try
             {
+                using var priority=VideoCompressService.Recognition(token);
                 ReviewVoice=false;
                 PrepareLibrary();
                 var matches=Directory.EnumerateFiles(Path.Combine(Library,"原唱"))

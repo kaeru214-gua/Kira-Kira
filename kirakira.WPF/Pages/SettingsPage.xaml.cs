@@ -245,6 +245,8 @@ namespace kirakira.WPF.Pages
                 SendMusic.IsEnabled=Performances.IsChecked==true;
                 SendMusic.IsChecked=VideoCompressSettings.Current.PublishPerformances;
                 this.AutoUploadCheckBox.IsChecked = BiliUploadSettings.AutoUploadEnabled;
+                NoIntroCheck.IsChecked=BiliUploadSettings.AllowMissingIntro;
+                UpdateAutomationHint();
                 this.AutoUploadTitleTemplateBox.Text = BiliUploadSettings.VideoTitleTemplate;
                 this.SaveMaterialToggle.IsOn = MaterialSettings.Enabled;
                 PickMaterial.IsEnabled = MaterialSettings.Enabled;
@@ -358,6 +360,7 @@ namespace kirakira.WPF.Pages
             if (this.initializingAutomation) return;
             if (this.AutoCompressCheckBox.IsChecked is not bool b) return;
             VideoCompressSettings.Current.AutoCompressEnabled = b;
+            UpdateAutomationHint();
             VideoCompressSettings.Save();
         }
 
@@ -366,6 +369,21 @@ namespace kirakira.WPF.Pages
             if (this.initializingAutomation) return;
             if (this.AutoUploadCheckBox.IsChecked is not bool b) return;
             BiliUploadSettings.AutoUploadEnabled = b;
+            UpdateAutomationHint();
+        }
+        private void NoIntro_Click(object sender,RoutedEventArgs e){
+            if(initializingAutomation)return;
+            if(NoIntroCheck.IsChecked==true && MessageBox.Show("开启后，符合条件但没有防撞视频的历史录播也会加入自动投稿。继续吗？",
+                "确认自动投稿范围",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)
+                NoIntroCheck.IsChecked=false;
+            BiliUploadSettings.AllowMissingIntro=NoIntroCheck.IsChecked==true;
+            UpdateAutomationHint();
+        }
+        void UpdateAutomationHint(){
+            if(AutomationHint==null)return;
+            AutomationHint.Text=AutoUploadCheckBox.IsChecked!=true?"关闭自动上传时，仍可在用户中心手动投稿。":
+                (AutoCompressCheckBox.IsChecked==true?"等待压制完成。":"自动压制已关闭，只投稿已压好的成片，原片不会直接上传。")+
+                (NoIntroCheck.IsChecked==true?"缺少防撞视频也会投稿。":"缺少防撞视频时保留文件，等待补齐。");
         }
 
         private void AutoUploadTitleTemplateBox_TextChanged(object sender, TextChangedEventArgs e)
