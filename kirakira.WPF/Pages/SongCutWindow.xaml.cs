@@ -113,9 +113,21 @@ namespace kirakira.WPF.Pages
         internal void OnlyPending(){FilterPending.IsChecked=true;Tick();}
         void ShowAllClick(object s,RoutedEventArgs e){FilterPending.IsChecked=false;Tick();}
         void FilterClick(object s,RoutedEventArgs e)=>Tick();
+        void SongHelp(object sender,RoutedEventArgs e)=>kirakira.WPF.Controls.TutorialDialog.Topic(this,"按歌词选段");
+        void NextReview(object sender,RoutedEventArgs e){
+            if(work!=null)return;
+            var cards=Candidates.Items.OfType<SongCut>().ToList();
+            int current=cards.IndexOf(selected);
+            var next=cards.Skip(current+1).Concat(cards.Take(Math.Max(0,current)))
+                .FirstOrDefault(c=>c.Pending&&!c.Processing);
+            if(next==null){Status.Text="暂无其他可复核的片段。";return;}
+            SaveInputs();Candidates.SelectedItem=next;Candidates.ScrollIntoView(next);
+        }
         void Tick(){
             if(room=="" && SongCut.BatchState!="" && scanWork==null && scanSource=="")LiveState.Text=SongCut.BatchState;
-            var available=SongCut.Board.Values.Where(c=>!c.Ignored && (room==""||SongCut.Room(c.Source)==room));
+            var available=SongCut.Board.Values.Where(c=>!c.Ignored && (room==""||SongCut.Room(c.Source)==room)).ToArray();
+            NextSong.IsEnabled=work==null&&available.Any(c=>c.Pending&&!c.Processing&&c!=selected);
+            SongSummary.Text=available.Length==0?"":$"共 {available.Length} 段 · 处理中 {available.Count(c=>c.Processing||!c.Ready)} · 待复核 {available.Count(c=>c.Pending&&!c.Processing)} · 已提交 {available.Count(c=>c.Submitted&&!c.Processing)}";
             var cards=available.Where(c=>FilterPending.IsChecked!=true||c.Pending)
                 .OrderByDescending(c=>c.Source==scanSource).ThenByDescending(c=>c.Source).ThenBy(c=>c.Start).ToList();
             var mark=string.Join("|",cards.Select(c=>c.Stem+"#"+c.Revision));
@@ -228,6 +240,7 @@ namespace kirakira.WPF.Pages
                 Finish.Text=useTimes?d.Finish??initial.Finish:initial.Finish;
             }finally{binding=false;}
             Info.Text=Path.GetFileName(c.Source)+"\n"+c.Note+"\n"+c.Provider+" "+c.Artist+" "+c.Recognition+"\n"+c.VoiceReport;
+            Info.Text+="\n"+c.ReviewAdvice();
             if(c.Rows.Count>0||c.MissingLines.Count>0)Info.Text+="\n"+c.Quality;
             UpdateCaptions();
             Timing.IsEnabled=Editor.IsEnabled=c.Ready && !c.Processing && work==null;
@@ -280,6 +293,16 @@ namespace kirakira.WPF.Pages
                 !FineButton.IsEnabled?"原录播不可用，请在原选段内调整。":
                 original?"拖动进度条选点，也可输入原录播时间。":
                 SaveRange.IsEnabled?"在时间轴中导出，或另存选段并重新识别。":"用「时间轴微调」精确导出当前选段。";
+        }
+        void TrimToLyrics(object sender,RoutedEventArgs e){
+            var c=selected;
+            if(c==null||work!=null)return;
+            var cues=c.Rows.Where(x=>!string.IsNullOrWhiteSpace(x.text)&&x.end>x.begin).ToArray();
+            var bounds=cues.Length==0?Array.Empty<double>():SongCut.LyricBounds(c.Start,c.End,cues.Min(x=>x.begin),cues.Max(x=>x.end));
+            if(bounds.Length==0){Status.Text="没有可用的逐句时间，请先对齐歌词或手动选择。";return;}
+            if(!OriginalRange()&&MessageBox.Show(Window.GetWindow(this),"用歌词范围替换当前选段吗？","按歌词选段",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            Begin.Text=Clock(bounds[0]);Finish.Text=Clock(bounds[1]);
+            Status.Text="已按首尾歌词留出前后空白，请核对前奏、尾奏和漏句。";
         }
         void RestoreTimes(object s,RoutedEventArgs e){Begin.Text=initial.Begin;Finish.Text=initial.Finish;}
         double MarkTime(){
@@ -467,12 +490,15 @@ namespace kirakira.WPF.Pages
             if(Online.IsChecked!=true){Status.Text="请先开启在线识曲";return;}
             var c=selected;
             if(c==null || !c.Ready || c.Processing)return;
+            if(!ReadRange(out var start,out var end)||start<c.Start||end>c.End||end-start<10){
+                Status.Text="请在本段中圈选至少 10 秒的演唱再听歌。";return;
+            }
             string token=KeyBox.Password, old=Track.Text,kind=Type,cast=Performers.Text;
             bool keep=KeepCaptions.IsChecked==true;
             SongCut answer=null;
             await Busy(async ct=>{
                 ClosePreview();Status.Text="正在重新听歌…";
-                answer=await Task.Run(()=>c.ListenAgain(token,ct),ct);
+                answer=await Task.Run(()=>c.ListenRange(token,(int)Math.Floor(start),(int)Math.Ceiling(end),ct),ct);
             });
             if(selected!=c)return;
             Track.Text=old;Kind.SelectedItem=kind;Performers.Text=cast;KeepCaptions.IsChecked=keep;
@@ -486,6 +512,64 @@ namespace kirakira.WPF.Pages
             try{var text=Track.Text.Trim();selected.RememberSong(text);
                 Status.Text=text.Length==0?"已清除校正":"已记录本片曲名 · 重新听歌可跳过校正，清空曲名再点可撤销";}
             catch(Exception){Status.Text="请检查曲名和原文件。";}
+        }
+        static System.Windows.Shapes.Path LyricWave(int[] samples){
+            var shape=new System.Windows.Media.StreamGeometry();
+            double peak=Math.Max(500,samples.Max());
+            using(var pen=shape.Open()){
+                pen.BeginFigure(new Point(0,0),false,false);
+                pen.LineTo(new Point(samples.Length,44),false,false);
+                for(int i=0;i<samples.Length;i++){
+                    var value=Math.Max(.5,21*Math.Sqrt(samples[i]/peak));
+                    pen.BeginFigure(new Point(i,22-value),false,false);
+                    pen.LineTo(new Point(i,22+value),true,false);
+                }
+            }
+            shape.Freeze();
+            var path=new System.Windows.Shapes.Path{Data=shape,Height=44,Stretch=System.Windows.Media.Stretch.Fill,Opacity=.68,
+                IsHitTestVisible=false,Margin=new Thickness(6,0,6,0)};
+            path.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"MacAccentTextBrush");
+            return path;
+        }
+        async void WordEffect(object sender,RoutedEventArgs e){
+            var c=selected;
+            if(c==null||work!=null||!c.CanAdjust){Status.Text="请先对齐歌词。";return;}
+            if(MessageBox.Show(Window.GetWindow(this),"根据当前分句和演唱者重新生成字幕，会替换当前字幕样式。继续吗？","切换逐字高亮",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            ClosePreview();
+            await Busy(async ct=>{
+                await Task.Run(()=>c.ChangeSweep(!c.WordSweep,ct),ct);
+                Status.Text=c.WordSweep?"已按行时长启用逐字高亮。":"已恢复整句变色。";
+            });
+            InvalidateReview();
+        }
+        void EvaluateSong(object sender,RoutedEventArgs e){
+            var c=selected;if(c==null||c.Processing||work!=null)return;
+            var w=new Window{Title="核对识别结果",Owner=Window.GetWindow(this),Width=Math.Min(495,SystemParameters.WorkArea.Width-40),
+                Height=Math.Min(470,SystemParameters.WorkArea.Height-50),WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            w.SetResourceReference(BackgroundProperty,"MacCardBrush");w.SetResourceReference(ForegroundProperty,"MacTextPrimaryBrush");
+            var p=new StackPanel{Margin=new Thickness(16)};w.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+            void Label(string s)=>p.Children.Add(new TextBlock{Text=s,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,9,0,4)});
+            ComboBox Pick(string[] choices,int current){
+                var pick=new ComboBox{ItemsSource=choices,SelectedIndex=Math.Max(0,Math.Min(choices.Length-1,current))};p.Children.Add(pick);return pick;
+            }
+            Label("识别曲名 · "+(string.IsNullOrWhiteSpace(c.Track)?"未识别":c.Track));
+            var name=Pick(new[]{"未核对","正确","有误"},c.Track==c.ReviewedTrack?c.TitleGrade:0);
+            Label(c.Quality+"。请试听开头、中间和结尾再评价。");
+            var clock=Pick(new[]{"未核对","整段对时通过","需重新对时"},c.TimingGrade);
+            clock.IsEnabled=c.Rows.Count>0;
+            var types=new[]{"版本未定","原版","现场版","翻唱版","伴奏版","串烧","清唱"};
+            Label("演出版本");var edition=Pick(types,Array.IndexOf(types,c.PerformanceVersion));
+            var ok=new Button{Content="记录到本地报告",Margin=new Thickness(0,16,0,0)};ok.SetResourceReference(StyleProperty,"MacQuietButtonStyle");
+            p.Children.Add(ok);
+            ok.Click+=(_,__)=>{
+                if(c.Processing||c!=selected){w.Close();return;}
+                if(name.SelectedIndex==1&&string.IsNullOrWhiteSpace(c.Track)){Label("没有识别曲名，无法标为正确。");return;}
+                c.TitleGrade=name.SelectedIndex;c.TimingGrade=clock.IsEnabled?clock.SelectedIndex:0;c.ReviewedTrack=c.Track;
+                c.PerformanceVersion=types[edition.SelectedIndex];
+                try{c.PersistCard();w.Close();Status.Text="已核对。可在歌单与批量处理中查看报告。";}
+                catch(Exception ex){Label(ex.Message);}
+            };
+            Label(c.Measurement+"\n"+c.Recognition+"\n核对结果用于统计，不会触发压制或投稿。");w.ShowDialog();
         }
         void GradeSheet(object sender,RoutedEventArgs e){
             var c=selected;if(c==null||c.Processing)return;
@@ -510,6 +594,23 @@ namespace kirakira.WPF.Pages
             header.Children.Add(caption);
             var filter=new CheckBox{Content="只看待复核和未匹配",Margin=new Thickness(0,9,0,9)};
             header.Children.Add(filter);
+            var distribution=new Grid{Height=8,Margin=new Thickness(0,0,0,4)};
+            foreach(int grade in new[]{0,1,2}){
+                int count=data.Count(r=>r.grade==grade);if(count==0)continue;
+                distribution.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(count,GridUnitType.Star)});
+                var segment=new Border{Background=grade==0?System.Windows.Media.Brushes.SeaGreen:grade==1?System.Windows.Media.Brushes.Goldenrod:System.Windows.Media.Brushes.IndianRed,
+                    ToolTip=new[]{"可信","待复核","缺失"}[grade]+" "+count+" 行"};
+                Grid.SetColumn(segment,distribution.Children.Count);distribution.Children.Add(segment);
+            }
+            header.Children.Add(distribution);
+            var drift=new TextBlock{TextWrapping=TextWrapping.Wrap};
+            header.Children.Add(drift);
+            using var analysis=new CancellationTokenSource();window.Closed+=(_,__)=>analysis.Cancel();
+            window.Loaded+=async (_,__)=>{
+                try{var warning=await c.EstimateDrift(analysis.Token);if(window.IsVisible&&warning!="")drift.Text="按声音起点估算 · "+warning;}
+                catch(OperationCanceledException){}
+                catch(Exception){if(window.IsVisible)drift.Text="无法读取声音起点，请手动试听。";}
+            };
             int? jump=null;
             var pins=new System.Collections.Generic.List<(int at,TextBox input)>();
             var box=new StackPanel{Margin=new Thickness(0,2,0,8)};
@@ -530,6 +631,8 @@ namespace kirakira.WPF.Pages
                         Text=(pin.at/100d).ToString("0.00")+" 秒   "+c.Rows.First(x=>x.begin==pin.at).text});
                     box.Children.Add(row);
                 }
+                var group=new CheckBox{Content="仅平移两句之间的歌词，含首尾。使用第一句的偏移量。"};
+                if(pins.Count==2)box.Children.Add(group);
                 var apply=new Button{Content="应用校准并试听",Margin=new Thickness(0,5,0,0)};
                 apply.SetResourceReference(StyleProperty,"MacQuietButtonStyle");box.Children.Add(apply);
                 var warning=new TextBlock{TextWrapping=TextWrapping.Wrap};warning.SetResourceReference(TextBlock.ForegroundProperty,"MacDangerBrush");
@@ -544,7 +647,8 @@ namespace kirakira.WPF.Pages
                         }
                         var first=pins[0];int to=Read(first.input);
                         if(selected!=c||!c.CanAdjust)throw new InvalidOperationException("片段已变化，请重新打开。");
-                        c.AdjustClock(first.at,to,pins.Count>1?(int?)pins[1].at:null,pins.Count>1?(int?)Read(pins[1].input):null);
+                        if(group.IsChecked==true&&pins.Count==2)c.MoveSelection(first.at,to,null,null,false,pins[1].at);
+                        else c.AdjustClock(first.at,to,pins.Count>1?(int?)pins[1].at:null,pins.Count>1?(int?)Read(pins[1].input):null);
                         ClosePreview();Bind();Status.Text=c.Recognition;Effects.IsChecked=true;jump=to;window.Close();
                     }catch(Exception ex){warning.Text=ex.Message;}
                 };
@@ -556,7 +660,10 @@ namespace kirakira.WPF.Pages
                 pins.Add((at,input));pins.Sort((x,y)=>x.at.CompareTo(y.at));Pins();
                 input.Focus();input.SelectAll();
             }
+            CancellationTokenSource waveJob=null;
+            window.Closed+=(_,__)=>waveJob?.Cancel();
             void Fill(){
+                waveJob?.Cancel();
                 list.Items.Clear();
                 foreach(var row in data){
                     if(filter.IsChecked==true&&row.grade==0)continue;
@@ -586,14 +693,48 @@ namespace kirakira.WPF.Pages
                             var slider=new Slider{Minimum=lower,Maximum=upper,Value=row.at,SmallChange=1,LargeChange=10,ToolTip="拖动本句起点，保留结束时间和其他行"};
                             slider.ValueChanged+=(_,__)=>stampText.Text=$"{slider.Value/100:0.00} 秒";
                             slider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,new System.Windows.Controls.Primitives.DragCompletedEventHandler((_,ev)=>{
-                                if(ev.Canceled)return;
+                                if(ev.Canceled){slider.Value=row.at;return;}
                                 try{
                                     int to=(int)Math.Round(slider.Value);
                                     if(to==row.at)return;
                                     c.MoveTime(row.at,to,null,null,true);ClosePreview();Bind();jump=to;window.Close();
                                 }catch(Exception ex){slider.Value=row.at;MessageBox.Show(ex.Message);}
                             }));
-                            line.Children.Add(slider);DockPanel.SetDock(line,Dock.Bottom);panel.Children.Add(line);
+                            var showWave=new Button{Content="波形",ToolTip="按需读取这一句可调整范围内的原声音量。拖动滑块校正单句。",Margin=new Thickness(0,0,6,0)};
+                            showWave.SetResourceReference(StyleProperty,"MacQuietButtonStyle");
+                            DockPanel.SetDock(showWave,Dock.Left);line.Children.Add(showWave);
+                            var lane=new Grid();
+                            var mark=new Border{Width=2,HorizontalAlignment=HorizontalAlignment.Left,IsHitTestVisible=false,Visibility=Visibility.Collapsed};
+                            mark.SetResourceReference(Border.BackgroundProperty,"MacAccentTextBrush");
+                            void MoveLine()=>mark.Margin=new Thickness(6+Math.Max(0,lane.ActualWidth-14)*(slider.Value-lower)/(upper-lower),0,0,0);
+                            lane.SizeChanged+=(_,__)=>MoveLine();slider.ValueChanged+=(_,__)=>MoveLine();
+                            var graph=new Grid{Visibility=Visibility.Collapsed};
+                            graph.Children.Add(mark);
+                            var stack=new StackPanel();stack.Children.Add(graph);stack.Children.Add(slider);lane.Children.Add(stack);
+                            showWave.Click+=async(_,__)=>{
+                                if(graph.Children.Count>1){
+                                    graph.Visibility=graph.IsVisible?Visibility.Collapsed:Visibility.Visible;
+                                    showWave.Content=graph.Visibility==Visibility.Visible?"收起":"波形";return;
+                                }
+                                waveJob?.Cancel();
+                                using var request=new CancellationTokenSource();
+                                waveJob=request;showWave.IsEnabled=false;showWave.Content="读取中";
+                                try{
+                                    bool local=File.Exists(c.Saved);
+                                    string path=local?c.Saved:c.Source;
+                                    double begin=(local?0:c.Start)+lower/100d,span=(upper-lower)/100d;
+                                    var samples=await Task.Run(()=>ClipWave.Peaks(path,begin,span,240,request.Token),request.Token);
+                                    if(request.IsCancellationRequested||!window.IsVisible)return;
+                                    graph.Children.Insert(0,LyricWave(samples));mark.Visibility=graph.Visibility=Visibility.Visible;
+                                    MoveLine();
+                                }catch(OperationCanceledException){}
+                                catch(Exception ex){if(!request.IsCancellationRequested)MessageBox.Show(window,"无法读取这句的波形。"+ex.Message);}
+                                finally{
+                                    if(waveJob==request)waveJob=null;
+                                    showWave.IsEnabled=true;showWave.Content=graph.Children.Count>1?"收起":"波形";
+                                }
+                            };
+                            line.Children.Add(lane);DockPanel.SetDock(line,Dock.Bottom);panel.Children.Add(line);
                         }
                     }
                     var label=new TextBlock{TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center,
@@ -686,6 +827,7 @@ namespace kirakira.WPF.Pages
             var panel=new DockPanel{Margin=new Thickness(18)};w.Content=panel;
             var actions=new WrapPanel();DockPanel.SetDock(actions,Dock.Bottom);panel.Children.Add(actions);
             var list=new StackPanel();panel.Children.Add(new ScrollViewer{Content=list});
+            list.Children.Add(new TextBlock{Text=SongCut.SummaryOf(items),TextWrapping=TextWrapping.Wrap,FontWeight=FontWeights.SemiBold});
             var rows=new System.Collections.Generic.List<(SongCut c,CheckBox box,string name,string type,string cast,bool keep)>();
             var text=new System.Text.StringBuilder();
             string source=null;
@@ -704,6 +846,10 @@ namespace kirakira.WPF.Pages
             void ButtonFor(string title,Action act){
                 var b=new Button{Content=title,Margin=new Thickness(0,8,8,0)};b.SetResourceReference(StyleProperty,"MacQuietButtonStyle");b.Click+=(_,__)=>{try{act();}catch(Exception ex){MessageBox.Show(ex.Message);}};actions.Children.Add(b);
             }
+            ButtonFor("全选可处理",()=>{foreach(var row in rows)row.box.IsChecked=row.box.IsEnabled;});
+            ButtonFor("清空勾选",()=>{foreach(var row in rows)row.box.IsChecked=false;});
+            ButtonFor("复制质量报告",()=>Clipboard.SetText(SongCut.SummaryOf(items)+"\n仅统计已识别片段。未标注不计入人工核对。\n\n"+
+                string.Join("\n\n",items.Select(c=>Path.GetFileName(c.Source)+" · "+Clock(c.Start)+" · "+c.Track+"\n"+c.Assessment))));
             ButtonFor("复制歌单",()=>Clipboard.SetText(text.ToString()));
             ButtonFor("勾选项仅压制",()=>w.DialogResult=true);
             ButtonFor("压制并公开投稿",()=>{
@@ -881,7 +1027,14 @@ namespace kirakira.WPF.Pages
             InvalidateReview();
             ClosePreview();playing=false;
             c.Cast=SongCut.NormalizeCast(Performers.Text);c.UseOriginal(KeepCaptions.IsChecked==true);
-            await Busy(async ct=>{await Task.Run(()=>c.Approve(name,kind,upload,ct),ct);Status.Text=c.SourceLyrics?"已使用原画字幕":"已加入切片优先队列";});
+            bool queued=false;
+            await Busy(async ct=>{
+                await Task.Run(()=>c.Approve(name,kind,upload,ct),ct);
+                queued=!ct.IsCancellationRequested;
+                Status.Text=c.SourceLyrics?"已使用原画字幕":"已加入切片优先队列";
+            });
+            if(queued && AutoNext.IsChecked==true && NextSong.IsEnabled && IsVisible && (selected==c||selected==null))
+                NextReview(NextSong,new RoutedEventArgs());
         }
         async void LocalExport(object s,RoutedEventArgs e){
             var c=selected;

@@ -8,6 +8,11 @@ namespace kirakira.WPF.Controls
 {
     public partial class TutorialDialog : Window
     {
+        internal static void Topic(FrameworkElement source,string query){
+            var w=new TutorialDialog(){Owner=Window.GetWindow(source)};
+            w.ContentRendered+=(_,__)=>{if(w.SearchTutorial.Text.Length==0)w.SearchTutorial.Text=query;};
+            w.ShowDialog();
+        }
         public TutorialDialog(bool required=false)
         {
             this.InitializeComponent();

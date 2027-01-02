@@ -44,6 +44,7 @@ namespace kirakira.WPF.Pages
                 if(l.Book==null)continue;
                 foreach(var c in l.Book.Lines){
                     double a=l.Start+c.Start,b=Math.Min(l.End>0?l.End:source.Duration,l.Start+c.End);
+                    a=Math.Max(a,0);
                     if(b<=a||a>=source.Duration)continue;
                     rows.Add((a,b,(withSpeaker&&c.Speaker.Length>0?c.Speaker+"  ":"")+c.Text));
                     occupied[Math.Min((int)a,occupied.Length-1)]++;
@@ -213,8 +214,7 @@ namespace kirakira.WPF.Pages
                 if(b-a>=2)yield return new Suggestion{From=a,Until=b,Kind="低音量",Reason=$"连续 {b-a:0.0} 秒接近静音，请试听确认"};
             }
         }
-        void BrowseSections(object sender,RoutedEventArgs e){
-            if(!CommitOpenCue()||source.Duration<=0)return;
+        List<Suggestion> Chapters(){
             var transcript=Transcript();
             var entries=new List<Suggestion>();
             var span=Math.Max(60,60*Math.Ceiling(source.Duration/(60*80)));
@@ -229,7 +229,193 @@ namespace kirakira.WPF.Pages
                 var topic=lines?.GroupBy(x=>Category(x.line)).Where(g=>g.Key!="其他").OrderByDescending(g=>g.Count()).Select(g=>g.Key).FirstOrDefault();
                 entries.Add(new Suggestion{From=start,Until=until,Kind=topic??marker?.Topic??"聊天",Reason=title??marker?.Summary??""});
             }
-            ShowFindings(entries,"请先分析精华标签或识别字幕。","内容目录 · 仅列有分析结果的时段");
+            return entries;
+        }
+        void BrowseSections(object sender,RoutedEventArgs e){
+            if(!CommitOpenCue()||source.Duration<=0)return;
+            ShowFindings(Chapters(),"请先分析精华标签或识别字幕。","内容目录 · 仅列有分析结果的时段");
+        }
+        void CopySections(object sender,RoutedEventArgs e){
+            if(!CommitOpenCue()||source.Duration<=0)return;
+            var entries=Chapters();
+            if(entries.Count==0){FindStatus.Text="请先添加标记、分析精华标签或识别字幕。";return;}
+            var title=string.Join(Environment.NewLine,entries.Select(x=>Stamp(x.From)+"  "+x.Kind+"  "+
+                x.Reason.Replace('\n',' ').Replace('\r',' ').Trim()));
+            try{Clipboard.SetText(title);FindStatus.Text=$"已复制 {entries.Count} 个章节，按原视频时间排列。";}
+            catch(System.Runtime.InteropServices.ExternalException){FindStatus.Text="剪贴板忙，请稍后重试。";}
+        }
+        CancellationTokenSource? scanningQr;
+        async void CheckFrames(){
+            if(scanningQr!=null){scanningQr.Cancel();return;}
+            if(editSession==null||source.Dvr||exporting||!ValidRange()||!CommitOpenCue())return;
+            var session=editSession;var id=revision;double a=left,b=right;string video=source.Path;
+            using var job=CancellationTokenSource.CreateLinkedTokenSource(session.Token);
+            scanningQr=job;
+            var board=new TaskBoard("识别","二维码检查",Guid.NewGuid().ToString());
+            board.OnStop(job.Cancel);
+            try{
+                ClipHint.Text="正在抽查选段，每秒两帧。可在工程菜单取消。";
+                var masks=await Task.Run(()=>PrivacyScan.Locate(video,a,b,job.Token),job.Token);
+                job.Token.ThrowIfCancellationRequested();
+                if(session!=editSession||id!=revision||a!=left||b!=right||projectBusy||exporting){
+                    board.End("选段已变更，请重新检查");if(session==editSession)ClipHint.Text="选段已变更，请重新检查。";return;
+                }
+                board.End("完成 · "+masks.Length+" 处疑似二维码");
+                if(masks.Length==0){ClipHint.Text="抽查未发现二维码，短暂或模糊的画面可能漏检。";return;}
+                previewPlayer?.SetPause(true);Seek(Math.Min(b,masks[0].Start+.55));
+                var panel=new StackPanel();
+                panel.Children.Add(new TextBlock{Text="已定位到首处附近。仅检测位置，不读取内容。选择需要遮挡的位置，添加后可逐层调整或撤销。抽查可能遗漏，请逐段复核。",TextWrapping=TextWrapping.Wrap});
+                var boxes=masks.Select(m=>new CheckBox{Margin=new Thickness(0,6,0,0),IsChecked=true,
+                    Content=$"{Stamp(m.Start)} – {Stamp(m.End)}   左 {m.X:P0}   上 {m.Y:P0}"}).ToArray();
+                foreach(var item in boxes)panel.Children.Add(item);
+                if(!EditorDialog("疑似二维码",panel,"添加马赛克")||session!=editSession||id!=revision||a!=left||b!=right||projectBusy||exporting)return;
+                var chosen=masks.Where((m,i)=>boxes[i].IsChecked==true).ToArray();
+                if(chosen.Length==0)return;
+                if(chosen.Length+LayerList.Items.Count>200){ClipHint.Text="图层数量将超过 200，请分段检查。";return;}
+                Checkpoint();
+                foreach(var m in chosen){Layers.Add(m);LayerList.Items.Add(m);}
+                LayerList.SelectedItem=chosen[0];Seek(Math.Min(b,chosen[0].Start+.55));Checkpoint();
+                ClipHint.Text=$"已添加 {chosen.Length} 层马赛克，请核对范围和时长。";
+            }catch(Exception ex){
+                var reason=job.IsCancellationRequested?"已取消二维码检查":ex is InvalidOperationException||ex is System.IO.InvalidDataException?
+                    ex.Message:"二维码检查未完成，请检查本地运行环境和视频。";
+                board.End(reason);
+                if(session==editSession)ClipHint.Text=reason;
+            }finally{scanningQr=null;}
+        }
+        void PrivacyCheck(){
+            if(!CommitOpenCue()||source.Duration<=0)return;
+            var hits=Transcript(false).Select(row=>(row.time,row.end,kind:TimelineInput.Privacy(row.line)))
+                .Where(row=>row.kind!="").ToArray();
+            if(hits.Length==0){ClipHint.Text="已有字幕和对白中未发现明显号码或邮箱。请另行检查画面和弹幕。";return;}
+            var panel=new StackPanel();
+            panel.Children.Add(new TextBlock{Text=$"发现 {hits.Length} 处疑似信息，选择后定位到原片核对。仅检查已有字幕和对白，不扫描画面或弹幕。遮挡原画请添加马赛克，新增字幕请直接修改文字。",TextWrapping=TextWrapping.Wrap});
+            var list=new ListBox{ItemsSource=hits.Select(x=>Stamp(x.time)+"    "+x.kind).ToArray(),SelectedIndex=0,MaxHeight=260};
+            list.SetResourceReference(BackgroundProperty,"MacCardBrush");list.SetResourceReference(ForegroundProperty,"MacTextPrimaryBrush");
+            panel.Children.Add(list);var session=editSession;
+            if(EditorDialog("字幕隐私检查",panel,"定位核对")&&list.SelectedIndex>=0&&session==editSession){
+                previewPlayer?.SetPause(true);Seek(hits[list.SelectedIndex].time);
+            }
+        }
+        void CutByLines(object sender,RoutedEventArgs e)=>SelectLines();
+        void SelectLines(){
+            if(exporting||projectBusy||!CommitOpenCue()||editSession==null)return;
+            if(songEdit!=null){ClipHint.Text="请在普通时间轴内使用对白剪辑。";return;}
+            var rows=Transcript();
+            if(rows.Count==0){ClipHint.Text="先生成或导入对白字幕。";return;}
+            var session=editSession;var id=revision;
+            var panel=new DockPanel{Margin=new Thickness(15)};
+            var w=Sheet("按台词剪辑 · Ctrl 多选，Shift 连选",panel);
+            var buttons=new WrapPanel();DockPanel.SetDock(buttons,Dock.Bottom);panel.Children.Add(buttons);
+            var search=new TextBox{ToolTip="输入关键词，按回车跳到下一句",MinHeight=28,Margin=new Thickness(0,4,0,6)};
+            DockPanel.SetDock(search,Dock.Top);panel.Children.Add(search);
+            var list=new ListBox{SelectionMode=SelectionMode.Extended,ItemsSource=rows.Select(r=>FineTime(r.time)+"    "+r.line).ToArray()};
+            list.SetResourceReference(BackgroundProperty,"MacControlBrush");list.SetResourceReference(ForegroundProperty,"MacTextPrimaryBrush");
+            panel.Children.Add(list);
+            var info=new TextBlock{VerticalAlignment=VerticalAlignment.Center};
+            int index=-1;
+            search.KeyDown+=(_,e)=>{
+                if(e.Key!=System.Windows.Input.Key.Enter)return;
+                e.Handled=true;
+                for(int n=1;n<=rows.Count;n++){
+                    int i=(index+n)%rows.Count;
+                    if(rows[i].line.IndexOf(search.Text.Trim(),StringComparison.OrdinalIgnoreCase)<0)continue;
+                    index=i;list.ScrollIntoView(list.Items[i]);
+                    if(!list.SelectedItems.Contains(list.Items[i]))list.SelectedItems.Add(list.Items[i]);
+                    return;
+                }
+                info.Text="没有找到这句";
+            };
+            var result=new List<Segment>();
+            list.SelectionChanged+=(_,__)=>{
+                var set=new HashSet<object>(list.SelectedItems.Cast<object>());
+                var pairs=rows.Where((r,i)=>set.Contains(list.Items[i])).SelectMany(r=>new[]{r.time,r.end}).ToArray();
+                double[] merged=HighlightSelection.MergeSpeech(pairs,source.Duration,.35);
+                result.Clear();
+                var existing=Segments.Items.Cast<Segment>().ToArray();
+                for(int i=0;i<merged.Length;i+=2){
+                    if(existing.Any(x=>x.Start<merged[i+1]&&x.End>merged[i]))continue;
+                    result.Add(new Segment{Start=merged[i],End=merged[i+1]});
+                }
+                info.Text=$"已选 {set.Count} 句，跳过重叠后 {result.Count} 段 · {Stamp(result.Sum(x=>x.End-x.Start))}";
+            };
+            SheetButton(buttons,"加入片段",()=>{if(result.Count>0&&result.Count+Segments.Items.Count<=500)w.DialogResult=true;else info.Text="请选择新台词，列表最多 500 段。";});
+            SheetButton(buttons,"清空选择",()=>list.UnselectAll());buttons.Children.Add(info);
+            if(w.ShowDialog()!=true||id!=revision||session!=editSession||exporting)return;
+            AppendRanges(result);ClipHint.Text="每句前后保留 0.35 秒，连续对白已合并。可连播检查或 Ctrl+Z 撤销。";
+        }
+        void SelectSpeakerCuts(){
+            if(exporting||projectBusy||!CommitOpenCue()||editSession==null)return;
+            var session=editSession;var id=revision;
+            var voices=new Dictionary<string,List<double>>();
+            foreach(ClipLayer layer in LayerList.Items){
+                if(layer.Book==null)continue;
+                foreach(var cue in layer.Book.Lines){
+                    var name=cue.Speaker?.Trim();
+                    if(string.IsNullOrEmpty(name))continue;
+                    if(!voices.TryGetValue(name!,out var pair))voices.Add(name!,pair=new List<double>());
+                    pair.Add(layer.Start+cue.Start);
+                    pair.Add(Math.Min(layer.End>0?layer.End:source.Duration,layer.Start+cue.End));
+                }
+            }
+            if(voices.Count==0){ClipHint.Text="请先导入或识别带说话人的字幕，也可以在字幕表里填写说话人。";return;}
+            var panel=new StackPanel();
+            var picker=new ComboBox{ItemsSource=voices.Keys.OrderBy(k=>k).ToArray(),SelectedIndex=0};
+            var margin=new Slider{Minimum=.25,Maximum=3,Value=.5,TickFrequency=.25,IsSnapToTickEnabled=true,Margin=new Thickness(0,12,0,8)};
+            var summary=new TextBlock{TextWrapping=TextWrapping.Wrap};
+            panel.Children.Add(picker);panel.Children.Add(margin);panel.Children.Add(summary);
+            var existing=Segments.Items.Cast<Segment>().ToArray();
+            var result=new List<Segment>();
+            void Update(){
+                result.Clear();
+                if(!(picker.SelectedItem is string key))return;
+                var ranges=HighlightSelection.MergeSpeech(voices[key].ToArray(),source.Duration,margin.Value);
+                for(int k=0;k<ranges.Length;k+=2){
+                    var part=new Segment{Start=ranges[k],End=ranges[k+1]};
+                    if(!existing.Any(old=>old.Start<part.End&&part.Start<old.End))result.Add(part);
+                }
+                summary.Text=$"每侧保留 {margin.Value:0.##} 秒。合并连续发言后可加入 {result.Count} 段，约 {Stamp(result.Sum(s=>s.End-s.Start))}。已跳过与原列表重叠的片段。请连播核对说话人和切点。";
+            }
+            picker.SelectionChanged+=(_,__)=>Update();margin.ValueChanged+=(_,__)=>Update();Update();
+            if(!EditorDialog("按说话人选段",panel,"加入片段")||session!=editSession||id!=revision||exporting)return;
+            if(result.Count==0||result.Count+existing.Length>500){ClipHint.Text=result.Count==0?"没有可追加的发言。":"超过 500 段，请增加前后留白合并连续发言。";return;}
+            AppendRanges(result);ClipHint.Text=$"已加入 {result.Count} 段，可连播检查，Ctrl+Z 撤销。";
+        }
+
+        void BuildHighlights(object sender,RoutedEventArgs e){
+            if(exporting||projectBusy||!CommitOpenCue()||editSession==null)return;
+            var session=editSession;var id=revision;
+            var entries=Highlights().Take(30).ToArray();
+            if(entries.Length==0){FindStatus.Text="没有符合当前分类的精华。请先加标记或识别对白。";return;}
+            var panel=new StackPanel();
+            panel.Children.Add(new TextBlock{Text="按推荐顺序列出。加入时按时间排序，合并重叠部分。保留已有片段。",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,10)});
+            var skip=entries.Select(x=>HighlightSelection.Intermission(x.Reason)).ToArray();
+            int count=0;
+            var choices=entries.Select((x,i)=>new CheckBox{IsChecked=!skip[i]&&count++<5,Margin=new Thickness(0,4,0,4),
+                Content=new TextBlock{Text=(skip[i]?"疑似等待 · ":"")+x.Title+"\n"+x.Detail,TextWrapping=TextWrapping.Wrap,MaxWidth=324}}).ToArray();
+            if(skip.Any(v=>v)){
+                var show=new CheckBox{Content="显示疑似等待或离开片段（默认不选）"};
+                panel.Children.Add(show);
+                void Filter(){
+                    for(int i=0;i<choices.Length;i++)if(skip[i]){
+                        choices[i].Visibility=show.IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+                        if(show.IsChecked!=true)choices[i].IsChecked=false;
+                    }
+                }
+                show.Click+=(_,__)=>Filter();Filter();
+            }
+            foreach(var item in choices)panel.Children.Add(item);
+            if(!EditorDialog("挑选精华片段",panel,"加入片段")||editSession!=session||revision!=id||exporting)return;
+            var existing=Segments.Items.Cast<Segment>().ToArray();
+            var result=new List<Segment>();int skipped=0;
+            foreach(var x in entries.Where((entry,i)=>choices[i].IsChecked==true).OrderBy(x=>x.From)){
+                if(existing.Any(old=>x.From<old.End&&x.Until>old.Start)){skipped++;continue;}
+                if(result.Count>0&&result.Last().End>=x.From)result.Last().End=Math.Max(result.Last().End,x.Until);
+                else result.Add(new Segment{Start=x.From,End=x.Until});
+            }
+            if(result.Count+existing.Length>500){FindStatus.Text="加入后会超过 500 段，请减少勾选。";return;}
+            if(result.Count>0)AppendRanges(result);
+            FindStatus.Text=$"加入 {result.Count} 段，跳过与已有片段重叠的 {skipped} 项。";
         }
         static List<Segment> KeepAudible(double from,double to,IEnumerable<Suggestion> gaps){
             var keep=new List<Segment>();

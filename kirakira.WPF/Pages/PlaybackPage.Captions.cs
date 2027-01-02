@@ -21,7 +21,7 @@ namespace kirakira.WPF.Pages
         int cueIndex=-1;
         bool cueBusy,cueDirty,wordsLoaded;
         CancellationTokenSource? captionJob;
-        static string CorrectionsFile=>Path.Combine(Path.GetDirectoryName(SettingsFile)!,"clip-dictionary.txt");
+        string CorrectionsFile=>Path.Combine(WorkingLibrary,"clip-dictionary.txt");
 
         void OpenCaptions(object sender,RoutedEventArgs e){
             if(exporting||editSession==null||source.Duration<=0){ClipHint.Text="请先打开视频。";return;}
@@ -411,7 +411,7 @@ namespace kirakira.WPF.Pages
             if(book.Lines.Any(row=>row!=c&&row.Start<c.End&&row.End>c.Start))warnings.Add("与另一句时间重叠");
             if(WithComments.IsChecked==true&&ComposedChat&&top<ChatArea.Value/100)warnings.Add("可能压到弹幕");
             foreach(var other in LayerList.Items.Cast<ClipLayer>()){
-                if(layer==other||other.Zoom||other.Sound||other.Start>=b||other.End>0&&other.End<=a)continue;
+                if(!other.Included||layer==other||other.Zoom||other.Sound||other.Start>=b||other.End>0&&other.End<=a)continue;
                 if(other.Caption){
                     if(Math.Abs(layer.Y-other.Y)<.09&&(other.Book==null||other.Book.Lines.Any(r=>other.Start+r.Start<b&&other.Start+r.End>a)))
                         warnings.Add("附近有其他字幕");
@@ -467,12 +467,15 @@ namespace kirakira.WPF.Pages
         }
 
         ClipLayer[] OutputLayers(){
-            var layers=Layers.Snapshot();
-            var options=new ClipLayer{FileName=":mix:",OriginalGain=OriginalVolume.Value/100,OriginalDelayMs=originalDelayMs,Vertical=Portrait.IsChecked==true,Follow=Portrait.IsChecked==true&&FollowPortrait.IsChecked==true,Camera=UsingCamera?cameraPath:null,SpeechBoost=BoostSpeech.IsChecked==true,LevelMix=LevelAudio.IsChecked==true};
+            var layers=ClipLayer.ActiveLayers(Layers.Snapshot());
+            var options=new ClipLayer{FileName=":mix:",Channel=SourceChannel.SelectedIndex,Duck=DuckMusic.IsChecked==true,OriginalGain=OriginalVolume.Value/100,OriginalDelayMs=originalDelayMs,Vertical=Portrait.IsChecked==true,Follow=Portrait.IsChecked==true&&FollowPortrait.IsChecked==true,Camera=UsingCamera?cameraPath:null,SpeechBoost=BoostSpeech.IsChecked==true,LevelMix=LevelAudio.IsChecked==true};
             return options.Processing?layers.Concat(new[]{options}).ToArray():layers;
         }
         CancellationTokenSource? audioSample;
         void StopAudioSample()=>audioSample?.Cancel();
+        void ChannelChange(object sender,SelectionChangedEventArgs e){
+            if(IsLoaded&&editSession!=null)AudioChange(sender,e);
+        }
         void AudioChange(object sender,RoutedEventArgs e){StopAudioSample();Checkpoint();}
         static async Task MakeSample(string path,string wav,double start,double end,ClipLayer[] layers,CancellationToken ct){
             var original=MediaProbe.Probe(path);

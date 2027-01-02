@@ -86,6 +86,15 @@ namespace kirakira.WPF.Pages {
                 title.Text=selected?.Fields.Title??"";tags.Text=selected?.Fields.Tags??"";desc.Text=selected?.Fields.Desc??"";
             };Reload();
             var actions=new WrapPanel();panel.Children.Add(actions);
+            var example=Box("预览用标题或歌名",80);example.Text="直播精彩片段";
+            var preview=Label("");panel.Children.Add(preview);
+            void Preview(){
+                var nick=string.IsNullOrWhiteSpace(host.Text)?"主播":host.Text;
+                string Value(TextBox box,string fallback)=>string.IsNullOrWhiteSpace(box.Text)?fallback:PostingDesk.Expand(box.Text,nick,example.Text);
+                preview.Text="文案预览 · "+Value(title,example.Text)+"\\n"+Value(tags,"沿用原标签")+"\\n"+Value(desc,"沿用原简介");
+            }
+            foreach(var field in new[]{host,title,tags,desc,example})field.TextChanged+=(_,__)=>Preview();
+            Preview();
             Add(actions,"保存模板",()=>{
                 if(UserSessionStore.Load()?.Uid!=uid)throw new InvalidDataException("登录账号已切换");
                 var item=new PostingDesk.Item{Name=host.Text,Kind=(string)type.SelectedItem,Fields=new UploadOverrides{Title=title.Text,Tags=tags.Text,Desc=desc.Text}};
@@ -98,6 +107,52 @@ namespace kirakira.WPF.Pages {
             }});
             dialog.ShowDialog();
         }
+        static void SortQueue(Window owner){
+            var queue=BiliUploadQueue.Instance;
+            var body=new DockPanel{Margin=new Thickness(16)};
+            var dialog=Dialog(owner,"上传顺序",body,590,440);
+            var hint=Label("拖动调整等待中的上传任务，正在传输的文件不受影响。预约时间和自动处理时段仍然有效。");
+            DockPanel.SetDock(hint,Dock.Top);body.Children.Add(hint);
+            var list=new ListBox{AllowDrop=true};body.Children.Add(list);
+            void Reload(){
+                var jobs=queue.WaitingList();list.ItemsSource=jobs;
+                if(jobs.Length==0)hint.Text="当前没有等待中的自动上传任务。";
+            }
+            BiliUploadQueue.Slot Item(object source)=>source is DependencyObject obj?
+                (ItemsControl.ContainerFromElement(list,obj) as ListBoxItem)?.DataContext as BiliUploadQueue.Slot:null;
+            BiliUploadQueue.Slot active=null;
+            Point start=default;
+            list.PreviewMouseLeftButtonDown+=(_,e)=>{start=e.GetPosition(list);active=Item(e.OriginalSource);};
+            list.PreviewMouseMove+=(_,e)=>{
+                if(active==null||e.LeftButton!=System.Windows.Input.MouseButtonState.Pressed||Math.Abs(e.GetPosition(list).Y-start.Y)<6)return;
+                var moving=active;active=null;DragDrop.DoDragDrop(list,new DataObject(typeof(BiliUploadQueue.Slot),moving),DragDropEffects.Move);
+            };
+            list.Drop+=(_,e)=>{
+                var target=Item(e.OriginalSource);
+                if(target!=null&&e.Data.GetData(typeof(BiliUploadQueue.Slot)) is BiliUploadQueue.Slot row){
+                    hint.Text=queue.Reorder(row,target)?"已调整本次队列顺序。":"任务已变化，请重新拖动。";Reload();
+                }
+            };
+            Reload();dialog.ShowDialog();
+        }
+        static async Task CalendarView(Window owner,long uid){
+            var records=await Task.Run(()=>PlaybackPage.ScheduleFor(uid));
+            if(!owner.IsVisible||UserSessionStore.Load()?.Uid!=uid)return;
+            var panel=new DockPanel{Margin=new Thickness(16)};
+            var tip=Label("本机定时记录，重启后需在定时队列重新确认。");
+            DockPanel.SetDock(tip,Dock.Top);panel.Children.Add(tip);
+            var date=new Calendar{SelectedDate=records.Length>0?records[0].when.Date:DateTime.Today,Margin=new Thickness(0,0,12,0)};
+            date.DisplayDate=date.SelectedDate.Value;
+            DockPanel.SetDock(date,Dock.Left);panel.Children.Add(date);
+            var list=new ListBox();panel.Children.Add(list);
+            void ShowDate(){
+                var rows=records.Where(x=>x.when.Date==date.SelectedDate).Select(x=>x.when.ToString("HH:mm")+"  "+x.title).ToArray();
+                list.ItemsSource=rows.Length>0?rows:new[]{"这一天没有预约。"};
+            }
+            date.SelectedDatesChanged+=(_,__)=>ShowDate();ShowDate();
+            Dialog(owner,"定时投稿日历",panel,640,380).ShowDialog();
+        }
+
         sealed class Entry{
             public string State{get;set;}
             public string Text{get;set;}
@@ -197,6 +252,8 @@ namespace kirakira.WPF.Pages {
             }
             tabs.SelectionChanged+=(_,__)=>Filter();search.TextChanged+=(_,__)=>Filter();
             Add(bar,"刷新",()=>{nextLogin=DateTime.MinValue;_=Refresh();});Add(bar,"投稿模板",()=>Templates(window,uid));
+            Add(bar,"上传顺序",()=>SortQueue(window));
+            Add(bar,"投稿日历",async ()=>{try{await CalendarView(window,uid);}catch{Prompt(window,"读取定时记录失败");}});
             Add(bar,"定时队列",async ()=>{try{await PlaybackPage.ReviewQueue(window);await Refresh();}catch(Exception ex){if(window.IsVisible)Prompt(window,ex.Message);}});
             var open=Add(foot,"打开所选",()=>{
                 if(!(list.SelectedItem is Entry entry))return;
@@ -230,7 +287,18 @@ namespace kirakira.WPF.Pages {
             }
             list.SelectionChanged+=(_,__)=>UpdateActions();UpdateActions();
             Add(foot,"去创作中心核对",()=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://member.bilibili.com/platform/upload-manager/article"){UseShellExecute=true}));
-            timer.Tick+=async (_,__)=>await Refresh();window.Closed+=(_,__)=>timer.Stop();
+            DateTime checkAgain=DateTime.MinValue;
+            timer.Tick+=async (_,__)=>{
+                await Refresh();
+                if(!window.IsVisible||checking||busy||DateTime.UtcNow<checkAgain)return;
+                checkAgain=DateTime.UtcNow.AddMinutes(1);
+                var review=entries.FirstOrDefault(x=>x.CanCheck&&x.Receipt!=null&&!x.Receipt.Checked&&
+                    x.State=="审核中 / 待复核"&&x.Receipt.LastCheck<DateTime.UtcNow.AddMinutes(-15));
+                if(review==null)return;
+                try{checking=true;UpdateActions();await UploadHistoryStore.CheckOne(review.Receipt);}
+                catch(Exception){login.Text="后台复核暂不可用，可手动到创作中心核对。";}
+                finally{checking=false;UpdateActions();}
+            };window.Closed+=(_,__)=>timer.Stop();
             window.Loaded+=async (_,__)=>{
                 timer.Start();await Refresh();
 

@@ -15,6 +15,19 @@ namespace kirakira.WPF.Services
         static readonly SemaphoreSlim Gate = new SemaphoreSlim(1,1);
         static bool Present(string path) => File.Exists(path) && new FileInfo(path).Length > 0;
 
+        // Only defer failed automatic scans. A changed input or an explicit
+        // repair is eligible immediately. Never move or remove a failed source.
+        static readonly Dictionary<string,(string stamp,DateTime until)> failed =
+            new Dictionary<string,(string,DateTime)>(StringComparer.OrdinalIgnoreCase);
+        static string InputStamp(string path)
+        {
+            string Stamp(string name){
+                var file=new FileInfo(name);
+                return file.Exists?file.Length+"-"+file.LastWriteTimeUtc.Ticks:"-";
+            }
+            return Stamp(path)+"/"+Stamp(Path.ChangeExtension(path,".xml"))+"/"+Stamp(Path.ChangeExtension(path,".mp4"));
+        }
+
         internal static bool IsFixedPart(string path) => System.Text.RegularExpressions.Regex.IsMatch(
             Path.GetFileName(path), @"\.fix_p[0-9]{3,}\.flv$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
@@ -23,11 +36,27 @@ namespace kirakira.WPF.Services
         internal static async Task<IReadOnlyList<string>> Scan(string roomDirectory, bool subtitles)
         {
             var ready = new List<string>();
+            var attempted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             async Task Repair(string path)
             {
+                if (!attempted.Add(path)) return;
+                var stamp=InputStamp(path);
+                lock(failed){
+                    if(failed.TryGetValue(path,out var retry)&&retry.stamp==stamp&&retry.until>DateTime.UtcNow)return;
+                    failed.Remove(path);
+                }
                 var mp4 = Path.ChangeExtension(path, ".mp4");
                 var existed = Present(mp4);
                 await Prepare(path, subtitles).ConfigureAwait(false);
+                if (!Present(mp4) || (subtitles && Present(Path.ChangeExtension(path,".xml")) && !Present(Path.ChangeExtension(path,".ass"))))
+                {
+                    var after=InputStamp(path);
+                    lock(failed){
+                        if(failed.Count>=512)failed.Clear();
+                        failed[path]=(after,DateTime.UtcNow.AddMinutes(30));
+                    }
+                    UploadHistoryStore.Record(path,r=>r.Remux=Present(mp4)?"弹幕转换失败，等待重试":"转封装失败，等待重试");
+                }
                 // Only our own validated, atomically moved MP4 can skip the settling delay.
                 if (!existed && Present(mp4)) ready.Add(mp4);
             }
@@ -40,32 +69,40 @@ namespace kirakira.WPF.Services
                     var recordings = files.Where(p=>!IsFixedPart(p)).ToArray();
                     foreach(var path in files)
                     {
-                        if(recordings.Length!=1 && !IsFixedPart(path) && Path.GetFileName(path).IndexOf("-merged-",StringComparison.OrdinalIgnoreCase)<0)continue;
-                        if(!IsFixedPart(path) && !File.Exists(Path.ChangeExtension(path,".xml")) &&
-                            Path.GetFileName(path).IndexOf("-merged-",StringComparison.OrdinalIgnoreCase)<0 &&
-                            !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path),@"20\d{6}-\d{6}"))continue;
-                        var stamp=File.GetLastWriteTime(path);
-                        if(stamp>DateTime.Now.AddMinutes(-1) || Present(Path.ChangeExtension(path,".mp4")))continue;
-                        using(var video=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))
-                            if(video.Length>0)await Repair(path).ConfigureAwait(false);
+                        try
+                        {
+                            if(recordings.Length!=1 && !IsFixedPart(path) && Path.GetFileName(path).IndexOf("-merged-",StringComparison.OrdinalIgnoreCase)<0)continue;
+                            if(!IsFixedPart(path) && !File.Exists(Path.ChangeExtension(path,".xml")) &&
+                                Path.GetFileName(path).IndexOf("-merged-",StringComparison.OrdinalIgnoreCase)<0 &&
+                                !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(path),@"20\d{6}-\d{6}"))continue;
+                            var stamp=File.GetLastWriteTime(path);
+                            if(stamp>DateTime.Now.AddMinutes(-1) || Present(Path.ChangeExtension(path,".mp4")))continue;
+                            using(var video=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+                                if(video.Length>0)await Repair(path).ConfigureAwait(false);
+                        }
+                        catch(Exception ex){Log.Warning(ex,"跳过当前录播文件，继续检查其他文件 {File}",path);}
                     }
                     if(recordings.Length>1)continue;
                     foreach(var xml in Directory.GetFiles(folder,"*.xml"))
                     {
-                        if(CompressRecoveryService.IsTemporary(xml))continue;
-                        var flv=Path.ChangeExtension(xml,".flv");
-                        var mp4=Path.ChangeExtension(xml,".mp4");
-                        if(File.Exists(flv) && !Present(mp4) && (IsFixedPart(flv) || Path.GetFileName(flv).IndexOf("-merged-",StringComparison.OrdinalIgnoreCase)>=0))continue;
-                        var source=File.Exists(flv)?flv:mp4;
-                        if(!File.Exists(source) || (Present(mp4) && (!subtitles || Present(Path.ChangeExtension(xml,".ass")))))continue;
-                        var stamp=File.GetLastWriteTime(source);
-                        if(stamp>DateTime.Now.AddMinutes(-1) || File.GetLastWriteTime(xml)>DateTime.Now.AddMinutes(-1))continue;
-                        using(var video=File.Open(source,FileMode.Open,FileAccess.Read,FileShare.Read))
-                        using(var chat=File.Open(xml,FileMode.Open,FileAccess.Read,FileShare.Read))
+                        try
                         {
-                            if(video.Length==0 || chat.Length==0)continue;
-                            await Repair(flv).ConfigureAwait(false);
+                            if(CompressRecoveryService.IsTemporary(xml))continue;
+                            var flv=Path.ChangeExtension(xml,".flv");
+                            var mp4=Path.ChangeExtension(xml,".mp4");
+                            if(File.Exists(flv) && !Present(mp4) && (IsFixedPart(flv) || Path.GetFileName(flv).IndexOf("-merged-",StringComparison.OrdinalIgnoreCase)>=0))continue;
+                            var source=File.Exists(flv)?flv:mp4;
+                            if(!File.Exists(source) || (Present(mp4) && (!subtitles || Present(Path.ChangeExtension(xml,".ass")))))continue;
+                            var stamp=File.GetLastWriteTime(source);
+                            if(stamp>DateTime.Now.AddMinutes(-1) || File.GetLastWriteTime(xml)>DateTime.Now.AddMinutes(-1))continue;
+                            using(var video=File.Open(source,FileMode.Open,FileAccess.Read,FileShare.Read))
+                            using(var chat=File.Open(xml,FileMode.Open,FileAccess.Read,FileShare.Read))
+                            {
+                                if(video.Length==0 || chat.Length==0)continue;
+                                await Repair(flv).ConfigureAwait(false);
+                            }
                         }
+                        catch(Exception ex){Log.Warning(ex,"跳过当前录播文件，继续检查其他文件 {File}",xml);}
                     }
                 }
                 catch(Exception ex){Log.Warning(ex,"录播补处理失败 {Folder}",folder);}
@@ -82,6 +119,7 @@ namespace kirakira.WPF.Services
                 if(Present(flv)||Present(mp4))UploadHistoryStore.Record(flv,r=>r.Recording=IsFixedPart(flv)?"已修复分段":"已有录播");
                 if(File.Exists(flv) && !Present(mp4))
                     await Produce(mp4,async temp=>{
+                        if(!WorkCapacity.Available(temp,new FileInfo(flv).Length))throw new IOException("转封装空间不足，已保留录像");
                         var mini=Path.Combine(AppContext.BaseDirectory,"lib","miniffmpeg");
                         foreach(var exe in new[]{mini,VideoCompressService.FfmpegPath,mini})
                         {

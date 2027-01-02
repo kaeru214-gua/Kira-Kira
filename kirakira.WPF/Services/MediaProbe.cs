@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 
 #nullable enable
@@ -10,6 +11,7 @@ namespace kirakira.WPF.Services
     /// <summary>媒体文件信息（通过 FFmpeg -i 解析）。</summary>
     public sealed class MediaInfo
     {
+        internal MediaInfo Copy()=>(MediaInfo)MemberwiseClone();
         public string Format { get; set; } = "";
         public double DurationSec { get; set; }
         public long SizeBytes { get; set; }
@@ -56,7 +58,41 @@ namespace kirakira.WPF.Services
 
     public static class MediaProbe
     {
+        // Only cache stable local files. A writer or a new timestamp invalidates the result.
+        static readonly System.Collections.Generic.Dictionary<string,(long size,long ticks,MediaInfo info)> known
+            = new(StringComparer.OrdinalIgnoreCase);
+        // Stripes avoid starting several FFmpeg readers for the same large source.
+        static readonly object[] readers=System.Linq.Enumerable.Range(0,16).Select(_=>new object()).ToArray();
+        internal static void ClearCache(){lock(known)known.Clear();}
         public static MediaInfo? Probe(string path)
+        {
+            if(string.IsNullOrWhiteSpace(path))return null;
+            lock(readers[StringComparer.OrdinalIgnoreCase.GetHashCode(path)&15])return ProbeOnce(path);
+        }
+        static MediaInfo? ProbeOnce(string path)
+        {
+            try{
+                var f=new FileInfo(path);
+                if(!f.Exists)return null;
+                long size=f.Length,ticks=f.LastWriteTimeUtc.Ticks;
+                if(size==0||DateTime.UtcNow-f.LastWriteTimeUtc<TimeSpan.FromSeconds(5))return Read(path);
+                lock(known)if(known.TryGetValue(f.FullName,out var item)&&item.size==size&&item.ticks==ticks)
+                    return item.info.Copy();
+                var info=Read(path);
+                f.Refresh();
+                if(info!=null&&info.DurationSec>0&&f.Exists&&f.Length==size&&f.LastWriteTimeUtc.Ticks==ticks){
+                    lock(known){
+                        if(known.Count>=128&&!known.ContainsKey(f.FullName))known.Remove(System.Linq.Enumerable.First(known.Keys));
+                        known[f.FullName]=(size,ticks,info.Copy());
+                    }
+                }
+                return info;
+            }catch(IOException){return null;}
+            catch(UnauthorizedAccessException){return null;}
+            catch(ArgumentException){return null;}
+            catch(NotSupportedException){return null;}
+        }
+        static MediaInfo? Read(string path)
         {
             try
             {

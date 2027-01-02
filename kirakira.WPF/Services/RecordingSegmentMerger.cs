@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using CliWrap;
+using CliWrap.Buffered;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -25,6 +27,13 @@ namespace kirakira.WPF.Services
             public DateTime Open { get; set; }
             public DateTime Close { get; set; }
             public double Duration { get; set; }
+            public long Length,Modified;
+            public long ChatLength=-1,ChatModified;
+            public bool ChatUnchanged(){
+                var xml=new FileInfo(DanmakuPath);
+                return xml.Exists?xml.Length==ChatLength&&xml.LastWriteTimeUtc.Ticks==ChatModified:ChatLength<0;
+            }
+            public double Offset;
             public string DanmakuPath => System.IO.Path.ChangeExtension(this.Path, ".xml");
         }
 
@@ -40,6 +49,22 @@ namespace kirakira.WPF.Services
         private static readonly ILogger Logger = Log.ForContext(typeof(RecordingSegmentMerger));
         private static readonly Dictionary<string, Batch> Batches = new(StringComparer.OrdinalIgnoreCase);
         private static readonly object Gate = new();
+        static readonly Dictionary<string,(long bytes,long ticks,double duration)> durationCache=new(StringComparer.OrdinalIgnoreCase);
+        static double ClosedDuration(string path){
+            var f=new FileInfo(path);
+            if(durationCache.TryGetValue(path,out var item)&&item.bytes==f.Length&&item.ticks==f.LastWriteTimeUtc.Ticks)return item.duration;
+            double duration=GetFlvDurationSeconds(path);
+            if(durationCache.Count>=512)durationCache.Clear();
+            durationCache[path]=(f.Length,f.LastWriteTimeUtc.Ticks,duration);
+            return duration;
+        }
+        private static readonly SemaphoreSlim MergeGate = new(1,1);
+        private static bool Waiting(string folder){
+            lock(Gate)return Batches.Values.Any(x=>StringComparer.OrdinalIgnoreCase.Equals(x.OutputDirectory,folder));
+        }
+        internal static bool SameSession(DateTime open,DateTime close,double seconds,DateTime next)
+            => next - (seconds>0 && close<=open ? open.AddSeconds(seconds) : close) <= TimeSpan.FromMinutes(15);
+
 
         public sealed class ExistingMergeResult
         {
@@ -55,6 +80,13 @@ namespace kirakira.WPF.Services
         public static async Task<IReadOnlyList<ExistingMergeResult>> MergeExistingRecentAsync(
             string root, TimeSpan maxAge, Func<string, bool>? skipRoom = null)
         {
+            await MergeGate.WaitAsync().ConfigureAwait(false);
+            try{return await ScanClosed(root,maxAge,skipRoom).ConfigureAwait(false);}
+            finally{MergeGate.Release();}
+        }
+
+        private static async Task<IReadOnlyList<ExistingMergeResult>> ScanClosed(string root,TimeSpan maxAge,Func<string,bool>? skipRoom)
+        {
             var results = new List<ExistingMergeResult>();
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) return results;
             var cutoff = maxAge == TimeSpan.MaxValue ? DateTime.MinValue : DateTime.Now - maxAge;
@@ -62,12 +94,13 @@ namespace kirakira.WPF.Services
             {
                 try
                 {
-                    if (!RecordingArchive.Room(streamerDir, out _) || skipRoom?.Invoke(streamerDir) == true || Directory.GetLastWriteTime(streamerDir) < cutoff) continue;
+                    if (!RecordingArchive.Room(streamerDir, out _) || skipRoom?.Invoke(streamerDir) == true) continue;
                     foreach (var titleDir in Directory.EnumerateDirectories(streamerDir))
                     {
-                        if (!RecordingArchive.Session(titleDir) || Directory.GetLastWriteTime(titleDir) < cutoff) continue;
+                        try{
+                        if (Waiting(titleDir) || !RecordingArchive.Session(titleDir) || Directory.GetLastWriteTime(titleDir) < cutoff) continue;
                         var files = Directory.EnumerateFiles(titleDir, "*.flv", SearchOption.TopDirectoryOnly)
-                            .Where(p => !RecordingRepair.IsFixedPart(p) && !CompressRecoveryService.IsTemporary(p))
+                            .Where(p => CompressRecoveryService.IsRecording(p) && !RecordingRepair.IsFixedPart(p))
                             .Where(p => Path.GetFileName(p).IndexOf("-merged-", StringComparison.OrdinalIgnoreCase) < 0)
                             .Select(p => new { Path = p, Open = ParseFileOpenTime(p) })
                             .Where(x => x.Open != null)
@@ -75,36 +108,30 @@ namespace kirakira.WPF.Services
                             .ToList();
                         // A merged recording with no remaining fragments needs no tag-by-tag rescan.
                         if (files.Count == 0) continue;
-                        var existingMerged = Directory.EnumerateFiles(titleDir, "*-merged-*.flv")
-                            .Where(p => !RecordingRepair.IsFixedPart(p) && !CompressRecoveryService.IsTemporary(p))
-                            .OrderByDescending(File.GetLastWriteTime)
-                            .FirstOrDefault();
-                        // Other sessions may share the same title. Their files are not redundant fragments.
-                        if (existingMerged != null) continue;
-                        if (files.Count < 2) continue;
-
+                        if (files.Count<2 || files.Any(x=>File.GetLastWriteTimeUtc(x.Path)>DateTime.UtcNow.AddMinutes(-2))) continue;
+                        var completed = Directory.EnumerateFiles(titleDir,"*-merged-*.flv")
+                            .Where(CompressRecoveryService.IsRecording).Select(p=>Path.GetFileNameWithoutExtension(p)).ToArray();
+                        // Ignore fragments that already belong to a merged session, but not later shows with the same title.
                         var segments = files.Select(x => new Segment
                         {
                             Path = x.Path,
                             Open = x.Open!.Value,
                             Close = x.Open!.Value,
-                            Duration = GetFlvDurationSeconds(x.Path),
+                            Duration = ClosedDuration(x.Path),
                         }).ToList();
 
                         foreach (var group in GroupSegments(segments))
                         {
-                            if (group.Count < 2) continue;
+                            if(completed.Any(name=>group.Any(f=>name.StartsWith(Path.GetFileNameWithoutExtension(f.Path)+"-merged-",StringComparison.OrdinalIgnoreCase))))continue;
+                            if (group.Count < 2 || Waiting(titleDir) || skipRoom?.Invoke(streamerDir)==true) continue;
+                            if(group.Any(s=>s.Duration<=0 || File.Exists(Path.ChangeExtension(s.Path,".mp4")) ||
+                                UploadHistoryStore.Confirmation(s.Path)!=null ||
+                                Directory.EnumerateFiles(titleDir).Any(p=>Path.GetFileName(p).StartsWith(Path.GetFileNameWithoutExtension(s.Path)+"【",StringComparison.OrdinalIgnoreCase))))continue;
                             var merged = Path.Combine(titleDir,
                                 Path.GetFileNameWithoutExtension(group[0].Path) + "-merged-" +
                                 DateTime.Now.ToString("HHmmss") + ".flv");
                             if (File.Exists(merged)) continue;
                             if (!await ConcatAsync(group, merged).ConfigureAwait(false)) continue;
-                            MergeDanmaku(group, merged);
-                            if (GetFlvDurationSeconds(merged) <= 0)
-                            {
-                                Logger.Warning("[合并] 合并结果校验失败，保留原分段：{Merged}", merged);
-                                continue;
-                            }
                             await DeleteOriginalSegments(group, merged).ConfigureAwait(false);
                             Logger.Information("[合并] 已补合并历史分段：{Merged}", merged);
                             results.Add(new ExistingMergeResult
@@ -114,6 +141,7 @@ namespace kirakira.WPF.Services
                                 Open = group[0].Open,
                             });
                         }
+                        }catch(Exception ex){Logger.Warning(ex,"无法处理该场录播，继续下一场 {Dir}",titleDir);}
                     }
                 }
                 catch (Exception ex)
@@ -194,7 +222,7 @@ namespace kirakira.WPF.Services
                             await Task.Delay(TimeSpan.FromSeconds(5), token);
                             if (batch.IsLive?.Invoke() != true) await Task.Delay(TimeSpan.FromSeconds(20), token);
                         }
-                        await FlushAsync(groupKey, process);
+                        await FlushAsync(groupKey, process, batch, token);
                     }
                     catch (OperationCanceledException) { }
                     catch (Exception ex) { Logger.Warning(ex, "自动合并录制分段失败"); }
@@ -202,7 +230,13 @@ namespace kirakira.WPF.Services
             }
         }
 
-        private static async Task FlushAsync(string groupKey, Func<string, Task>? process = null)
+        private static async Task FlushAsync(string groupKey, Func<string, Task>? process = null,Batch? expected=null,CancellationToken token=default)
+        {
+            await MergeGate.WaitAsync(token).ConfigureAwait(false);
+            try{await FlushLocked(groupKey,process,expected,token).ConfigureAwait(false);}
+            finally{MergeGate.Release();}
+        }
+        private static async Task FlushLocked(string groupKey, Func<string,Task>? process,Batch? expected,CancellationToken token)
         {
             List<Segment> segments;
             string directory;
@@ -210,6 +244,7 @@ namespace kirakira.WPF.Services
             lock (Gate)
             {
                 if (!Batches.TryGetValue(groupKey, out var batch)) return;
+                if(token.IsCancellationRequested || expected!=null&&expected!=batch)return;
                 Batches.Remove(groupKey);
                 directory = batch.OutputDirectory;
                 batchProcess = batch.Process;
@@ -231,14 +266,6 @@ namespace kirakira.WPF.Services
                     Path.GetFileNameWithoutExtension(group[0].Path) + "-merged-" + DateTime.Now.ToString("HHmmss") + ".flv");
                 if (await ConcatAsync(group, merged))
                 {
-                    MergeDanmaku(group, merged);
-                    if (GetFlvDurationSeconds(merged) <= 0)
-                    {
-                        Logger.Warning("[合并] 合并结果校验失败，保留原分段：{Merged}", merged);
-                        foreach (var segment in group)
-                            await process(segment.Path);
-                        continue;
-                    }
                     await DeleteOriginalSegments(group, merged).ConfigureAwait(false);
                     Logger.Information("录制分段已合并：{Merged}", merged);
                     await process(merged);
@@ -246,7 +273,7 @@ namespace kirakira.WPF.Services
                 else
                 {
                     foreach (var segment in group)
-                        await process(segment.Path);
+                        UploadHistoryStore.Record(segment.Path,r=>r.Quality="合并未通过，保留原片待检查");
                 }
             }
         }
@@ -268,50 +295,34 @@ namespace kirakira.WPF.Services
                 _ = Task.Run(() => FlushAsync(key));
         }
 
-        private static void MergeDanmaku(IReadOnlyList<Segment> segments, string mergedFlv)
+        internal static void MergeChat(string[] paths,double[] offsets,string target)
         {
-            try
-            {
-                var docs = segments
-                    .Select(s => (Segment: s, Path: s.DanmakuPath))
-                    .Where(x => File.Exists(x.Path))
-                    .ToList();
-                if (docs.Count == 0) return;
-
-                var outputPath = Path.ChangeExtension(mergedFlv, ".xml");
-                XDocument output = XDocument.Load(docs[0].Path);
-                var root = output.Root;
-                if (root == null) return;
-
-                double offset = 0;
-                for (var i = 0; i < docs.Count; i++)
-                {
-                    var doc = i == 0 ? output : XDocument.Load(docs[i].Path);
-                    var items = doc.Root?.Elements("d").ToList() ?? new List<XElement>();
-                    foreach (var item in items)
-                    {
-                        var p = item.Attribute("p")?.Value;
-                        if (p==null || string.IsNullOrWhiteSpace(p)) continue;
-                        var parts = p.Split(',');
-                        if (parts.Length == 0 ||
-                            !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var time))
-                            continue;
-                        parts[0] = (time + offset).ToString("0.000", CultureInfo.InvariantCulture);
-                        item.SetAttributeValue("p", string.Join(",", parts));
-                        if (i > 0) root.Add(new XElement(item));
+            if(paths.Length!=offsets.Length)throw new ArgumentException("分段时间数量不一致");
+            XDocument? result=null;
+            for(int i=0;i<paths.Length;i++){
+                if(!File.Exists(paths[i]))continue;
+                var doc=XDocument.Load(paths[i]);
+                var root=doc.Root??throw new InvalidDataException("弹幕 XML 不完整");
+                bool initial=result==null;
+                if(initial)result=doc;
+                foreach(var item in root.Elements().ToArray()){
+                    bool comment=item.Name.LocalName=="d";
+                    var stamp=item.Attribute(comment?"p":"ts");
+                    if(stamp==null){
+                        if(comment||item.Name.LocalName is "gift" or "sc" or "guard")throw new InvalidDataException("互动记录缺少时间");
+                        continue;
                     }
-
-                    offset += docs[i].Segment.Duration > 0
-                        ? docs[i].Segment.Duration
-                        : Math.Max(0, (docs[i].Segment.Close - docs[i].Segment.Open).TotalSeconds);
+                    var parts=comment?stamp.Value.Split(','):new[]{stamp.Value.Replace(',','.')};
+                    if(!double.TryParse(parts[0],NumberStyles.Float,CultureInfo.InvariantCulture,out double time)||double.IsNaN(time)||double.IsInfinity(time))
+                        throw new InvalidDataException("互动时间无效");
+                    parts[0]=(time+offsets[i]).ToString("0.000",CultureInfo.InvariantCulture);
+                    stamp.Value=string.Join(",",parts);
+                    if(!initial)result!.Root!.Add(new XElement(item));
                 }
-
-                output.Save(outputPath);
-                Logger.Information("弹幕分段已合并：{Xml}", outputPath);
             }
-            catch (Exception ex)
-            {
-                Logger.Warning(ex, "合并弹幕分段失败");
+            if(result!=null){
+                using var file=new FileStream(target,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+                result.Save(file);
             }
         }
 
@@ -331,9 +342,12 @@ namespace kirakira.WPF.Services
             var hasMergedXml = File.Exists(mergedXml) && new FileInfo(mergedXml).Length > 0;
             foreach (var segment in segments)
             {
-                foreach (var ext in new[] { ".flv", ".mp4", ".xml", ".ass" })
+                var original=new FileInfo(segment.Path);
+                if(!original.Exists||original.Length!=segment.Length||original.LastWriteTimeUtc.Ticks!=segment.Modified)continue;
+                // A pre-existing MP4 or manually edited ASS is not a validated merge input.
+                foreach (var ext in new[] { ".flv", ".xml" })
                 {
-                    if (ext == ".xml" && !hasMergedXml) continue;
+                    if (ext == ".xml" && (!hasMergedXml || !segment.ChatUnchanged())) continue;
                     var path = Path.ChangeExtension(segment.Path, ext);
                     if (string.Equals(path, mergedFlv, StringComparison.OrdinalIgnoreCase) ||
                         string.Equals(path, mergedXml, StringComparison.OrdinalIgnoreCase))
@@ -350,15 +364,12 @@ namespace kirakira.WPF.Services
             }
         }
 
-        /// <summary>
-        /// 直接拼接各分段的 ASS，避免重新从 XML 转换时因换行/过滤导致条数变少。
-        /// </summary>
         private static IEnumerable<List<Segment>> GroupSegments(IReadOnlyList<Segment> segments)
         {
             var group = new List<Segment>();
             foreach (var segment in segments)
             {
-                if (group.Count > 0 && segment.Open - group[group.Count - 1].Close > TimeSpan.FromMinutes(15))
+                if (group.Count > 0 && !SameSession(group.Last().Open,group.Last().Close,group.Last().Duration,segment.Open))
                 {
                     yield return group;
                     group = new List<Segment>();
@@ -370,24 +381,51 @@ namespace kirakira.WPF.Services
 
         private static async Task<bool> ConcatAsync(IReadOnlyList<Segment> segments, string merged)
         {
+            var staging=Path.ChangeExtension(merged,"partial."+Guid.NewGuid().ToString("N")+".flv");
+            var xml=Path.ChangeExtension(staging,".xml");
+            var finalXml=Path.ChangeExtension(merged,".xml");
+            bool movedXml=false;
             try
             {
-                // miniffmpeg 是精简构建，不包含 concat demuxer，不能直接 -f concat。
-                // FLV 的 tag 结构固定，这里按 tag 拼接并重写时间戳，避免依赖外部完整 ffmpeg。
-                await Task.Run(() => ConcatFlv(segments, merged)).ConfigureAwait(false);
-                return File.Exists(merged) && new FileInfo(merged).Length > 0;
+                if(File.Exists(merged)||File.Exists(finalXml))return false;
+                foreach(var s in segments){
+                    var source=new FileInfo(s.Path);
+                    if(source.Attributes.HasFlag(FileAttributes.ReparsePoint))return false;
+                    s.Length=source.Length;s.Modified=source.LastWriteTimeUtc.Ticks;
+                    var chat=new FileInfo(s.DanmakuPath);
+                    if(chat.Exists){s.ChatLength=chat.Length;s.ChatModified=chat.LastWriteTimeUtc.Ticks;}
+                }
+                if(!WorkCapacity.Available(staging,segments.Sum(x=>x.Length)))throw new IOException("合并空间不足，原片已保留");
+                await Task.Run(()=>ConcatFlv(segments,staging)).ConfigureAwait(false);
+                MergeChat(segments.Select(x=>x.DanmakuPath).ToArray(),segments.Select(x=>x.Offset).ToArray(),xml);
+                var expected=segments.Sum(x=>x.Duration);
+                if(expected<=0 || Math.Abs(GetFlvDurationSeconds(staging)-expected)>Math.Max(.5,segments.Count*.1))
+                    throw new InvalidDataException("合并时长不符");
+                var probe=await MediaCommand.Create(new[]{"-nostdin","-v","error","-xerror","-i",staging,"-map","0:v:0","-map","0:a?","-c","copy","-f","null","-"})
+                    .WithValidation(CommandResultValidation.None).ExecuteBufferedAsync().ConfigureAwait(false);
+                if(probe.ExitCode!=0||!string.IsNullOrWhiteSpace(probe.StandardError))throw new InvalidDataException("音视频流检查失败"+probe.StandardError);
+                foreach(var s in segments){
+                    var info=new FileInfo(s.Path);
+                    if(info.Length!=s.Length||info.LastWriteTimeUtc.Ticks!=s.Modified||!s.ChatUnchanged())throw new IOException("分段仍有变动");
+                }
+                if(File.Exists(xml)){File.Move(xml,finalXml);movedXml=true;}
+                File.Move(staging,merged);
+                return true;
             }
             catch (Exception ex)
             {
-                Logger.Warning(ex, "FLV 分段合并失败");
-                try { File.Delete(merged); } catch { }
+                Logger.Warning(ex, "FLV 分段合并失败，保留原片");
+                if(movedXml&&!File.Exists(merged))try{File.Delete(finalXml);}catch(IOException){}
                 return false;
+            }
+            finally{
+                foreach(var path in new[]{staging,xml})try{File.Delete(path);}catch(Exception ex){Logger.Debug(ex,"临时分段待清理");}
             }
         }
 
         private static void ConcatFlv(IReadOnlyList<Segment> segments, string outputPath)
         {
-            using var output = File.Create(outputPath);
+            using var output = new FileStream(outputPath,FileMode.CreateNew,FileAccess.Write,FileShare.None);
             long offsetMs = 0;
             for (var index = 0; index < segments.Count; index++)
             {
@@ -414,16 +452,20 @@ namespace kirakira.WPF.Services
 
                 var tagHeader = new byte[11];
                 var dataBuffer = new byte[64 * 1024];
-                double maxTimestamp = 0;
+                segment.Offset=offsetMs/1000d;
+                long maxTimestamp=0;
+                bool video=false;
+                var previous=new byte[4];
                 while (input.Position + 11 <= input.Length)
                 {
-                    if (input.Read(tagHeader, 0, 11) != 11) break;
+                    if (input.Read(tagHeader, 0, 11) != 11) throw new EndOfStreamException();
                     var tagType = tagHeader[0];
                     var dataSize = (tagHeader[1] << 16) | (tagHeader[2] << 8) | tagHeader[3];
-                    if (dataSize < 0 || input.Position + dataSize + 4 > input.Length) break;
+                    if (input.Position + dataSize + 4 > input.Length)throw new EndOfStreamException("分段尾部不完整");
+                    if(tagType==9&&dataSize>0)video=true;
 
-                    var timestamp = (tagHeader[4] << 16) | (tagHeader[5] << 8) | tagHeader[6] |
-                                    (tagHeader[7] << 24);
+                    long timestamp = (uint)((tagHeader[4] << 16) | (tagHeader[5] << 8) | tagHeader[6] |
+                                    (tagHeader[7] << 24));
                     maxTimestamp = Math.Max(maxTimestamp, timestamp);
 
                     // 后续分段重复的脚本元数据会覆盖时长，跳过。
@@ -451,16 +493,17 @@ namespace kirakira.WPF.Services
                         input.Seek(dataSize, SeekOrigin.Current);
                     }
 
-                    var previous = new byte[4];
-                    if (input.Read(previous, 0, 4) != 4) break;
+                    if (input.Read(previous, 0, 4) != 4 || ((previous[0]<<24)|(previous[1]<<16)|(previous[2]<<8)|previous[3])!=dataSize+11)
+                        throw new InvalidDataException("分段标签长度异常");
                     if (!(index > 0 && tagType == 18))
                         output.Write(previous, 0, 4);
                 }
 
-                var durationMs = segment.Duration > 0
-                    ? segment.Duration * 1000
-                    : Math.Max(0, maxTimestamp);
-                offsetMs += (long)Math.Round((double)durationMs);
+                if(!video||maxTimestamp<1||input.Position!=input.Length)throw new InvalidDataException("分段缺少画面或尾部不完整");
+                if(segment.Duration>0&&Math.Abs(segment.Duration-maxTimestamp/1000d)>Math.Max(2,segment.Duration*.02))
+                    throw new InvalidDataException("分段时长与录制记录不符");
+                segment.Duration=maxTimestamp/1000d;
+                offsetMs+=maxTimestamp+1;
             }
         }
     }

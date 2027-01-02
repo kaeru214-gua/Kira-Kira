@@ -159,6 +159,13 @@ namespace kirakira.WPF.Services
                 {
                     bool silence=false;
                     for(int j=b+1;j<hits[i];j++) if(level[j]<-65) { silence=true; break; }
+                    // Keep a short breath inside a song. A sustained level drop
+                    // between two full performances is a candidate boundary.
+                    int gap=hits[i]-b-1;
+                    if(!silence&&gap>=8&&b-a>=59&&level.Count-hits[i]>=60){
+                        var valley=level.GetRange(b+1,gap).OrderBy(x=>x).ElementAt(gap/2);
+                        if(valley<volume-11&&level.Skip(hits[i]).Take(60).Count(x=>x>volume)>=40)silence=true;
+                    }
                     if(silence) break;
                     b=hits[i++];
                 }

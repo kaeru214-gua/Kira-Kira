@@ -22,13 +22,17 @@ namespace kirakira.WPF.Services
             => roomId + "|" + Path.GetFullPath(directory).ToLowerInvariant() + "|" + baseName.ToLowerInvariant();
 
         internal sealed class Receipt{
-            public string Quality="",ContentKey="";
+            public string ArchiveFolder="",SourceFolder="";
+            public string Quality="",ContentKey="",VisualKey="",PreviousVisual="",PreviousKey="";
             public string Title="",Session="",BV="",Cover="",Status="",Recording="",Remux="",Compression="",Archive="";
             [JsonIgnore] internal string ReceiptName="";
             public long Aid;
             public bool Pending,Checked,PreviousPending;
             public string PreviousTitle="",PreviousCover="";
             public DateTime Updated,LastCheck;
+            [JsonIgnore] internal bool NeedsAttention => Pending || (Aid>0||!string.IsNullOrWhiteSpace(BV))&&!Checked ||
+                new[]{Status,Recording,Remux,Compression,Archive,Quality}.Any(x=>!string.IsNullOrEmpty(x)&&
+                    new[]{"失败","退回","未通过","异常中断","待处理","损坏","缺少","不完整"}.Any(x.Contains));
             static string Stage(string text)=>string.IsNullOrWhiteSpace(text)?"暂无记录":text;
             public override string ToString()=>Updated.ToString("MM-dd HH:mm")+"  "+(Title.Length>0?Title:Session)+"  "+BV+"\n"+
                 $"录制 {Stage(Recording)}  →  转封装 {Stage(Remux)}  →  压制 {Stage(Compression)}\n投稿 {Stage(Status)}  →  归档 {Stage(Archive)}"+
@@ -44,7 +48,7 @@ namespace kirakira.WPF.Services
         static Receipt ReadReceipt(string file)=>File.Exists(file)?
             JsonConvert.DeserializeObject<Receipt>(File.ReadAllText(file))??throw new InvalidDataException("场次记录为空"):new Receipt();
         internal static void Record(string path,Action<Receipt> change,bool required=false){
-            try{ChangeFile(ReceiptFile(path),r=>{r.Session=Path.GetFileNameWithoutExtension(path);change(r);},required);}
+            try{ChangeFile(ReceiptFile(path),r=>{r.Session=Path.GetFileNameWithoutExtension(path);r.SourceFolder=Path.GetDirectoryName(Path.GetFullPath(path))??"";change(r);},required);}
             catch(Exception ex)when(!required){Logger.Warning(ex,"场次记录路径无法读取");}
         }
         static void ChangeFile(string file,Action<Receipt> change,bool required){
@@ -52,7 +56,10 @@ namespace kirakira.WPF.Services
                 lock(Gate){
                     Directory.CreateDirectory(ReceiptDir);
                     var row=ReadReceipt(file);
-                    change(row);row.Updated=DateTime.Now;
+                    var before=JsonConvert.SerializeObject(row);
+                    change(row);
+                    if(File.Exists(file)&&before==JsonConvert.SerializeObject(row))return;
+                    row.Updated=DateTime.Now;
                     string tmp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
                     try{
                         File.WriteAllText(tmp,JsonConvert.SerializeObject(row));
@@ -115,11 +122,15 @@ namespace kirakira.WPF.Services
         internal static void BeginSubmit(string path,string title,string cover,bool automatic)
             => StartSubmission(path,title,cover,null); // No explicit approval means no overwrite, even for manual posts.
         internal static void StartSubmission(string path,string title,string cover,string? approval)=>StartWithSample(path,title,cover,approval,null);
-        internal static void StartWithSample(string path,string title,string cover,string? approval,string? sample){
+        internal static void StartWithSample(string path,string title,string cover,string? approval,string? sample)
+            => StartWithFingerprint(path,title,cover,approval,sample,"");
+        internal static void StartWithFingerprint(string path,string title,string cover,string? approval,string? sample,string visual){
             Record(path,r=>{
                 if((r.Pending||r.Aid>0) && (approval==null||approval!=Revision(r)))
                     throw new InvalidOperationException("已有投稿或状态已变化，请核实创作中心后再操作。");
                 // Retain any earlier accepted BV through an unsuccessful resubmission.
+                r.PreviousVisual=r.VisualKey;r.PreviousKey=r.ContentKey;
+                r.VisualKey=visual;
                 if(sample!=null)r.ContentKey=sample;
                 r.PreviousPending=r.Pending;r.PreviousTitle=r.Title;r.PreviousCover=r.Cover;
                 r.Title=title;r.Cover=cover;r.Pending=true;
@@ -128,7 +139,7 @@ namespace kirakira.WPF.Services
         }
         internal static void Rejected(string path){
             Record(path,r=>{
-                r.Pending=r.PreviousPending;
+                r.Pending=r.PreviousPending;r.ContentKey=r.PreviousKey;r.VisualKey=r.PreviousVisual;
                 if(r.Aid>0||r.Pending){r.Title=r.PreviousTitle;r.Cover=r.PreviousCover;}
                 r.Status=r.Pending?"重新提交被拒，原稿件仍需核对":r.Aid>0?"重新提交被拒，保留上次稿件":"投稿未通过，请检查分区、文案或验证码";
             },true);
@@ -166,6 +177,7 @@ namespace kirakira.WPF.Services
                 !System.Text.RegularExpressions.Regex.IsMatch(item.ReceiptName,@"\A[A-F0-9]{64}\.json\z"))
                 return "没有可复核的稿件号，请先到创作中心核实。";
             var file=Path.Combine(ReceiptDir,item.ReceiptName);
+            ChangeFile(file,r=>{if(r.BV==item.BV&&!r.Pending)r.LastCheck=DateTime.UtcNow;},true);
             using var req=new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get,
                 "https://api.bilibili.com/x/web-interface/view?bvid="+Uri.EscapeDataString(item.BV!));
             req.Headers.UserAgent.ParseAdd("Mozilla/5.0 KiraKira/2");

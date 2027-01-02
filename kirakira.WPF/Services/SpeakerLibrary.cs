@@ -119,12 +119,12 @@ namespace kirakira.WPF.Services
         }
 
         // Anonymous labels are local to a single subtitle track. Never use them as verified names in summaries.
-        internal static string Identify(string file,double offset,CaptionBook.Cue[] lines,bool anonymous,CancellationToken token){
+        internal static string Identify(string file,double offset,CaptionBook.Cue[] lines,bool anonymous,CancellationToken token,bool singing=false){
             try{
                 var profiles=Read();
                 if(!anonymous&&!profiles.Any(x=>x.Voice.Length>0)&&!File.Exists(Legacy))return "";
                 if(!lines.Any(c=>c.End-c.Start>=2))return "没有足够长的单句，可手动标注。";
-                var data=Run(new{db=Legacy,file,anonymous,ff=VideoCompressService.FfmpegPath,
+                var data=Run(new{db=Legacy,file,anonymous,singing,ff=VideoCompressService.FfmpegPath,
                     profiles=profiles.Where(x=>x.Voice.Length>0).Select(x=>new{name=x.Name,voice=x.Voice}),
                     segments=lines.Select(c=>new[]{offset+c.Start,offset+c.End}),end=offset+lines.Max(c=>c.End)},
                     2+lines.Length/30,token);

@@ -11,7 +11,7 @@ namespace kirakira.WPF.Services
         public bool Enabled;
         static string FileName=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),kirakiraVersion.ProfileName,"processing-hours.json");
         static ProcessingHours Read(){
-            try{if(File.Exists(FileName))return JsonConvert.DeserializeObject<ProcessingHours>(File.ReadAllText(FileName))??new ProcessingHours();}
+            try{return ProfileFile.Read<ProcessingHours>(FileName)??new ProcessingHours();}
             catch(Exception e){Serilog.Log.Warning(e,"处理时段读取失败");}
             return new ProcessingHours();
         }
@@ -25,9 +25,7 @@ namespace kirakira.WPF.Services
             if(start<0||start>23||end<0||end>23||enabled&&start==end)throw new ArgumentException("请选择不同的起止小时。");
             var value=new ProcessingHours{Start=start,End=end,Enabled=enabled};
             Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
-            var tmp=FileName+"."+Guid.NewGuid().ToString("N");
-            File.WriteAllText(tmp,JsonConvert.SerializeObject(value));
-            if(File.Exists(FileName))File.Replace(tmp,FileName,null);else File.Move(tmp,FileName);
+            kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(FileName,JsonConvert.SerializeObject(value));
             current=value;
         }
         internal static void Wake(){

@@ -9,11 +9,11 @@ if(!$msbuild){throw 'MSBuild missing'}
 $expected='B280F2D2727A3361E6D30B3A86DDEF17F2422196F0EC455FE1EFC03A6552E0D1'
 if((Get-FileHash -LiteralPath $Runtime).Hash -ne $expected){throw 'Unexpected runtime'}
 if(Test-Path -LiteralPath "$out\.exclude-from-release"){throw 'Not a public build directory'}
-& $msbuild.FullName $project /m:3 /nologo /v:q /p:Configuration=Release "/p:OutDir=$out\" /p:Platform=AnyCPU
+& $msbuild.FullName $project /restore /m:3 /nologo /v:q /p:Configuration=Release "/p:OutDir=$out\" /p:Platform=AnyCPU
 if($LASTEXITCODE -or (Test-Path -LiteralPath "$out\.exclude-from-release")){throw 'Public build failed'}
 $destination=Join-Path $out 'lib\record-runtime.zip'
 if(!(Test-Path -LiteralPath $destination) -or (Get-FileHash -LiteralPath $destination).Hash -ne $expected){
     Copy-Item -LiteralPath $Runtime -Destination $destination -Force
 }
 & "$PSScriptRoot\regression.ps1" -Output $out
-Write-Host "Check the distribution file list before packaging $out"
+& "$PSScriptRoot\release.ps1"

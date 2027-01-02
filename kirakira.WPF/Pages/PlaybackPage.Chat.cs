@@ -56,7 +56,7 @@ namespace kirakira.WPF.Pages
                 var o=ChatState();o.Hidden=Array.Empty<string>();
                 Directory.CreateDirectory(Path.GetDirectoryName(ChatPresetFile)!);
                 File.WriteAllText(ChatPresetFile,JsonConvert.SerializeObject(o));
-                ClipHint.Text="已保存样式和过滤条件。下次点「我的预设」使用。";
+                ShowEditSuccess("已保存样式和过滤条件。下次点「我的预设」使用。");
             }catch(Exception ex){ClipHint.Text=ex.Message;}
         }
         void UseChatPreset(object sender,RoutedEventArgs e){
@@ -69,7 +69,7 @@ namespace kirakira.WPF.Pages
                     _=>new ChatOptions()
                 };
                 SetChatState(o??throw new InvalidDataException("预设读取失败。"),true);
-                Checkpoint();ClipHint.Text="已应用弹幕预设，手动移除记录保留。";
+                Checkpoint();ShowEditSuccess("已应用弹幕预设，手动移除记录保留。");
             }catch(Exception ex){ClipHint.Text=ex.Message;}
         }
         void RefreshChatView(){
@@ -245,9 +245,41 @@ namespace kirakira.WPF.Pages
             Bounds();RangeMessage();CenterOn(left);Checkpoint();
             ClipHint.Text="已向前后各补 5 秒，超出部分截到视频边界。";
         }
+        sealed class LiveNote{
+            public int Room;
+            public DateTime At;
+            public string Host="";
+        }
+        string NotesPath=>System.IO.Path.Combine(System.IO.Path.GetDirectoryName(SettingsFile)!,"live-marks.json");
+        void RememberLive(){
+            if(_selectedRoom==null)return;
+            try{
+                var notes=ProfileFile.Read<LiveNote[]>(NotesPath)??Array.Empty<LiveNote>();
+                var note=new LiveNote{Room=_selectedRoom.RoomConfig.RoomId,At=DateTime.UtcNow,Host=_selectedRoom.Name??""};
+                kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(NotesPath,Newtonsoft.Json.JsonConvert.SerializeObject(
+                    new[]{note}.Concat(notes.Where(n=>n!=null&&(n.Room!=note.Room||(note.At-n.At).TotalSeconds>5))).Take(500)));
+                if(editingLocal||editSession==null)System.Windows.MessageBox.Show("已保存时间点。请保留本场录播，之后在时间轴的工程菜单选择「直播收藏」。","直播收藏");
+            }catch(Exception ex){System.Windows.MessageBox.Show("保存收藏失败 · "+ex.Message);}
+        }
+        void OpenLiveNotes(){
+            if(editSession==null||!editingLocal||selectedFile==null||songEdit!=null||exporting||projectBusy)return;
+            try{
+                var entry=selectedFile;
+                var notes=ProfileFile.Read<LiveNote[]>(NotesPath)??Array.Empty<LiveNote>();
+                var start=entry.Date.ToUniversalTime();
+                var matches=notes.Where(n=>n!=null&&(n.Room.ToString()==entry.Room||n.Host==entry.Anchor)&&n.At>=start&&n.At<=start.AddSeconds(source.Duration+5)).OrderBy(n=>n.At).ToArray();
+                if(matches.Length==0){ClipHint.Text="没有匹配本场的收藏。请从场次列表打开当时的录播。";return;}
+                var list=new ListBox{ItemsSource=matches.Select(n=>n.At.ToLocalTime().ToString("MM-dd HH:mm:ss")+"  ·  "+n.Host).ToArray(),SelectedIndex=0,MaxHeight=280};
+                if(!EditorDialog("直播收藏 · 按录制时间估算",list,"定位前 30 秒")||entry!=selectedFile||list.SelectedIndex<0)return;
+                var end=Math.Min(source.Duration,(matches[list.SelectedIndex].At-start).TotalSeconds);
+                if(end<.5)return;
+                Checkpoint();left=Math.Max(0,end-30);right=end;Seek(left);CenterOn(left);Bounds();Checkpoint();
+                ClipHint.Text="已定位收藏。直播延迟或中间断流可能造成偏差，请连播核对。";
+            }catch(Exception ex){ClipHint.Text=ex.Message;}
+        }
         void MarkLiveEdge(object sender,RoutedEventArgs e){
             if(editingLocal||editSession==null||source.Duration<=0||exporting)return;
-            AddManual((int)source.Duration);
+            RememberLive();AddManual((int)source.Duration);
             HeatHint.Text="已标记最新可剪位置 "+Stamp((int)source.Duration)+"，可继续回看。";
         }
     }

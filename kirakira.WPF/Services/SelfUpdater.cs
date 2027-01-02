@@ -126,6 +126,14 @@ namespace kirakira.WPF.Services
                 var tempRoot=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"kirakiraUpdate",Guid.NewGuid().ToString("N"))).FullName;
                 var setupPath=Path.Combine(tempRoot,"kirakira-Setup.exe");
                 await Fetch(info.DownloadUrl,setupPath,info.Digest,progress,info.DownloadSize);
+                var issues=await Task.Run(()=>UpdateBackup.CheckWork(
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),kirakiraVersion.ProfileName),
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),kirakiraVersion.ProfileName)));
+                if(issues.Length>0&&MessageBox.Show(Application.Current.Windows.OfType<Window>().FirstOrDefault(w=>w.IsActive)??Application.Current.MainWindow,
+                    "以下文件无法读取或版本不兼容，可能影响恢复工程或判断重复投稿。\n"+issues+"\n原文件会保留，建议先备份。是否仍要安装？",
+                    "更新前检查",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes){
+                    File.Delete(setupPath);Failure="已暂停更新，请先备份并检查草稿或投稿记录。";return false;
+                }
                 var session=CompressSession.Instance;
                 if(busy() || session.IsPaused){File.Delete(setupPath);Failure="录制、导出、上传或暂停的压制任务尚未结束，请稍后更新";return false;}
                 if(VideoCompressService.IsRunning)

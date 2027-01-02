@@ -117,9 +117,9 @@
                     <ComboBox x:Name="CategoryChoice" Width="116" Margin="0,0,10,0" SelectedIndex="0" SelectionChanged="FilterSettings" AutomationProperties.Name="设置分类">
                         <ComboBoxItem Content="全部分类"/><ComboBoxItem Content="播放增强" Tag="playback"/><ComboBoxItem Content="外观" Tag="appearance"/>
                         <ComboBoxItem Content="账号与连接" Tag="account"/><ComboBoxItem Content="直播间备份" Tag="rooms"/>
-                        <ComboBoxItem Content="工作模式" Tag="mode"/><ComboBoxItem Content="录制与上传" Tag="recording"/>
+                        <ComboBoxItem Content="工作模式" Tag="mode"/><ComboBoxItem Content="录制与素材" Tag="recording"/><ComboBoxItem Content="自动化与投稿" Tag="automation"/>
                     </ComboBox>
-                    <TextBox x:Name="SettingsSearch" TextChanged="FilterSettings" ui:ControlHelper.PlaceholderText="搜索常规设置" AutomationProperties.Name="搜索常规设置"/>
+                    <TextBox x:Name="SettingsSearch" TextChanged="FilterSettings" ToolTip="Ctrl+F 搜索，Esc 清空。搜索时会查找全部分类。" ui:ControlHelper.PlaceholderText="搜索设置  Ctrl+F" AutomationProperties.Name="搜索常规设置"/>
                 </DockPanel>
                 <TextBlock x:Name="SettingEmpty" DockPanel.Dock="Top" Visibility="Collapsed" Margin="24,24" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
             <ScrollViewer x:Name="GeneralScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -382,6 +382,7 @@
                     <TextBlock Margin="0,5,0,0" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}" TextWrapping="Wrap"
                                Text="按主播、场次另存原画 MP4 和 ASS 弹幕。自动压制完成后清理当场文件，开启自动上传时等投稿成功。开启保留素材但未选路径或保存失败时保留原文件。保留素材和自动上传都关闭时，清理后不会留下录像或成片。"/>
                     <TextBlock x:Name="MaterialDirectory" TextWrapping="Wrap" Margin="0,6,0,4" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+                    <CheckBox Name="ArchiveByMonth" Click="ArchiveGrouping" Content="按主播、年、月、场次归档" ToolTip="仅影响新归档的素材，旧目录仍可读取。" Margin="0,4,0,8"/>
                     <Button x:Name="PickMaterial" Content="选择素材保存目录" HorizontalAlignment="Left" Click="PickMaterial_Click"/>
                 </StackPanel>
             </GroupBox>
@@ -434,8 +435,9 @@
 
 
             <!-- ==================== 录制与自动化 ==================== -->
-            <GroupBox Header="录制与自动化" Tag="recording">
+            <GroupBox Header="自动压制、识别与投稿" Tag="automation">
                 <StackPanel>
+                    <Button Style="{StaticResource MacQuietButtonStyle}" HorizontalAlignment="Left" Click="EditPipeline" Content="组合下播处理流程…" ToolTip="选取识别、压制、投稿、归档步骤。录制开关沿用各房间设置。"/>
                     <CheckBox x:Name="AutoConvertCheckBox" Content="自动转换弹幕（XML → ASS）"
                               Checked="AutoConvertCheckBox_Changed" Unchecked="AutoConvertCheckBox_Changed"/>
                     <CheckBox x:Name="AutoCompressCheckBox" Content="下播后自动压制整场录播（纯净版 + 弹幕版）" Margin="0,7,0,0"

@@ -79,21 +79,6 @@ namespace kirakira.WPF.Services
             return (start,end,cue.text);
         }
         string StaffLyrics(string room,List<(int begin,int end,string text)> lines,string file,CancellationToken ct)
-        {
-            if(lines.Count==0)return "";
-            var template=StylePath(room);
-            var header=File.ReadAllLines(template).TakeWhile(x=>!x.StartsWith("Dialogue:",StringComparison.OrdinalIgnoreCase)).ToArray();
-            if(!header.Any(x=>x.StartsWith("Style: Song,")))throw new InvalidDataException("请保留 Song 字幕样式");
-            var output=new StringBuilder(string.Join("\n",header)+"\n");
-            foreach(var row in lines){
-                ct.ThrowIfCancellationRequested();
-                if(row.end<=row.begin)continue;
-                var text=SafeText(row.text);
-                int ms=(row.end-row.begin)*10;
-                output.AppendLine($"Dialogue: 0,{Time(row.begin)},{Time(row.end)},Song,,0,0,0,,"+
-                    @"{\an2\pos(960,990)\fsp0\1c&HFFAA47&\t(0,"+ms+@",\1c&HFFFFFF&)}"+text);
-            }
-            return output.ToString();
-        }
+            =>ColoredLyrics(room,lines,file,ct);
     }
 }

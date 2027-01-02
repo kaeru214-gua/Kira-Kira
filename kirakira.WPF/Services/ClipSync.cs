@@ -49,14 +49,17 @@ namespace kirakira.WPF.Services
         // Short local tracks only. Reject a weak or ambiguous patch instead of guessing after a cut.
         // Never send the input path or the actual video to a network service.
         // Only the bounded greyscale buffer is passed to our local worker.
-        static Dictionary<int,double> FaceHints(byte[] data,int length,CancellationToken token){
+        static Dictionary<int,double> FaceHints(byte[] data,int length,CancellationToken token)
+            =>PortraitHints(data,length,token,false);
+        internal static Dictionary<int,double> PortraitHints(byte[] data,int length,CancellationToken token,bool covers){
+            int frameSize=covers?320*180:128*72;
             var points=new Dictionary<int,double>();
             string script=Path.Combine(AppContext.BaseDirectory,"lib","perform","portrait.py");
             if(length<18432||!File.Exists(script)||!File.Exists(ModelDepot.Python)||LocalInference.FreeMemory()<850)return points;
             using var stop=CancellationTokenSource.CreateLinkedTokenSource(token);
             stop.CancelAfter(15000);
             try{
-                using var worker=new Process{StartInfo=new ProcessStartInfo(ModelDepot.Python,"-I -B \""+script+"\""){
+                using var worker=new Process{StartInfo=new ProcessStartInfo(ModelDepot.Python,"-I -B \""+script+"\""+(covers?" --covers":"")){
                     UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true}};
                 worker.Start();
                 using var cancel=stop.Token.Register(()=>{try{if(!worker.HasExited)worker.Kill();}catch(Exception){}});
@@ -68,7 +71,7 @@ namespace kirakira.WPF.Services
                 if(worker.ExitCode!=0)return points;
                 foreach(var line in output.GetAwaiter().GetResult().Split('\n')){
                     var pair=line.Trim().Split(' ');
-                    if(pair.Length==2&&int.TryParse(pair[0],out int index)&&index>=0&&index<length/9216&&
+                    if(pair.Length==2&&int.TryParse(pair[0],out int index)&&index>=0&&index<length/frameSize&&
                         double.TryParse(pair[1],NumberStyles.Float,CultureInfo.InvariantCulture,out double x)&&x>0&&x<1)points[index]=x;
                 }
             }catch(Exception ex)when(ex is IOException||ex is InvalidOperationException||ex is System.ComponentModel.Win32Exception||ex is UnauthorizedAccessException){}

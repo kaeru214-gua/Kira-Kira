@@ -59,6 +59,39 @@ namespace kirakira.WPF.Pages
             ClipTitle.Text=draft.title;ClipDescription.Text=draft.desc;ClipTags.Text=draft.tags;
             AuthorizePost.IsChecked=false;Checkpoint();
         }
+        internal static double ImageDetail(byte[] gray,int width){
+            if(width<4||gray.Length<width*4||gray.Length%width!=0)return -1;
+            int rows=gray.Length/width;
+            double total=0,weight=0;
+            for(int y=1;y<rows-1;y++)for(int x=1;x<width-1;x++){
+                int i=y*width+x;
+                double focus=x>width/4&&x<width*3/4&&y<rows*3/4?2:1;
+                int dx=Math.Abs(gray[i]-gray[i-1]),dy=Math.Abs(gray[i]-gray[i-width]);
+                total+=focus*(Math.Min(70,dx+dy)-(gray[i]<12||gray[i]>247?8:0));weight+=focus;
+            }
+            return total/weight;
+        }
+        static int RecommendFrame(BitmapSource?[] frames,CancellationToken token){
+            const int size=320*180;
+            var data=new byte[frames.Length*size];
+            double best=double.NegativeInfinity;
+            var scores=new double[frames.Length];
+            for(int i=0;i<frames.Length;i++){
+                if(frames[i]==null){scores[i]=double.NegativeInfinity;continue;}
+                var pixels=new FormatConvertedBitmap(frames[i],System.Windows.Media.PixelFormats.Gray8,null,0);
+                var bytes=new byte[pixels.PixelWidth*pixels.PixelHeight];
+                pixels.CopyPixels(bytes,pixels.PixelWidth,0);
+                scores[i]=ImageDetail(bytes,pixels.PixelWidth);
+                if(pixels.PixelWidth==320&&pixels.PixelHeight==180)Buffer.BlockCopy(bytes,0,data,i*size,size);
+            }
+            var hints=ClipSync.PortraitHints(data,data.Length,token,true);
+            int result=-1;
+            for(int i=0;i<frames.Length;i++){
+                double value=scores[i]+(hints.TryGetValue(i,out var bonus)?bonus*4:0);
+                if(value>best){result=i;best=value;}
+            }
+            return result;
+        }
         static double[] CoverTimes(double a,double b)=>Enumerable.Range(0,6).Select(i=>a+(b-a)*(i+.5)/6).ToArray();
         async void PickFrameGrid(object sender,RoutedEventArgs e){
             if(editSession==null||!ValidRange()||exporting)return;
@@ -69,7 +102,9 @@ namespace kirakira.WPF.Pages
             try{
                 var frames=await Task.Run(()=>times.Select(t=>ClipFrame(input.Path,t,token,320,180)).ToArray(),token);
                 if(session!=editSession||id!=revision||exporting)return;
-                int index=Array.FindIndex(frames,x=>x!=null);
+                int recommended=await Task.Run(()=>RecommendFrame(frames,token),token);
+                if(session!=editSession||id!=revision||exporting)return;
+                int index=recommended;
                 if(index<0)throw new IOException("无法取帧，请换一个选段。");
                 var panel=new StackPanel();
                 var grid=new UniformGrid{Columns=2};
@@ -78,7 +113,7 @@ namespace kirakira.WPF.Pages
                     var n=i;
                     var card=new StackPanel();
                     card.Children.Add(new Image{Source=frames[n],Height=81});
-                    card.Children.Add(new TextBlock{Text=FineTime(times[n]),FontSize=12,HorizontalAlignment=HorizontalAlignment.Center});
+                    card.Children.Add(new TextBlock{Text=(n==recommended?"推荐 · ":"")+FineTime(times[n]),FontSize=12,HorizontalAlignment=HorizontalAlignment.Center});
                     var radio=new RadioButton{Content=card,IsEnabled=frames[n]!=null,IsChecked=n==index,Margin=new Thickness(2,4,2,4),GroupName="Shot"};
                     radio.Checked+=(_,__)=>index=n;grid.Children.Add(radio);
                 }

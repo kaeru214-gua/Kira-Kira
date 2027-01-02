@@ -41,7 +41,7 @@ namespace kirakira.WPF.Pages
                 }
                 if(!layer.Sound || failedSounds.Contains(layer))continue;
                 try{
-                    if(time<layer.Start || time>=layer.Limit){StopSound(layer);continue;}
+                    if(!layer.Included||time<layer.Start || time>=layer.Limit){StopSound(layer);continue;}
                     if(!running){
                         if(sounds.TryGetValue(layer,out var old)&&old.IsPlaying)old.SetPause(true);
                         continue;
@@ -72,7 +72,7 @@ namespace kirakira.WPF.Pages
             FocusTools.Visibility=layer.Zoom?Visibility.Visible:Visibility.Collapsed;
             if(layer.Sound){
                 SoundInBox.Text=ClipLayer.N(layer.SoundIn);
-                MuteTrack.Content=layer.Gain==0?"恢复":"静音";Gain.Value=layer.Gain*100;SoftAudio.IsChecked=layer.Soften;
+                MuteTrack.Content=layer.Gain==0?"恢复":"静音";Gain.Value=layer.Gain*100;SoftAudio.IsChecked=layer.Soften;RampTime.Value=layer.FadeSeconds;
                 GainLabel.Text=$"音轨音量  {Gain.Value:0}%";
             }
             if(layer.Zoom){
@@ -91,6 +91,11 @@ namespace kirakira.WPF.Pages
         void GainChanged(object sender,RoutedPropertyChangedEventArgs<double> e){
             if(!syncingExtras && LayerList?.SelectedItem is ClipLayer item && item.Sound){
                 StopAudioSample();item.Gain=e.NewValue/100;MuteTrack.Content=item.Gain==0?"恢复":"静音";DrawLanes();GainLabel.Text=$"音轨音量  {e.NewValue:0}%";
+            }
+        }
+        void FadeLength(object sender,RoutedPropertyChangedEventArgs<double> e){
+            if(!syncingExtras&&LayerList?.SelectedItem is ClipLayer item&&item.Sound&&!item.Pinned){
+                StopAudioSample();item.FadeSeconds=e.NewValue;item.Soften=true;SoftAudio.IsChecked=true;
             }
         }
         void SoftClick(object sender,RoutedEventArgs e){
@@ -135,6 +140,9 @@ namespace kirakira.WPF.Pages
             var ease=new CheckBox{Content="整轨缓入缓出",IsChecked=item.Ease,Margin=new Thickness(0,10,0,0),
                 ToolTip="经过关键帧时先减速，再逐渐加速。关闭时匀速过渡。"};
             panel.Children.Add(ease);
+            var curve=new Slider{Minimum=.25,Maximum=4,Value=item.Curve,AutoToolTipPlacement=System.Windows.Controls.Primitives.AutoToolTipPlacement.TopLeft,AutoToolTipPrecision=2};
+            panel.Children.Add(new TextBlock{Text="速度曲线   先快后慢     1 为原速     先慢后快"});
+            panel.Children.Add(curve);
             var remove=new CheckBox{Content="删除选中的关键帧",Margin=new Thickness(0,12,0,0)};
             panel.Children.Add(remove);
             list.SelectionChanged+=(_,__)=>{
@@ -164,7 +172,7 @@ namespace kirakira.WPF.Pages
                 keys.Add(new ClipLayer.MotionKey{When=when,X=px/100,Y=py/100,Angle=angle,Scale=scale/100});
             }
             Checkpoint();item.End=end;if(!item.Zoom&&!item.Sound){item.ToX??=item.X;item.ToY??=item.Y;}
-            item.Ease=keys.Count>0&&ease.IsChecked==true;
+            item.Curve=curve.Value;item.Ease=keys.Count>0&&ease.IsChecked==true;
             item.Motion=keys.OrderBy(k=>k.When).ToArray();
             Layers.Refresh(item);SyncTiming();Checkpoint();
             Seek(item.Start+span*when);
@@ -213,7 +221,32 @@ namespace kirakira.WPF.Pages
             if(dialog.ShowDialog()==true)await ReadAssets(dialog.FileNames,null);
         }
 
-        static string FavoritesPath=>Path.Combine(Path.GetDirectoryName(SettingsFile)!,"favorite-assets.txt");
+        string scopeFolder="";
+        void ResetLibraryScope(){
+            if(scopeFolder=="")return;
+            scopeFolder="";wordsLoaded=false;CorrectionText.Clear();
+        }
+        string WorkingLibrary=>scopeFolder.Length==0?Path.GetDirectoryName(SettingsFile)!:scopeFolder;
+        string FavoritesPath=>Path.Combine(WorkingLibrary,"favorite-assets.txt");
+        void ChooseLibrary(){
+            if(exporting||projectBusy||captionJob!=null)return;
+            var box=new TextBox{Text=selectedFile?.Anchor??_selectedRoom?.Name??"",MaxLength=50};
+            var shared=new CheckBox{Content="使用公共素材与改词库",Margin=new Thickness(0,10,0,6)};
+            var panel=new StackPanel();
+            panel.Children.Add(new TextBlock{Text="输入主播名，可随时切换常用素材与对白改词库。工程菜单可为主播另存剪辑模板。切换前请保存改词。",TextWrapping=TextWrapping.Wrap});
+            panel.Children.Add(box);panel.Children.Add(shared);
+            if(!EditorDialog("主播工作区",panel,"切换"))return;
+            string key=box.Text.Trim();
+            if(shared.IsChecked!=true&&(key.Length==0||key.Length>50)){ClipHint.Text="请输入主播名。";return;}
+            string folder=shared.IsChecked==true?"":Path.Combine(Path.GetDirectoryName(SettingsFile)!,"creators","c-"+BitConverter.ToString(System.Text.Encoding.UTF8.GetBytes(key)).Replace("-",""));
+            try{
+                string file=Path.Combine(folder==""?Path.GetDirectoryName(SettingsFile)!:folder,"clip-dictionary.txt");
+                string rules=File.Exists(file)?File.ReadAllText(file):"";
+                CaptionBook.DictionaryRule(rules);
+                scopeFolder=folder;CorrectionText.Text=rules;wordsLoaded=true;
+                ShowEditSuccess("已切换到"+(folder==""?"公共":key)+"工作区，现有图层不变。");
+            }catch(Exception ex){ClipHint.Text=ex.Message;}
+        }
         void FavoriteMenu(object sender,RoutedEventArgs e){
             try{
                 var files=File.Exists(FavoritesPath)?File.ReadLines(FavoritesPath).Where(path=>path.Length>0).Distinct(StringComparer.OrdinalIgnoreCase).Take(100).ToList():new List<string>();

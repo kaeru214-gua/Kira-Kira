@@ -45,6 +45,9 @@
                     <TextBlock Margin="0,6,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
                                TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
                                Text="扫码后，互动与投稿使用当前账号。导出仅保存到本机。启用自动投稿可能直接公开发布，请先确认素材授权、账号与投稿开关。识曲、歌词对时及歌舞分类均可能出错，建议先复核片段。"/>
+                    <TextBlock Margin="0,6,0,0" FontSize="14" FontFamily="{DynamicResource MacFontFamily}"
+                               TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"
+                               Text="2.0.18 的直播收藏只记录房间、主播与时间。混剪工程引用本机文件路径，质量报告可能包含文件名和曲名，分享前请核对。多机位对时、节拍、封面评分和隐私提醒均为本机估算。直播延迟和不同音源可能造成偏差，隐私检查也可能漏检。"/>
                 </StackPanel>
             </Border>
 
@@ -52,7 +55,7 @@
                     CornerRadius="14" Padding="18,16" Margin="0,14,0,0">
                 <StackPanel TextBlock.Foreground="{DynamicResource MacTextSecondaryBrush}" TextBlock.FontSize="14">
                     <TextBlock Text="自动剪辑与模型分析" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource MacTextPrimaryBrush}"/>
-                    <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Text="混剪、工程打包和样片会在本机生成文件，打包文件夹可能含完整原片及私有素材。歌舞复核草稿与投稿文案保存在本机，批量公开投稿前请逐项核对。设置备份使用当前 Windows 用户加密，不能当作跨机迁移包。录播质量抽查可能遗漏异常。&#10;一键粗剪只生成可编辑的候选片段，不会自动投稿。切点检查提示的静音、重复或断句可能是有意保留的内容。导出前请试听衔接处。"/>
+                    <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" Text="本机场次记录会保存原片目录和已归档的素材目录。补查会按现有设置继续自动处理，开启自动投稿时也会继续投稿。整场检查的静止提示可能包括正常待机画面。单文件投稿在本机抽样比较近期记录，可能误报或漏报，不能代替创作中心核对。混剪工程保存原片路径，不包含原片。混剪、工程打包和样片会在本机生成文件，打包文件夹可能含完整原片及私有素材。歌舞复核草稿与投稿文案保存在本机，批量公开投稿前请逐项核对。设置备份使用当前 Windows 用户加密，不能当作跨机迁移包。录播抽查可能遗漏异常，整场检查也可能将转场、静场列为异常。批量截图保存原始画面，不含剪辑后加的遮挡。字幕隐私检查仅提示部分文字格式，请人工复核画面和字幕再发布。&#10;一键粗剪只生成可编辑的候选片段，不会自动投稿。切点检查提示的静音、重复或断句可能是有意保留的内容。导出前请试听衔接处。"/>
                     <TextBlock Margin="0,7,0,0" TextWrapping="Wrap" Text="自动音画对齐会在本机抽取画面和原声，寻找多处相符的变化。它调整整条原声的固定偏移，不改原片。静态画面、持续音乐、纯聊天或逐渐漂移可能无法判断，也可能对错位置。可撤销，或点击偏移数字归零。"/>
                     <TextBlock Margin="0,7,0,0" TextWrapping="Wrap" Text="Whisper 转写、疑难句复听和千问摘要均在本机运行。千问可能启动仅限本机访问的临时服务，按设备情况使用显卡或处理器。转写、摘要和人物归属都可能有误，请以原声为准。复听候选需要手动采用。"/>
                 </StackPanel>

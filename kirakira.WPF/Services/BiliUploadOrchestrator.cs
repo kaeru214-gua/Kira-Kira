@@ -49,6 +49,7 @@ namespace kirakira.WPF.Services
         private static readonly ILogger logger = Log.ForContext<BiliUploadOrchestrator>();
 
         internal Action? RetryUpload { get; set; }
+        internal Func<string,bool>? ConfirmSimilar { get; set; }
         internal bool AutomaticCover { get; set; }
         internal string? RepostApproval { get; set; }
         static string Explain(Exception ex){
@@ -182,8 +183,7 @@ namespace kirakira.WPF.Services
             }
             Preflight(title,rawTags,overrides?.Tid??0,overrides?.CoverPath);
             string sample=await Task.Run(()=>ContentSample(cleanPath??danmakuPath!),ct).ConfigureAwait(false);
-            if(AutomaticCover&&UploadHistoryStore.Recent().Any(r=>r.ContentKey==sample&&(r.Pending||r.Aid>0)))
-                throw new InvalidOperationException("与近期稿件文件特征相同，已暂停自动投稿，请核实后手动处理。");
+            var visual=await InspectSimilarity(cleanPath??danmakuPath!,sample,AutomaticCover||RepostApproval==null,ct).ConfigureAwait(false);
             if(!string.IsNullOrWhiteSpace(overrides?.CoverPath)&&!File.Exists(overrides!.CoverPath))
                 throw new InvalidOperationException("所选封面已移动，请重新选择。");
             var tags = NormalizeTags(rawTags);
@@ -269,6 +269,7 @@ namespace kirakira.WPF.Services
             if (!string.IsNullOrEmpty(coverLocal))
             {
                 status?.Report("上传封面");
+                await BiliUploadService.WaitForTransfer(ct).ConfigureAwait(false);
                 coverUrl = await svc.UploadCoverAsync(coverLocal!).ConfigureAwait(false);
             }
 
@@ -287,7 +288,7 @@ namespace kirakira.WPF.Services
             CheckUpload();
             await VerifySubmission(svc,payload,ct).ConfigureAwait(false);
             CheckUpload();
-            UploadHistoryStore.StartWithSample(info.FlvPath,title,AutomaticCover?"自动封面":Path.GetFileName(coverLocal??""),AutomaticCover?null:RepostApproval,sample);
+            UploadHistoryStore.StartWithFingerprint(info.FlvPath,title,AutomaticCover?"自动封面":Path.GetFileName(coverLocal??""),AutomaticCover?null:RepostApproval,sample,visual);
             committing();
             long aid;string bvid;
             try{(aid,bvid)=await this.SubmitWithCaptchaAsync(svc, payload, cookie).ConfigureAwait(false);}
@@ -305,6 +306,21 @@ namespace kirakira.WPF.Services
             finally { if(coverScratch!=null)CoverPlan.Clean(coverScratch); }
         }
 
+        async Task<string> InspectSimilarity(string path,string sample,bool check,CancellationToken ct){
+            var visual=await Task.Run(()=>UploadFingerprint.Sample(path,ct),ct).ConfigureAwait(false);
+            if(!check)return visual;
+            var recent=await Task.Run(()=>UploadHistoryStore.Recent().Where(r=>r.Pending||r.Aid>0||!string.IsNullOrEmpty(r.BV)).ToArray(),ct).ConfigureAwait(false);
+            var exact=recent.FirstOrDefault(r=>r.ContentKey==sample);
+            var duplicate=exact??recent.FirstOrDefault(r=>UploadFingerprint.Similar(r.VisualKey,visual));
+            if(duplicate!=null){
+                ct.ThrowIfCancellationRequested();
+                var reason=(exact==null?"时长和三处抽样画面相似":"文件特征相同")+" · "+duplicate.Title+" "+duplicate.BV;
+                if(AutomaticCover||ConfirmSimilar?.Invoke(reason)!=true)
+                    throw new InvalidOperationException(reason+"。已停止本次投稿，请在投稿历史核实。");
+            }
+            return visual;
+        }
+
         // Clips are independent exports. Never run the full-recording cleanup or append other files.
         internal async Task<string> PublishClipsAsync(IReadOnlyList<string> paths,string cookie,UploadOverrides metadata,IProgress<string> status,
             CancellationToken ct,Action beforeSubmit,IProgress<double>? transfer=null)
@@ -313,15 +329,21 @@ namespace kirakira.WPF.Services
             bool sent=false;
             try
             {
+                string sample="",visual="";
+                // A multi-part post is not a duplicate merely because it shares an opening part.
+                if(paths.Count==1){
+                    sample=await Task.Run(()=>ContentSample(paths[0]),ct).ConfigureAwait(false);
+                    visual=await InspectSimilarity(paths[0],sample,true,ct).ConfigureAwait(false);
+                }
                 var result=await PublishCore(paths,cookie,metadata,new ClipReport<string>(s=>{board.Report(s);status.Report(s);}),ct,
                     ()=>{beforeSubmit();sent=true;},new ClipReport<double>(p=>{board.Report(p);transfer?.Report(p);})).ConfigureAwait(false);
-                UploadHistoryStore.Record(paths[0]+".clip-note.json",r=>{r.Title=metadata.Title??"切片";r.BV=result;r.Aid=0;r.Checked=false;r.Pending=false;r.Status="切片已提交，等待复核";r.Cover=Path.GetFileName(metadata.CoverPath??"");});
+                UploadHistoryStore.Record(paths[0]+".clip-note.json",r=>{r.ContentKey=sample;r.VisualKey=visual;r.Title=metadata.Title??"切片";r.BV=result;r.Aid=0;r.Checked=false;r.Pending=false;r.Status="切片已提交，等待复核";r.Cover=Path.GetFileName(metadata.CoverPath??"");});
                 board.Posted(result);
                 return result;
             }
             catch(OperationCanceledException) when(ct.IsCancellationRequested){board.End("已取消");throw;}
             catch(Exception ex){
-                if(paths.Count>0)UploadHistoryStore.Record(paths[0]+".clip-note.json",r=>{r.Title=metadata.Title??"切片";r.Status=sent?"切片提交待核实":"切片上传失败 · "+ex.GetType().Name;});
+                if(paths.Count>0)UploadHistoryStore.Record(paths[0]+".clip-note.json",r=>{if(!string.IsNullOrEmpty(r.BV))return;r.Title=metadata.Title??"切片";r.Status=sent?"切片提交待核实":"切片上传失败 · "+ex.GetType().Name;});
                 board.End(sent?"提交结果待核实，请检查投稿管理":"请在原切片页重试 · "+ex.Message);throw;}
         }
 
@@ -359,6 +381,7 @@ namespace kirakira.WPF.Services
                 frame=await VideoCoverExtractor.ExtractKeyframeAsync(paths[0],null,"直播切片",metadata.Title,metadata.Source?.TrimEnd('/').Split('/').Last(),true,ct).ConfigureAwait(false);
             }
             if(!string.IsNullOrEmpty(frame))status.Report("正在上传封面…");
+            await BiliUploadService.WaitForTransfer(ct).ConfigureAwait(false);
             var cover = string.IsNullOrEmpty(frame) ? "" : await svc.UploadCoverAsync(frame!).ConfigureAwait(false);
             status.Report("正在匹配分区…");
             var payload = new BiliArchivePayload
@@ -657,30 +680,6 @@ namespace kirakira.WPF.Services
             }
             catch (Exception ex) { logger.Debug(ex, "[上传] 读取简介失败"); }
             return string.Empty;
-        }
-
-        /// <summary>在直播文件夹里找最新的截图（文件名含 screenshot 或 以“截图”开头）。</summary>
-        private static string? FindScreenshot(string folder)
-        {
-            try
-            {
-                if (!Directory.Exists(folder)) return null;
-                string? best = null;
-                var bestTime = DateTime.MinValue;
-                foreach (var f in Directory.EnumerateFiles(folder, "*", SearchOption.TopDirectoryOnly))
-                {
-                    var ext = Path.GetExtension(f).ToLowerInvariant();
-                    if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp") continue;
-                    var name = Path.GetFileName(f);
-                    if (name.IndexOf("screenshot", StringComparison.OrdinalIgnoreCase) < 0
-                        && !name.StartsWith("截图", StringComparison.Ordinal)) continue;
-                    var t = File.GetLastWriteTimeUtc(f);
-                    if (t > bestTime) { bestTime = t; best = f; }
-                }
-                return best;
-            }
-            catch (Exception ex) { logger.Debug(ex, "[上传] 查找截屏失败"); }
-            return null;
         }
 
     }

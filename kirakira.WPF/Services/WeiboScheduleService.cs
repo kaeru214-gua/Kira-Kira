@@ -110,7 +110,7 @@ namespace kirakira.WPF.Services
                 .Trim();
         }
 
-        private static bool TryParseStart(string line, out DateTime start)
+        internal static bool TryParseStart(string line, out DateTime start)
         {
             start = default;
             if (string.IsNullOrWhiteSpace(line)) return false;

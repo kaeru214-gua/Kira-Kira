@@ -203,6 +203,7 @@ namespace kirakira.WPF.Pages
                 double d=Math.Abs(t-time);if(d<best){best=d;result=t;}
             }
             Consider(0);Consider(source.Duration);
+            foreach(double at in beatTimes)Consider(at);
             if(trim){Consider(dragHead);if(grip!=1)Consider(left);if(grip!=2)Consider(right);}
             else{Consider(cursor);Consider(left);Consider(right);}
             foreach(ClipLayer part in LayerList.Items){

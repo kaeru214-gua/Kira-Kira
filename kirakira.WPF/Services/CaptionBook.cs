@@ -164,7 +164,7 @@ namespace kirakira.WPF.Services
         // Palette values are in ASS BGR order.
         static readonly string[] Palette={"FFFFFF","FFFFFF","BCA3FF","FFE190","A3E3FF","B0F6AB","FFD3DD"};
         static string Clean(string value)=>value.Replace("\\","＼").Replace("{","｛").Replace("}","｝").Replace("\r","").Replace('\0',' ');
-        static string Paint(string text,int duration,bool highlight,int skip,int[]? boundaries){
+        internal static string Paint(string text,int duration,bool highlight,int skip,int[]? boundaries){
             text=Clean(text);
             if(!highlight)return text.Replace("\n",@"\N");
             var split=StringInfo.ParseCombiningCharacters(text);

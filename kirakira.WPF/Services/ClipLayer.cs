@@ -24,12 +24,13 @@ namespace kirakira.WPF.Services
         }
         // Replace, never mutate, the array so snapshots for undo/export stay independent.
         [Newtonsoft.Json.JsonProperty(DefaultValueHandling=Newtonsoft.Json.DefaultValueHandling.Ignore)]
+        public double Curve=1;
         public bool Ease;
         public MotionKey[] Motion=Array.Empty<MotionKey>();
         internal bool Transform=>!Mask&&(Angle!=0||EndAngle!=0||EndScale!=1||Motion.Any(k=>k.Angle!=0||k.Scale!=1));
         double Tween(double initial,double final,double time,Func<MotionKey,double> read){
             double t=Fraction(time),last=0;
-            double Blend(double f)=>Ease&&Motion.Length>0?(1-Math.Cos(Math.PI*f))/2:f;
+            double Blend(double f){if(Motion.Length==0)return f;f=Math.Pow(Math.Max(0,f),Curve);return Ease?(1-Math.Cos(Math.PI*f))/2:f;}
             foreach(var key in Motion){
                 if(t<=key.When)return initial+(read(key)-initial)*Blend((t-last)/(key.When-last));
                 initial=read(key);last=key.When;
@@ -56,6 +57,7 @@ namespace kirakira.WPF.Services
                 void Add(double at,double value){
                     if(value!=initial){
                         string ratio="clip((t+("+N(start-Start-last*(End-Start)) +"))/"+N(Math.Max(.0001,(at-last)*(End-Start)))+",0,1)";
+                        if(Curve!=1)ratio="pow("+ratio+","+N(Curve)+")";
                         if(Ease)ratio="((1-cos(PI*"+ratio+"))/2)";
                         tween.Append("+(").Append(N(value-initial)).Append(")*").Append(ratio);
                     }
@@ -83,15 +85,23 @@ namespace kirakira.WPF.Services
         public CameraPath? Camera;
         [Newtonsoft.Json.JsonProperty(DefaultValueHandling=Newtonsoft.Json.DefaultValueHandling.Ignore)]
         public bool SpeechBoost,LevelMix,Vertical,Follow;
+        public bool Duck;
+        public int Channel;
         public double OriginalGain=1;
         public int OriginalDelayMs;
-        internal bool Processing=>SpeechBoost||LevelMix||Vertical||OriginalGain!=1||OriginalDelayMs!=0;
+        internal bool Processing=>Duck||Channel!=0||SpeechBoost||LevelMix||Vertical||OriginalGain!=1||OriginalDelayMs!=0;
         public bool Pinned;
+        // Older projects draw captions above images. Explicit moves take priority.
+        public int StackMove;
+        internal int DisplayOrder => StackMove<0?0:StackMove>0?3:Caption?2:1;
+        [Newtonsoft.Json.JsonIgnore] public bool Hidden;
+        internal bool Included=>!Hidden||Mask;
+        internal static ClipLayer[] ActiveLayers(ClipLayer[] layers)=>layers.Where(x=>x.Included).ToArray();
         public double RestoreGain=.65;
         public bool Caption => Ass.Length!=0;
-        public bool Visible(double time)=>time>=Start && (End<=0 || time<End);
+        public bool Visible(double time)=>Included&&time>=Start && (End<=0 || time<End);
         public ClipLayer Copy()=>(ClipLayer)MemberwiseClone();
-        public override string ToString() => Mask?"局部马赛克":Book!=null?"对话字幕":Zoom?"局部放大":Path.GetFileName(FileName);
+        public override string ToString() => (Included?"":"[隐藏] ")+(Mask?"局部马赛克":Book!=null?"对话字幕":Zoom?"局部放大":Path.GetFileName(FileName));
         public static string N(double v)=>v.ToString("0.######",CultureInfo.InvariantCulture);
         public double Phase(double time)=>Loop>0 ? Math.Max(0,time-Start)%Loop : 0;
         public static ClipLayer Read(string file)
@@ -136,7 +146,7 @@ namespace kirakira.WPF.Services
                      .Append(x).Append("':y='H*").Append(y).Append("':enable='").Append(active).Append("'");
             }
             if(dm!=null)graph.Append(",ass=").Append(Path.GetFileName(dm));
-            foreach(var layer in layers.Where(x=>!x.Sound&&!x.Zoom&&!x.Mask&&!x.Processing&&x.Start<end && (x.End<=0 || x.End>start)).OrderBy(x=>x.Caption)){
+            foreach(var layer in layers.Where(x=>!x.Sound&&!x.Zoom&&!x.Mask&&!x.Processing&&x.Start<end && (x.End<=0 || x.End>start)).OrderBy(x=>x.DisplayOrder)){
                 var enable=":enable='gte(t,"+N(Math.Max(0,layer.Start-start))+")*lt(t,"+N(Math.Min(end,layer.End>0?layer.End:end)-start)+")'";
                 if(layer.Caption){
                     var path=scratch+"-"+(++n)+".ass";

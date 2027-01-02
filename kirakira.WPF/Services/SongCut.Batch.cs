@@ -21,6 +21,49 @@ namespace kirakira.WPF.Services {
         int total=rows+missing;
         return total==0?"暂无可核对歌词":$"覆盖 {rows}/{total}（{100d*rows/total:0.#}%） · 高置信 {good} · 待复核 {rows-good} · 缺 {missing} 行";
     }
+    // Lyric cue times are centiseconds relative to the saved performance.
+    internal static double[] LyricBounds(double start,double end,int first,int last)
+    {
+        if(first<0 || last<=first || !(end>start) || last/100d>end-start+.1)return Array.Empty<double>();
+        var from=Math.Max(start,start+first/100d-2);
+        var to=Math.Min(end,start+last/100d+3);
+        return to-from>=.5 ? new[]{from,to} : Array.Empty<double>();
+    }
+
+    internal static string CheckCaptionTimes(string ass,double seconds){
+        int line=0,count=0;
+        bool ReadTime(string value,out double time){
+            time=0;
+            var p=value.Trim().Split(':');
+            if(p.Length!=3||!int.TryParse(p[0],out var h)||h<0||!int.TryParse(p[1],out var m)||m<0||m>=60||
+                !double.TryParse(p[2],System.Globalization.NumberStyles.AllowDecimalPoint,System.Globalization.CultureInfo.InvariantCulture,out var s)||s<0||s>=60)return false;
+            time=h*3600d+m*60+s;return true;
+        }
+        using var reader=new StringReader(ass??"");
+        while(reader.ReadLine() is string text){
+            line++;
+            if(!text.TrimStart().StartsWith("Dialogue:",StringComparison.OrdinalIgnoreCase))continue;
+            var fields=text.Split(new[]{','},10);
+            if(fields.Length<10||!ReadTime(fields[1],out var a)||!ReadTime(fields[2],out var b)||b<=a)
+                return $"字幕文件第 {line} 行时间无效，请检查起止位置。";
+            if(a>=seconds)return $"字幕文件第 {line} 行从片尾之后开始，请检查歌词偏移。";
+            if(!string.IsNullOrWhiteSpace(fields[9]))count++;
+        }
+        return count>0?"":"字幕没有有效内容，请先检查字幕文件。";
+    }
+    internal string ReviewAdvice(){
+        if(Processing||!Ready)return "正在处理，完成后即可复核";
+        if(Submitted)return "已提交，请查看任务进度";
+        if(string.IsNullOrWhiteSpace(Track))return "先核对曲名，或重新听歌";
+        if(!CanEncode())return "请选择翻唱、翻跳或唱跳";
+        if(string.IsNullOrWhiteSpace(Cast))return "请填写表演者";
+        if(!MatchLyrics)return "舞蹈片段，核对动作起止点即可";
+        if(SourceLyrics)return "保留原画字幕，请预览首尾";
+        if(!File.Exists(PreparedAss))return "请匹配歌词或导入自己的字幕";
+        if(MissingLines.Count>0)return "有缺行，建议先检查对齐或补听";
+        if(VocalReviewRequired)return "请在对齐检查中试听待确认的句子";
+        return "请预览首尾，确认后再压制";
+    }
     internal string Quality=>QualityText(Rows.Count,HasGrades?Rows.Count(x=>LineGrade(x.begin)==0):0,Math.Max(Unmatched,MissingLines.Count));
     internal async Task FillMissing(CancellationToken ct){
         if(!CanAdjust||Edition.Length==0||MissingLines.Count==0)throw new InvalidOperationException("请先匹配带时间的歌词，有缺行时可补听。");
@@ -45,7 +88,7 @@ namespace kirakira.WPF.Services {
                 next.SaveReview(file,Stem,ass,ct);
                 Rows=next.Rows;Singer=next.Singer;CaptionLayer=null;
                 foreach(var x in added)CheckTimes.Add(x.begin);
-                MissingLines.Clear();MissingLines.AddRange(next.MissingLines);Unmatched=MissingLines.Count;
+                TimingGrade=0;WordSweep=false;MissingLines.Clear();MissingLines.AddRange(next.MissingLines);Unmatched=MissingLines.Count;
                 VocalReviewRequired=true;Recognition="补听新增 "+added.Length+" 行，请试听复核";
                 Mark(Recognition,true);PersistCard();
             }finally{RecognitionGate.Release();}
@@ -55,7 +98,7 @@ namespace kirakira.WPF.Services {
         if(Stem==""||!File.Exists(Saved))return;
         var file=Stem+".review.json";var tmp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
-        File.WriteAllText(tmp,JsonConvert.SerializeObject(new {Measurement,Previous,Edition,EditionCount,Start,End,Track,Artist,Provider,Kind,Note,Cast,CastIssue,SourceLyrics,Rows,Singer,Recognition,VoiceReport,HasGrades,MissingLines,ReviewTimes=Rows.Where(r=>LineGrade(r.begin)!=0).Select(r=>r.begin).ToArray()}));
+        File.WriteAllText(tmp,JsonConvert.SerializeObject(new {TitleGrade,TimingGrade,ReviewedTrack,PerformanceVersion,WordSweep,Measurement,Previous,Edition,EditionCount,Start,End,Track,Artist,Provider,Kind,Note,Cast,CastIssue,SourceLyrics,Rows,Singer,Recognition,VoiceReport,HasGrades,MissingLines,ReviewTimes=Rows.Where(r=>LineGrade(r.begin)!=0).Select(r=>r.begin).ToArray()}));
         if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);
         }finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
@@ -79,6 +122,9 @@ namespace kirakira.WPF.Services {
                     c.Rows=data["Rows"]?.ToObject<List<(int,int,string)>>()??c.Rows;
                     c.Singer=data["Singer"]?.ToObject<Dictionary<int,string>>()??c.Singer;
                     c.Recognition=(string)data["Recognition"]??"";c.VoiceReport=(string)data["VoiceReport"]??"";
+                    c.TitleGrade=(int?)data["TitleGrade"]??0;c.TimingGrade=(int?)data["TimingGrade"]??0;
+                    c.ReviewedTrack=(string)data["ReviewedTrack"]??"";c.PerformanceVersion=(string)data["PerformanceVersion"]??"";
+                    c.WordSweep=(bool?)data["WordSweep"]==true;
                     c.HasGrades=(bool?)data["HasGrades"]==true;
                     c.MissingLines.AddRange(data["MissingLines"]?.ToObject<string[]>()??Array.Empty<string>());
                     c.Unmatched=c.MissingLines.Count;

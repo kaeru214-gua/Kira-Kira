@@ -6,10 +6,12 @@ using System.Windows.Media;
 #nullable enable
 namespace kirakira.WPF.Services
 {
+    internal enum CompressionState { Waiting, Scheduled, Running, Yielding, Stopped, Failed, Done }
+
     /// <summary>压制列表中的一行。</summary>
     public sealed class CompressFileItem : INotifyPropertyChanged
     {
-        private string statusText = "等待";
+        private CompressionState state;
         private string subtitleText = "";
         private string presetText = "自定义";
 
@@ -50,22 +52,34 @@ namespace kirakira.WPF.Services
             set { this.presetText = value; this.Raise(nameof(PresetText)); }
         }
 
-        public string StatusText
+        internal CompressionState State
         {
-            get => this.statusText;
+            get => state;
             set
             {
-                this.statusText = value;
-                this.Raise(nameof(StatusText));
-                this.Raise(nameof(StatusBrush));
+                if(state==value)return;
+                state=value;
+                Raise(nameof(StatusText));
+                Raise(nameof(StatusBrush));
             }
         }
 
-        public Brush StatusBrush => this.StatusText switch
+        internal bool AwaitingOutput => !Stopped && !Committed &&
+            (State==CompressionState.Waiting || State==CompressionState.Scheduled ||
+             State==CompressionState.Running || State==CompressionState.Yielding);
+        public string StatusText => State switch
         {
-            "完成" => Brushes.ForestGreen,
-            "失败" => Brushes.Red,
-            "压制中" => Brushes.DodgerBlue,
+            CompressionState.Done=>"完成", CompressionState.Failed=>"失败",
+            CompressionState.Running=>"压制中", CompressionState.Yielding=>"暂停 · 切片优先",
+            CompressionState.Stopped=>"已停止", CompressionState.Scheduled=>"等待时段",
+            _=>"等待"
+        };
+
+        public Brush StatusBrush => State switch
+        {
+            CompressionState.Done => Brushes.ForestGreen,
+            CompressionState.Failed => Brushes.Red,
+            CompressionState.Running => Brushes.DodgerBlue,
             _ => Brushes.Gray,
         };
 

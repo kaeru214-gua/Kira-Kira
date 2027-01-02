@@ -159,7 +159,7 @@ namespace kirakira.WPF.Services
                 return CompressSession.Instance.Items.Any(x =>
                     Path.Combine(Path.GetDirectoryName(x.FilePath) ?? "",
                         Path.GetFileNameWithoutExtension(x.FilePath)).ToLowerInvariant() == key
-                    && (x.StatusText == "等待" || x.StatusText == "压制中"));
+                    && x.AwaitingOutput);
             }
             catch { return false; }
         }

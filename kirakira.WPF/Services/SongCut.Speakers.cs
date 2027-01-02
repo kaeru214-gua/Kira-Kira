@@ -35,13 +35,13 @@ namespace kirakira.WPF.Services
                     using(limit.Token.Register(()=>{try{p.Kill();}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}})){
                         var output=p.StandardOutput.ReadToEndAsync();
                         var err=p.StandardError.ReadToEndAsync();
-                        var data=Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new{db,file,start,length=duration,segments=spans,ff=VideoCompressService.FfmpegPath}));
+                        var data=Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new{db,file,start,singing=centiseconds,length=duration,segments=spans,ff=VideoCompressService.FfmpegPath}));
                         p.StandardInput.BaseStream.Write(data,0,data.Length);p.StandardInput.Close();
                         p.WaitForExit();token.ThrowIfCancellationRequested();
                         if(p.ExitCode!=0){Serilog.Log.Debug("声纹分析不可用 {Reason}",err.GetAwaiter().GetResult());return labels;}
                         foreach(var item in JArray.Parse(output.GetAwaiter().GetResult())){
                             var name=(string)item[1];
-                            if(name=="乃琳"||name=="嘉然"||name=="贝拉")labels[centiseconds?100*start+(int)Math.Round(100*(double)item[0]):start+(int)Math.Floor((double)item[0])]=name;
+                            if(name=="合唱"||name=="乃琳"||name=="嘉然"||name=="贝拉")labels[centiseconds?100*start+(int)Math.Round(100*(double)item[0]):start+(int)Math.Floor((double)item[0])]=name;
                         }
                     }
                 }

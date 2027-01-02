@@ -65,7 +65,7 @@ namespace kirakira.WPF.Services
         {
             try
             {
-                File.WriteAllText(FilePath, JsonConvert.SerializeObject(new Settings
+                kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(FilePath, JsonConvert.SerializeObject(new Settings
                 {
                     LimitMiB=speedLimit, AutoUploadEnabled = autoUploadEnabled, AllowMissingIntro=withoutIntro,
                     VideoTitleTemplate = videoTitleTemplate,

@@ -232,6 +232,8 @@ namespace kirakira.WPF.Services
             string subtitle=null;
             if(NeedsLyrics)
             {
+                var problem=CheckCaptionTimes(ass,End-Start);
+                if(problem.Length!=0)throw new InvalidDataException(problem);
                 subtitle=stem+".kiralyrics.ass";
                 File.WriteAllText(subtitle,ass,Encoding.UTF8);
             }

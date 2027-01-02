@@ -39,9 +39,15 @@ namespace kirakira.WPF.Pages
                         int i=list.SelectedIndex;
                         Add("向前移动",()=>OrderSegment(i,i-1),i>0);
                         Add("向后移动",()=>OrderSegment(i,i+1),i+1<list.Items.Count);
+                        Add("批量整理…",BatchSegments);
                         Add("移除片段",()=>RemoveClip(this,e));
                     }else if(list==LayerList&&expected is ClipLayer l){
                         Add(l.Pinned?"解锁位置":"锁定位置",()=>PinClick(this,e));
+                        if(!l.Mask)Add(l.Hidden?"显示并参与导出":"隐藏并排除导出",()=>ToggleLayer(this,e),!l.Pinned);
+                        if(!l.Mask&&!l.Sound&&!l.Zoom&&!l.Caption){
+                            Add("复制贴纸运动",()=>CopyMotion(l),l.PathX==null);
+                            Add("套用贴纸运动",()=>ApplyMotion(l),motionSource!=null&&!l.Pinned&&l.PathX==null);
+                        }
                         if(l.Sound)Add(l.Gain>0?"静音":"恢复声音",()=>MuteClick(this,e));
                         if(!l.Mask&&!l.Caption&&!l.Sound&&!l.Zoom)Add("编辑贴纸关键帧",()=>EditKey(this,e),!l.Pinned);
                         if(l.Book!=null)Add("编辑对白",()=>OpenCaptions(this,e));
@@ -104,7 +110,12 @@ namespace kirakira.WPF.Pages
                     if(SendMode.IsChecked==true){UseClipPlan.BringIntoView();CoverTemplateButton.Focus();}
                     else {ClipHint.Text="这是投稿用的封面模板，仍将导出到本地。";EditClipCover(sender,e);}
                     break;
-                case "save":SaveMode.BringIntoView();SaveMode.Focus();ClipHint.Text="核对下方时长，选择本地导出或 B 站投稿。";break;
+                case "save":
+                    if(SendMode.IsChecked==true){
+                        PostFields.BringIntoView();ClipTitle.Focus();
+                        ClipHint.Text="请核对投稿账号和文案，再点「核对并投稿」。";
+                    }else if(Export.IsEnabled) ExportClips(Export,e);
+                    break;
             }
         }
         bool focusedPreview;
@@ -122,13 +133,16 @@ namespace kirakira.WPF.Pages
             Panel.SetZIndex(PreviewDock,enabled?5:0);
             if(enabled)PreviewArea.Focus();else{LayoutEditor();Clips.Focus();}
         }
-        void SwitchTools(object sender,RoutedEventArgs e){ApplyTools();SaveWorkspace();}
+        void EditingHelp(object sender,RoutedEventArgs e)=>kirakira.WPF.Controls.TutorialDialog.Topic(this,"新手模式");
+        void SwitchTools(object sender,RoutedEventArgs e){if(ProMode.IsChecked!=true)ExactFrames.IsChecked=true;ApplyTools();SaveWorkspace();}
         void ApplyTools()
         {
             bool pro=ProMode.IsChecked==true;
+            if(pro||WithComments.IsChecked==true||Portrait.IsChecked==true)OptionalOutput.IsExpanded=true;
             PreviousFrame.Visibility=NextFrame.Visibility=AdvancedTools.Visibility=ZoomRow.Visibility=
                 pro?Visibility.Visible:Visibility.Collapsed;
             QuickSteps.Columns=pro?5:3;
+            ExactFrames.Visibility=pro?Visibility.Visible:Visibility.Collapsed;
             SpeechEditorButton.Visibility=pro&&songEdit==null?Visibility.Visible:Visibility.Collapsed;
             EasyText.Visibility=songEdit==null?Visibility.Visible:Visibility.Collapsed;
             OptionalSteps.Columns=songEdit==null?2:1;
@@ -136,7 +150,7 @@ namespace kirakira.WPF.Pages
             foreach(Button b in QuickSteps.Children){
                 var step=(string)b.Tag;
                 b.Visibility=pro||step!="text"&&step!="cover"?Visibility.Visible:Visibility.Collapsed;
-                if(step=="save")b.Content=pro?"5   导出":"3   导出";
+                if(step=="save")b.Content=(pro?"5   ":"3   ")+(SendMode.IsChecked==true?"核对投稿":"导出");
             }
             Guide.Text=pro?"剪辑与导出":"快速剪辑";
             IndicateStep(StartEditing.Visibility==Visibility.Visible||source.Duration<=0?"source":CaptionPane.IsVisible?"text":"range");
@@ -161,7 +175,14 @@ namespace kirakira.WPF.Pages
             int count=Segments.Items.Count;
             BatchTools.Visibility=ProMode.IsChecked==true||count>0?Visibility.Visible:Visibility.Collapsed;
             bool post=SendMode.IsChecked==true;
+            if(QuickSteps!=null)foreach(Button b in QuickSteps.Children){
+                if((string)b.Tag=="save")b.Content=(ProMode.IsChecked==true?"5   ":"3   ")+(post?"核对投稿":"导出");
+                if((string)b.Tag!="source")b.IsEnabled=source.Duration>0;
+            }
             UpdateSequenceControls();
+            if(ProMode.IsChecked!=true&&source.Duration>0&&ClipOptions.IsEnabled&&!exporting&&CaptionPane.Visibility!=Visibility.Visible){
+                Guide.Text=post?"下一步 · 核对投稿":count>0?"下一步 · 预览或导出":!ValidRange()?"下一步 · 调整起止点":"选好后可直接导出";
+            }
             var duration=count>0?Segments.Items.Cast<Segment>().Sum(s=>s.End-s.Start):right-left;
             OutputInfo.Text=source.Duration<=0?"请打开视频或选择录播场次":
                 (count==0?"当前选段":$"列表 {count} 段")+$"  ·  {duration:0.##} 秒"+
@@ -183,6 +204,35 @@ namespace kirakira.WPF.Pages
             ClipHint.Text=Segments.Items.Count>0?"已回选，点「加入片段」才会加到列表。":"已选中前一段，点「预览选段」检查。";
             Checkpoint();
         }
+        readonly System.Windows.Threading.DispatcherTimer shuttle=new(){Interval=TimeSpan.FromMilliseconds(180)};
+        int shuttleSpeed;
+        void StopShuttle(){
+            if(shuttleSpeed==0)return;
+            shuttle.Stop();shuttle.Tick-=ShuttleStep;
+            if(shuttleSpeed>1)previewPlayer?.SetRate(1f);
+            shuttleSpeed=0;
+        }
+        void ShuttleStep(object? sender,EventArgs e){
+            if(previewPlayer==null||exporting||grip!=0||previewPlayer.IsPlaying||cursor<=0||!Clips.IsVisible){StopShuttle();return;}
+            double target=Math.Max(0,cursor+.18*shuttleSpeed);
+            Seek(target,true);frameHold=true;
+        }
+        void Shuttle(Key key){
+            if(previewPlayer==null||CameraBusy)return;
+            int last=shuttleSpeed;StopShuttle();
+            if(key==Key.K){previewPlayer.SetPause(true);StopSounds();return;}
+            Seek(key==Key.L&&cursor>=source.Duration-.1?0:cursor);
+            if(key==Key.J){
+                previewPlayer.SetPause(true);StopSounds();
+                shuttleSpeed=last<0?Math.Max(-4,last*2):-1;
+                shuttle.Tick+=ShuttleStep;shuttle.Start();
+            }else{
+                shuttleSpeed=last>0?Math.Min(4,last*2):1;
+                if(!previewPlayer.IsPlaying)previewPlayer.Play();
+                previewPlayer.SetRate(shuttleSpeed);
+            }
+            ClipHint.Text=(shuttleSpeed<0?"倒看":"快看")+" ×"+Math.Abs(shuttleSpeed)+" · K 暂停，J 倒看，L 正放";
+        }
         void WorkspaceKey(object sender,KeyEventArgs e)
         {
             if(e.Handled || Keyboard.FocusedElement is TextBoxBase or PasswordBox)return;
@@ -201,7 +251,12 @@ namespace kirakira.WPF.Pages
             }else if(Keyboard.Modifiers==ModifierKeys.None && source.Duration>0){
                 if(e.IsRepeat && e.Key!=bindings[4] && e.Key!=bindings[5])return;
                 var index=Array.IndexOf(bindings,e.Key);
-                if(index<0)return;
+                if(index<0){
+                    if(e.Key is Key.J or Key.K or Key.L && Keyboard.FocusedElement is not ComboBox){
+                        e.Handled=true;Shuttle(e.Key);
+                    }
+                    return;
+                }
                 if(Keyboard.FocusedElement is ComboBox ||
                     (Keyboard.FocusedElement is Slider or ListBoxItem && (e.Key==Key.Left||e.Key==Key.Right||index==4||index==5)))return;
                 if(e.Key==Key.Space && Keyboard.FocusedElement is ToggleButton)return;
@@ -218,67 +273,6 @@ namespace kirakira.WPF.Pages
                 if(index==1 || index==2 || index==3)Checkpoint();
             }else return;
             e.Handled=true;
-        }
-
-        CancellationTokenSource? waveJob;
-        int[]? peaks;
-        double waveOrigin;
-        void StopWave(){
-            waveJob?.Cancel();waveJob?.Dispose();waveJob=null;
-            peaks=null;Wave.Data=WaveSpeech.Data=WaveQuiet.Data=null;
-        }
-        async void RequestWave()
-        {
-            if(waveJob!=null||editSession==null||ProMode.IsChecked!=true||stripSpan<=0)return;
-            waveJob=CancellationTokenSource.CreateLinkedTokenSource(editSession.Token);
-            var token=waveJob.Token;
-            var path=source.Path;var start=waveOrigin=Math.Max(0,stripOffset-originalDelayMs/1000d);var span=stripSpan;
-            try{
-                await Task.Delay(420,token);
-                var result=await Task.Run(()=>ClipWave.Peaks(path,start,span,2048,token),token);
-                if(token.IsCancellationRequested)return;
-                peaks=result;PaintWave();
-            }
-            catch(OperationCanceledException){}
-            catch(Exception ex){if(!token.IsCancellationRequested)logger.Debug(ex,"音频波形不可用");}
-        }
-        void PositionWave(){
-            double x=Track.ActualWidth*(waveOrigin+originalDelayMs/1000d-Pan.Value)/SpanSeconds;
-            Canvas.SetLeft(Wave,x);Canvas.SetLeft(WaveSpeech,x);Canvas.SetLeft(WaveQuiet,x);
-        }
-        void PaintWave()
-        {
-            if(peaks==null||Track.ActualWidth<2)return;
-            var geometry=new StreamGeometry();
-            var width=Track.ActualWidth*stripSpan/SpanSeconds;
-            int bars=Math.Max(1,Math.Min(4096,(int)(width/2)));
-            var talk=new StreamGeometry();var quiet=new StreamGeometry();
-            var marks=new bool[bars];double origin=waveOrigin+originalDelayMs/1000d;
-            void Mark(double a,double b){
-                if(b<=origin||a>=origin+stripSpan||stripSpan<=0)return;
-                int from=Math.Max(0,(int)((a-origin)*bars/stripSpan));
-                int to=Math.Min(bars,(int)Math.Ceiling((b-origin)*bars/stripSpan));
-                for(int j=from;j<to;j++)marks[j]=true;
-            }
-            foreach(var l in LayerList.Items.OfType<ClipLayer>())if(l.Book!=null)
-                foreach(var c in l.Book.Lines)Mark(l.Start+c.Start,l.End>0?Math.Min(l.End,l.Start+c.End):l.Start+c.End);
-            foreach(var k in speech.Keys)Mark(k,k+3);
-            using(var voices=talk.Open())
-            using(var silent=quiet.Open())
-            using(var drawing=geometry.Open()){
-                for(int i=0;i<bars;i++){
-                    int peak=0;
-                    for(int j=i*peaks.Length/bars;j<Math.Max(i*peaks.Length/bars+1,(i+1)*peaks.Length/bars);j++)
-                        peak=Math.Max(peak,peaks[j]);
-                    var center=(TrackHost.Height+31)/2;
-                    double x=(i+.5)*width/bars, height=Math.Max(.55,(center-59)*Math.Sqrt(peak/32768d));
-                    var pen=peak<300?silent:marks[i]?voices:drawing;
-                    pen.BeginFigure(new Point(x,center-height),false,false);
-                    pen.LineTo(new Point(x,center+height),true,false);
-                }
-            }
-            geometry.Freeze();Wave.Data=geometry;
-            talk.Freeze();quiet.Freeze();WaveQuiet.Data=quiet;WaveSpeech.Data=talk;PositionWave();
         }
 
         bool ShowIssue(FrameworkElement field,string text){

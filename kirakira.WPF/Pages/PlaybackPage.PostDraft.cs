@@ -97,6 +97,17 @@ namespace kirakira.WPF.Pages
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             return new FileStream(file+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None,1,FileOptions.DeleteOnClose);
         }
+        internal static (DateTime when,string title)[] ScheduleFor(long uid){
+            var items=new List<(DateTime when,string title)>();
+            if(Directory.Exists(PostDirectory))
+                foreach(var file in Directory.EnumerateFiles(PostDirectory,"*.json")){
+                    try{
+                        var post=PostDraft.Read(file);
+                        if(post.Uid==uid)items.Add((post.When,post.Title));
+                    }catch(Exception ex){logger.Debug(ex,"无法读取定时稿件");}
+                }
+            return items.OrderBy(x=>x.when).ToArray();
+        }
         internal static IEnumerable<TaskBoard.Row> InterruptedPosts(HashSet<string> active){
             if(!Directory.Exists(PostDirectory))return Array.Empty<TaskBoard.Row>();
             var result=new List<TaskBoard.Row>();

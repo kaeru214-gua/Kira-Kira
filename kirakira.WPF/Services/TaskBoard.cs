@@ -17,6 +17,20 @@ namespace kirakira.WPF.Services
         readonly string key;
         string status="准备中";
         double? percent;
+        double sampleStart;
+        readonly System.Diagnostics.Stopwatch measured=new System.Diagnostics.Stopwatch();
+        TimeSpan lastProgress;
+        internal static string Estimate(double delta,double remaining,double seconds){
+            if(!(delta>=2&&remaining>0&&seconds>=5))return "";
+            double left=remaining*seconds/delta;
+            if(!(left>=1&&left<86400))return "";
+            return left<60?$" · 约 {Math.Ceiling(left)} 秒":$" · 约 {Math.Ceiling(left/60)} 分钟";
+        }
+        string TimeLeft(){
+            if(done||!percent.HasValue||!measured.IsRunning||(measured.Elapsed-lastProgress).TotalSeconds>15||
+               (Kind=="上传"&&BiliUploadService.TransfersPaused))return "";
+            return Estimate(percent.Value-sampleStart,100-percent.Value,lastProgress.TotalSeconds);
+        }
         bool done;
         Action? retry;
         Action? stop;
@@ -31,6 +45,13 @@ namespace kirakira.WPF.Services
                 if(waiting.Remove(this))permit?.TrySetCanceled();
             }
             cancel.Cancel();
+        }
+        internal async Task EnterCancelableRender(System.Threading.CancellationToken ct){
+            ct.ThrowIfCancellationRequested();
+            var task=EnterRender();
+            using(ct.Register(()=>{
+                lock(jobs)if(waiting.Remove(this))permit?.TrySetCanceled();
+            }))await task.ConfigureAwait(false);
         }
         internal Task EnterRender(){
             lock(jobs){
@@ -63,7 +84,7 @@ namespace kirakira.WPF.Services
         }
         static Row DescribeJob(TaskBoard job){
             int n=waiting.IndexOf(job);
-            var row=new Row(job.Kind,job.Name,n>=0?"排队第 "+(n+1)+" 位":job.status,job.percent,!job.done){BV=job.Published,Retry=job.retry,Stop=job.stop,FilePath=job.done?job.Output:null};
+            var row=new Row(job.Kind,job.Name,n>=0?"排队第 "+(n+1)+" 位":job.status+job.TimeLeft(),job.percent,!job.done){BV=job.Published,Retry=job.retry,Stop=job.stop,FilePath=job.done?job.Output:null};
             if(n>0)row.First=job.Promote;
             return row;
         }
@@ -80,7 +101,17 @@ namespace kirakira.WPF.Services
         }
         internal static bool Busy {get{lock(jobs)return jobs.Any(j=>!j.done);}}
         internal void Report(string s){lock(jobs)if(!done)status=s;}
-        internal void Report(double p){lock(jobs)if(!done && !double.IsNaN(p))percent=Math.Max(0,Math.Min(100,p));}
+        internal void Report(double p){
+            lock(jobs){
+                if(done||double.IsNaN(p))return;
+                p=Math.Max(0,Math.Min(100,p));
+                if(!percent.HasValue||p<percent.Value||(measured.Elapsed-lastProgress).TotalSeconds>15){
+                    measured.Restart();sampleStart=p;
+                }
+                if(p!=percent)lastProgress=measured.Elapsed;
+                percent=p;
+            }
+        }
         internal void End(string message,Action? next=null)
         {
             lock(jobs)
@@ -133,11 +164,11 @@ namespace kirakira.WPF.Services
                     Stop=compression.Stop, PauseLabel=compression.IsPaused?"继续":"暂停",
                     Toggle=VideoCompressService.IsRunning&&!VideoCompressService.Recognizing&&!compression.WaitingForUpdate
                         ?(Action)(()=>compression.SetPaused(!compression.IsPaused)):null});
-            var failed=compression.Items.Count(x=>x.StatusText=="失败");
+            var failed=compression.Items.Count(x=>x.State==CompressionState.Failed);
             if(failed>0)list.Add(new Row("压制",failed+" 项失败",compression.IsBusy?"等待队列空闲":"保留已完成和手动停止的任务",null,false){
                 Retry=compression.IsBusy?null:(Action)(()=>compression.Start(VideoCompressSettings.Current))});
             int count=BiliUploadQueue.Instance.PendingCount;
-            if(count>0)list.Add(new Row("上传",count+" 项等待中","按队列顺序处理",null,false));
+            if(count>0)list.Add(new Row("上传",count+" 项等待中",BiliUploadService.TransfersPaused?"已暂停，点击继续全部上传":"按队列顺序处理",null,false));
             lock(jobs)
                 foreach(var job in jobs.OrderBy(j=>j.done?int.MaxValue:waiting.IndexOf(j)))
                     list.Add(DescribeJob(job));
@@ -161,12 +192,26 @@ namespace kirakira.WPF.Services
             internal string? PostPath;
             public Visibility CanResume=>PostPath==null?Visibility.Collapsed:Visibility.Visible;
             public Visibility CanStop=>Stop==null?Visibility.Collapsed:Visibility.Visible;
+            internal int Group=>Meter==Visibility.Visible?1:
+                Retry!=null||PostPath!=null||Status.Contains("失败")||Status.Contains("异常")||
+                Status.Contains("待核")||Status.Contains("待复")||Status.Contains("排队")||Status.Contains("等待")||
+                Category=="恢复"||Category=="诊断"||Category=="时段"||Status.Contains("未录制")?2:
+                Status.StartsWith("完成")||Status.StartsWith("已完成")||Status.StartsWith("投稿成功")?3:0;
             public string Advice=>ClipDelivery.Advice(Status);
             public Visibility HasAdvice=>Advice.Length==0?Visibility.Collapsed:Visibility.Visible;
             public Visibility CanPause=>Toggle==null?Visibility.Collapsed:Visibility.Visible;
             public string PauseLabel {get;internal set;}="暂停";
-            public string StopLabel=>Category=="压制"?"停止整批":Category=="导出"?"取消导出":"取消定时";
+            public string StopLabel=>Category=="压制"?"停止整批":Category=="导出"?"取消导出":Category=="识别"?"取消识别":"取消定时";
             internal Action? Retry,First,Stop,Toggle;
+            // Refresh command targets even when the displayed values are unchanged.
+            internal bool Reuse(Row next){
+                if(Category!=next.Category||Title!=next.Title||Status!=next.Status||Percent!=next.Percent||
+                   Pending!=next.Pending||Meter!=next.Meter||BV!=next.BV||FilePath!=next.FilePath||
+                   PostPath!=next.PostPath||CanPause!=next.CanPause||PauseLabel!=next.PauseLabel||
+                   CanPromote!=next.CanPromote||CanRetry!=next.CanRetry||CanStop!=next.CanStop)return false;
+                Retry=next.Retry;First=next.First;Stop=next.Stop;Toggle=next.Toggle;
+                return true;
+            }
             internal Row(string kind,string title,string message,double? amount,bool running)
             {
                 Category=kind;Title=title;Status=message+(amount.HasValue && running?$"    {amount:0.0}%":"");

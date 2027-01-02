@@ -132,7 +132,13 @@
                 <Button Content="按状态" Tag="{x:Static local:SortedBy.Status}" Click="MenuItem_SortBy_Click"/>
             </StackPanel>
         </DockPanel>
-            <Button x:Name="HomeSummary" Click="OpenSummary" Style="{StaticResource MacQuietButtonStyle}" HorizontalAlignment="Left" Margin="40,0,0,8" Padding="9,3" Visibility="Collapsed" ToolTip="查看任务中心"/>
+            <WrapPanel Margin="40,0,20,8">
+            <Button x:Name="HomeSummary" Click="OpenSummary" Style="{StaticResource MacQuietButtonStyle}" HorizontalAlignment="Left" Margin="0,0,6,0" Padding="9,3" Visibility="Collapsed" ToolTip="查看任务中心"/>
+                <Button x:Name="HomeEditor" Content="剪视频" ToolTip="打开时间轴剪辑，选视频或继续草稿" Click="EditFromHome" Padding="10,3" Style="{StaticResource MacQuietButtonStyle}"/>
+                <Button x:Name="HomeSongs" Content="剪歌舞" ToolTip="选录播、识别歌舞和核对歌词" Click="SongsFromHome" Padding="10,3" Style="{StaticResource MacQuietButtonStyle}"/>
+                <Button x:Name="HomeTasks" Content="任务中心" Click="OpenSummary" Visibility="Collapsed" Padding="10,3" Style="{StaticResource MacQuietButtonStyle}"/>
+                <Button Click="HomeShortcuts" Content="···" ToolTip="选择首页快捷入口" Style="{StaticResource MacQuietButtonStyle}" MinWidth="32"/>
+            </WrapPanel>
         </StackPanel>
         <ui:ItemsRepeaterScrollHost x:Name="LocalGrid" Grid.Row="1" Margin="40,0,40,10">
             <ScrollViewer x:Name="HomeScroll">

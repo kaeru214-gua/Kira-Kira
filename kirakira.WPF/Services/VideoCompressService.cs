@@ -325,6 +325,7 @@ namespace kirakira.WPF.Services
                     logger.Debug("[FFmpeg] {Line}", e.Data);
                 };
 
+                if(!WorkCapacity.Available(output,0))throw new IOException("磁盘余量不足，请释放空间后重试压制。");
                 logger.Information("[压制] 开始 {Input} -> {Output}", input, output);
 
                 lock(processLock){
@@ -342,8 +343,13 @@ namespace kirakira.WPF.Services
                 {
                     proc.BeginOutputReadLine();
                     proc.BeginErrorReadLine();
+                    int spaceTick=0;
                     while (!proc.WaitForExit(500))
                     {
+                        if(++spaceTick%20==0&&!WorkCapacity.Available(output,0)){
+                            try{proc.Kill();proc.WaitForExit(3000);}catch(InvalidOperationException){}
+                            throw new IOException("磁盘余量不足，已停止本次压制以保护录制，请释放空间后继续。");
+                        }
                         if (ct.IsCancellationRequested)
                         {
                             try { proc.Kill(); } catch (InvalidOperationException) { }

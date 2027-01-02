@@ -17,24 +17,44 @@ namespace kirakira.WPF.Services
 
         private static readonly ILogger logger = Log.ForContext(typeof(BiliUploadQueue));
 
-        private readonly List<(DateTimeOffset? start,bool manual,Func<Task> run)> jobs = new();
+        private readonly List<(DateTimeOffset? start,bool manual,Func<Task> run,string label)> jobs = new();
 
+        internal sealed class Slot
+        {
+            internal Func<Task> Job=null!;
+            internal string Label="";
+            public override string ToString()=>Label;
+        }
+        internal Slot[] WaitingList(){
+            lock(jobs)return jobs.ConvertAll(x=>new Slot{Job=x.run,Label=x.label}).ToArray();
+        }
+        internal bool Reorder(Slot selected,Slot target){
+            lock(jobs){
+                int from=jobs.FindIndex(x=>x.run==selected.Job),to=jobs.FindIndex(x=>x.run==target.Job);
+                if(from<0||to<0||from==to)return false;
+                var job=jobs[from];jobs.RemoveAt(from);jobs.Insert(to,job);
+                ordered.Clear();
+                foreach(var item in jobs)ordered.Add(item.run);
+                return true;
+            }
+        }
+        readonly HashSet<Func<Task>> ordered=new();
         private bool Take(out Func<Task> job)
         {
             lock(jobs)
             {
-                if(jobs.Count==0){job=null!;return false;}
+                if(BiliUploadService.TransfersPaused||jobs.Count==0){job=null!;return false;}
                 if(ProcessingHours.Waiting){
                     int manual=jobs.FindIndex(x=>x.manual);
                     if(manual<0){job=null!;return false;}
-                    job=jobs[manual].run;jobs.RemoveAt(manual);return true;
+                    job=jobs[manual].run;ordered.Remove(job);jobs.RemoveAt(manual);return true;
                 }
                 // Keep non-recording jobs in their original slots.
                 int next=0;
-                if(jobs[0].start.HasValue)
+                if(!ordered.Contains(jobs[0].run)&&jobs[0].start.HasValue)
                     for(int i=1;i<jobs.Count;i++)
                         if(jobs[i].start<jobs[next].start)next=i;
-                job=jobs[next].run;
+                job=jobs[next].run;ordered.Remove(job);
                 if(next>0) {
                     for(int i=next-1;i>=0;i--)
                         if(jobs[i].start.HasValue){jobs[next]=jobs[i];next=i;}
@@ -71,6 +91,9 @@ namespace kirakira.WPF.Services
                 return;
             }
 
+            string label;
+            try{label=System.IO.Path.GetFileName(key??"")??"";}catch(ArgumentException){label="";}
+            if(label.Length==0)label="待上传任务";
             lock(jobs) jobs.Add((start,manual,async () =>
             {
                 try
@@ -82,14 +105,14 @@ namespace kirakira.WPF.Services
                     if (!string.IsNullOrWhiteSpace(key))
                         this.activeKeys.TryRemove(key!, out _);
                 }
-            }));
+            },label));
             logger.Information("[上传] 队列加入任务，待处理 {Count}", PendingCount);
             Notify();
-            _ = ProcessAsync();
+            Wake();
         }
 
         internal void Wake(){
-            lock(jobs)if(jobs.Count==0||IsRunning||ProcessingHours.Waiting&&!jobs.Exists(x=>x.manual))return;
+            lock(jobs)if(BiliUploadService.TransfersPaused||jobs.Count==0||IsRunning||ProcessingHours.Waiting&&!jobs.Exists(x=>x.manual))return;
             _=ProcessAsync();
         }
 

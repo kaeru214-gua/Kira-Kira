@@ -2,8 +2,6 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Controls;
-using CliWrap;
-using CliWrap.Buffered;
 ﻿using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Windows;
@@ -30,7 +28,20 @@ namespace kirakira.WPF.Pages
             this.Unloaded += (s, e) => {boardTimer.Stop();audit?.Cancel();DetachCompressionPanel();};
         }
 
-        void Report(string message){ReportHint.Visibility=Visibility.Visible;ReportHint.Text=message;}
+        void ReleaseMediaCache(object sender,RoutedEventArgs e){
+            ClipWave.ClearCache();MediaProbe.ClearCache();
+            Report("已释放本次运行缓存的波形和视频信息。未改动工程、原片或识别文件。", true);
+        }
+        int reportVersion;
+        async void Report(string message, bool transient=false)
+        {
+            var version=++reportVersion;
+            ReportHint.Visibility=Visibility.Visible;
+            ReportHint.Text=message;
+            if(!transient)return;
+            await System.Threading.Tasks.Task.Delay(6000);
+            if(version==reportVersion)ReportHint.Visibility=Visibility.Collapsed;
+        }
         async void CheckDraftPosts(object sender,RoutedEventArgs e){
             try{await PlaybackPage.ReviewQueue(Window.GetWindow(this));}
             catch(Exception ex){Report("无法读取待恢复稿件 · "+ex.Message);}
@@ -47,13 +58,56 @@ namespace kirakira.WPF.Pages
                 DockPanel.SetDock(tip,Dock.Top);panel.Children.Add(tip);
                 var filter=new TextBox{Text=sender is FrameworkElement{DataContext:TaskBoard.Row task}&&task.Category=="上传"?Path.GetFileNameWithoutExtension(task.Title):"",ToolTip="搜索标题、BV 号或处理状态",Margin=new Thickness(0,0,0,10)};
                 DockPanel.SetDock(filter,Dock.Top);panel.Children.Add(filter);
-                var problems=new CheckBox{Content="仅看待核实、失败和退回",Margin=new Thickness(0,0,0,8)};
+                var problems=new CheckBox{Content="仅看待核实、异常和归档待处理",Margin=new Thickness(0,0,0,8)};
                 DockPanel.SetDock(problems,Dock.Top);panel.Children.Add(problems);
-                var list=new ListBox{ItemsSource=items.Select(x=>x.ToString()).ToArray()};
+                var list=new ListBox();
+                var review=new Button{Content="复核所选稿件",ToolTip="按 BV 号核对公开状态，不会重复上传或删除文件。",IsEnabled=false,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,8,0,0)};
+                review.SetResourceReference(StyleProperty,"MacAccentButtonStyle");
+                var controls=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
+                DockPanel.SetDock(controls,Dock.Bottom);panel.Children.Add(controls);
+                void FolderButton(string label,Func<UploadHistoryStore.Receipt,string> get){
+                    var button=new Button{Content=label,Margin=new Thickness(0,8,8,0)};
+                    button.Click+=(_,__)=>{
+                        var path=list.SelectedItem is UploadHistoryStore.Receipt item?get(item):"";
+                        try{
+                            if(string.IsNullOrEmpty(path)||!System.Text.RegularExpressions.Regex.IsMatch(path,@"^[a-zA-Z]:[\\/]")||!Directory.Exists(path)){
+                                tip.Text="请选择仍保留本地目录的新记录。";return;
+                            }
+                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path){UseShellExecute=true});
+                        }catch{tip.Text="目录暂时无法打开。";}
+                    };
+                    controls.Children.Add(button);
+                }
+                FolderButton("原片目录",x=>x.SourceFolder);
+                FolderButton("素材目录",x=>x.ArchiveFolder);
+                var recover=new Button{Content="补查录播",Margin=new Thickness(0,8,8,0),ToolTip="检查已结束的录播，按当前自动处理设置补做缺失步骤。"};
+                recover.Click+=async (_,__)=>{
+                    if(RootPage.Current==null)return;
+                    recover.IsEnabled=false;tip.Text="正在检查已结束的录播…";
+                    try{
+                        tip.Text=await RootPage.Current.RecoverNow();
+                        items=await Task.Run(UploadHistoryStore.Recent);Search();
+                    }catch(Exception ex){tip.Text="检查未完成 · "+ex.Message;}
+                    finally{recover.IsEnabled=true;}
+                };
+                controls.Children.Add(recover);controls.Children.Add(review);
+                bool running=false;
+                void Ready()=>review.IsEnabled=!running&&list.SelectedItem is UploadHistoryStore.Receipt row&&!row.Pending&&!string.IsNullOrEmpty(row.BV);
+                list.SelectionChanged+=(_,__)=>Ready();
+                review.Click+=async (_,__)=>{
+                    if(running||!(list.SelectedItem is UploadHistoryStore.Receipt row))return;
+                    running=true;Ready();tip.Text="正在核对 "+row.BV;
+                    try{
+                        tip.Text=await UploadHistoryStore.CheckOne(row);
+                        items=await Task.Run(UploadHistoryStore.Recent);Search();
+                        list.SelectedItem=items.FirstOrDefault(x=>x.ReceiptName==row.ReceiptName&&list.Items.Contains(x));
+                    }catch(Exception){tip.Text="复核未完成，请稍后重试或到创作中心核实。";}
+                    finally{running=false;Ready();}
+                };
                 if(items.Length==0)tip.Text="暂无记录。后续处理的场次会显示在这里。";
                 void Search(){
-                    list.ItemsSource=items.Where(r=>problems.IsChecked!=true||r.Pending||r.Aid>0&&!r.Checked||r.Status.Contains("失败")||r.Status.Contains("退回")||r.Status.Contains("未通过"))
-                        .Select(x=>x.ToString()).Where(x=>x.IndexOf(filter.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0).ToArray();
+                    list.ItemsSource=items.Where(r=>problems.IsChecked!=true||r.NeedsAttention)
+                        .Where(x=>x.ToString().IndexOf(filter.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0).ToArray();
                 }
                 filter.TextChanged+=(_,__)=>Search();problems.Click+=(_,__)=>Search();
                 Search();panel.Children.Add(list);dialog.Content=panel;dialog.ShowDialog();
@@ -88,45 +142,29 @@ namespace kirakira.WPF.Pages
                         "未收录账号、路径、视频、标题、字幕和原始日志。"};
                     var events=rows.OrderByDescending(row=>row.Updated).Take(30).Select(ReportRow);
                     File.WriteAllLines(file,info.Concat(new[]{"近期场次处理摘要（最多 30 条）"}).Concat(events),System.Text.Encoding.UTF8);
-                });Report("故障报告已保存到本机。");
+                });Report("故障报告已保存到本机。", true);
             }catch(Exception ex){Report("未能保存 · "+ex.Message);}
         }
         CancellationTokenSource? audit;
         async void AuditFile(object sender,RoutedEventArgs e){
             if(audit!=null){audit.Cancel();return;}
-            var dlg=new Microsoft.Win32.OpenFileDialog{Title="选择需要抽查的录播",Filter="视频|*.mp4;*.mkv;*.flv;*.ts;*.mov;*.webm"};
+            var dlg=new Microsoft.Win32.OpenFileDialog{Title="选择要检查的视频",Filter="视频|*.mp4;*.mkv;*.flv;*.ts;*.mov;*.webm"};
             if(dlg.ShowDialog(Window.GetWindow(this))!=true)return;
-            using var job=new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            audit=job;AuditButton.Content="取消检查";Report("正在抽查视频，不会修改原文件…");
-            try{string file=dlg.FileName;Report(await Task.Run(()=>Audit(file,job.Token),job.Token));}
-            catch(Exception ex){Report(job.IsCancellationRequested?"检查取消或超时。":ex.Message);}
-            finally{audit=null;AuditButton.Content="检查录播";}
-        }
-        internal static async Task<string> Audit(string file,CancellationToken token){
-            var info=MediaProbe.Probe(file);
-            if(info==null||info.Width<=0||info.DurationSec<=0)return "无法读取视频轨或时长，请检查文件是否损坏。";
-            var messages=new System.Collections.Generic.List<string>();
-            bool audio=!string.IsNullOrEmpty(info.AudioCodec);
-            if(!audio)messages.Add("缺少音轨");
-            foreach(double at in new[]{0,Math.Max(0,info.DurationSec/2-4),Math.Max(0,info.DurationSec-8)}.Distinct()){
-                token.ThrowIfCancellationRequested();
-                var args=new System.Collections.Generic.List<string>{"-nostdin","-hide_banner","-nostats","-progress","pipe:1","-v","info","-xerror","-threads","2","-ss",ClipLayer.N(at),"-i",file,"-t","8","-vf","scale=256:-2,blackdetect=d=2:pix_th=0.1"};
-                if(audio)args.AddRange(new[]{"-af","silencedetect=noise=-55dB:d=3"});
-                args.AddRange(new[]{"-f","null","-"});
-                var result=await Cli.Wrap(VideoCompressService.FfmpegPath).WithArguments(args).WithValidation(CommandResultValidation.None).ExecuteBufferedAsync(token).ConfigureAwait(false);
-                string label=TimeSpan.FromSeconds(at).ToString(@"hh\:mm\:ss")+" 附近";
-                if(result.ExitCode!=0||result.StandardError.Contains("Output file is empty"))messages.Add(label+"解码异常");
-                else{
-                    var progress=System.Text.RegularExpressions.Regex.Matches(result.StandardOutput,@"(?m)^out_time_us=(\d+)");
-                    double expected=Math.Min(8,info.DurationSec-at);
-                    if(progress.Count>0&&long.TryParse(progress[progress.Count-1].Groups[1].Value,out var us)&&
-                       expected>2&&us/1000000d<expected-1.25)messages.Add(label+$"解码提前结束，抽查段短约 {expected-us/1000000d:0.0} 秒");
-                }
-                if(result.StandardError.Contains("black_start:"))messages.Add(label+"黑屏");
-                if(result.StandardError.Contains("silence_start:"))messages.Add(label+"无声");
+            bool full=WholeAudit.IsChecked==true;
+            using var job=new CancellationTokenSource();
+            if(!full)job.CancelAfter(TimeSpan.FromMinutes(3));
+            audit=job;WholeAudit.IsEnabled=false;AuditButton.Content="取消检查";
+            var progress=new Progress<string>(s=>{if(audit==job&&!job.IsCancellationRequested)Report(s);});
+            Report(full?"正在检查整场视频，可随时取消…":"正在抽查视频，不会修改原文件…");
+            try{
+                string file=dlg.FileName;
+                string result=await Task.Run(()=>full?MediaAudit.Full(file,job.Token,progress):Audit(file,job.Token),job.Token);
+                Report(result);
             }
-            return (messages.Count==0?"抽查未发现异常":string.Join(" · ",messages))+"。仅抽查首、中、尾各最多 8 秒。";
+            catch(Exception ex){Report(job.IsCancellationRequested?"检查取消或超时。":ex.Message);}
+            finally{audit=null;WholeAudit.IsEnabled=true;AuditButton.Content="检查录播";}
         }
+        internal static Task<string> Audit(string file,CancellationToken token)=>MediaAudit.Sample(file,token);
         readonly DispatcherTimer boardTimer=new DispatcherTimer {Interval=TimeSpan.FromSeconds(1)};
         int postRevision=-1;
         bool refreshingPosts;
@@ -183,6 +221,26 @@ namespace kirakira.WPF.Pages
         bool sampling;
         DateTime nextSample,nextReceiptRead;
         string receiptNotice="";
+        static string RecordingChecks(){
+            if(!RecordingModeSettings.AutoRecordEnabled)return "";
+            var dir=RecordingModeSettings.RecordingDirectory;
+            var warnings=new System.Collections.Generic.List<string>();
+            if(string.IsNullOrWhiteSpace(dir)||!Directory.Exists(dir))warnings.Add("请在设置中重新选择录制目录");
+            else{
+                try{
+                    var drive=new DriveInfo(Path.GetPathRoot(dir));
+                    if(drive.DriveType==DriveType.Fixed&&drive.AvailableFreeSpace<5L*1024*1024*1024)
+                        warnings.Add("录制盘不足 5 GB，请预留原片和压制空间");
+                }catch(IOException){warnings.Add("无法读取录制盘剩余空间");}
+                catch(ArgumentException){} // UNC share
+                if(MaterialSettings.Enabled&&(!Directory.Exists(MaterialSettings.ArchiveRoot)||
+                    !MaterialSettings.Separate(MaterialSettings.ArchiveRoot,dir)))
+                    warnings.Add("请在设置中指定独立且可用的素材目录");
+            }
+            if(BiliUploadSettings.AutoUploadEnabled&&!(UserSessionStore.Load()?.Uid>0))warnings.Add("已开自动上传，请在「我的」登录");
+            return string.Join(" · ",warnings);
+        }
+        string recordingChecks="";
         async void SampleMemory(){
             if(!IsVisible||sampling||DateTime.UtcNow<nextSample)return;
             sampling=true;
@@ -190,10 +248,11 @@ namespace kirakira.WPF.Pages
                 string memory=await Task.Run(CurrentResources);
                 if(DateTime.UtcNow>=nextReceiptRead){
                     nextReceiptRead=DateTime.UtcNow.AddMinutes(2);
-                    int issues=await Task.Run(()=>UploadHistoryStore.Recent().Count(r=>r.Status.Contains("退回")||r.Status.Contains("未通过")));
-                    receiptNotice=issues==0?"":$"   ·   {issues} 条投稿异常，请查看场次与投稿记录";
+                    recordingChecks=await Task.Run(RecordingChecks);
+                    int issues=await Task.Run(()=>UploadHistoryStore.Recent().Count(r=>r.NeedsAttention));
+                    receiptNotice=issues==0?"":$"   ·   {issues} 条记录待核对，点「场次与投稿记录」查看";
                 }
-                LiveResources.Text=memory+receiptNotice;
+                LiveResources.Text=memory+receiptNotice+(recordingChecks==""?"":"\n"+recordingChecks);
             }
             catch(Exception){LiveResources.Text="未能读取资源占用";}
             finally{nextSample=DateTime.UtcNow.AddSeconds(10);sampling=false;}
@@ -292,14 +351,33 @@ namespace kirakira.WPF.Pages
             }catch(Exception ex){Report("检查失败 · "+ex.Message);}
             finally{button.IsEnabled=true;}
         }
-        private void RefreshBoard()
+        readonly System.Collections.ObjectModel.ObservableCollection<TaskBoard.Row> boardRows=new();
+        void TaskHelp(object sender,RoutedEventArgs e)=>kirakira.WPF.Controls.TutorialDialog.Topic(this,"任务中心");
+        void FilterJobs(object sender,SelectionChangedEventArgs e){
+            if(IsLoaded&&JobFilter!=null)RefreshBoard(true);
+        }
+        private void RefreshBoard(bool force=false)
         {
-            if(Mouse.Captured!=null)return;
+            if(!force&&Mouse.Captured!=null)return;
             if(postRevision!=PlaybackPage.PostListChanged&&!refreshingPosts)_=FetchPostsAsync();
-            var rows=pendingPosts.Concat(TaskBoard.Snapshot(RootPage.Current?.Model.Recorder)).ToArray();
+            var all=pendingPosts.Concat(TaskBoard.Snapshot(RootPage.Current?.Model.Recorder)).ToArray();
+            var filter=JobFilter.SelectedIndex;
+            string Kind(string category)=>category switch{
+                "录制" or "识别" or "压制" or "导出" or "上传"=>category,
+                "合并"=>"录制","恢复"=>"上传",_=>"其他"};
+            var type=JobCategory.SelectedIndex>0?(JobCategory.SelectedItem as ComboBoxItem)?.Content as string:null;
+            var rows=all.Where(r=>(filter<=0||r.Group==filter)&&(type==null||Kind(r.Category)==type)).ToArray();
+            JobCounts.Text=$"进行中 {all.Count(r=>r.Group==1)}   ·   待处理 {all.Count(r=>r.Group==2)}   ·   已完成 {all.Count(r=>r.Group==3)}";
             TaskSummary.Text=rows.Length==0?"暂无任务 · 录制、压制、上传和合并":$"共 {rows.Length} 条"+(pendingPosts.Length>0?$" · {pendingPosts.Length} 条定时投稿待确认":"");
+            if(filter>0||type!=null)TaskSummary.Text=rows.Length==0?"当前筛选下没有任务":$"显示 {rows.Length} / {all.Length} 条";
+            if(BiliUploadService.TransfersPaused)TaskSummary.Text="上传已暂停 · 正在进行的请求会先完成";
             if(postError!=null)TaskSummary.Text="定时记录读取失败 · "+postError;
-            AllTasks.ItemsSource=rows;
+            if(AllTasks.ItemsSource!=boardRows)AllTasks.ItemsSource=boardRows;
+            for(int i=0;i<rows.Length;i++){
+                if(i>=boardRows.Count)boardRows.Add(rows[i]);
+                else if(!boardRows[i].Reuse(rows[i]))boardRows[i]=rows[i];
+            }
+            while(boardRows.Count>rows.Length)boardRows.RemoveAt(boardRows.Count-1);
         }
         void PromoteRender(object sender,RoutedEventArgs e){
             if(sender is FrameworkElement { DataContext: TaskBoard.Row row })row.First?.Invoke();
@@ -327,10 +405,19 @@ namespace kirakira.WPF.Pages
             catch(Exception ex){MessageBox.Show("无法重试 · "+ex.Message);}
         }
 
+        void ToolKey(object sender,KeyEventArgs e){
+            if(e.Key!=Key.Enter&&e.Key!=Key.Space)return;
+            if(e.OriginalSource!=sender)return;
+            e.Handled=true;
+            OpenTool(sender);
+        }
         private void ToolCard_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
+            e.Handled=true;
+            OpenTool(sender);
+        }
+        static void OpenTool(object sender){
             if (sender is not FrameworkElement { Tag: string tag }) return;
-            e.Handled = true;
             if(tag=="LocalTimeline"){PlaybackPage.RequestTimeline();tag="PlaybackPage";}
             if (tag == "SongCut") tag="ToolboxSongsPage";
             RootPage.Current?.NavigateToPage(tag);

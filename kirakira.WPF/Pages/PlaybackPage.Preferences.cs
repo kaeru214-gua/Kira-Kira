@@ -17,7 +17,8 @@ namespace kirakira.WPF.Pages
         Key[] bindings=defaultKeys.ToArray();
         double extraHeight;
         sealed class Preferences {
-            public bool Pro;
+            public bool Pro,AuditOutput;
+            public string[]? Favorites;
             public Key[]? Keys;
             public double? Library,Side;
             public double Height;
@@ -26,12 +27,23 @@ namespace kirakira.WPF.Pages
             kirakiraVersion.ProfileName,"clip-workspace.json");
         static bool Usable(Key key)=>key==Key.Space||key==Key.Left||key==Key.Right||
             (key>=Key.A && key<=Key.Z)||(key>=Key.D0 && key<=Key.D9);
+        int noticeRevision;
+        async void ShowEditSuccess(string text){
+            int id=++noticeRevision;
+            ClipHint.Text=text;
+            await System.Threading.Tasks.Task.Delay(6000);
+            if(id==noticeRevision&&ClipHint.Text==text)ClipHint.Text="";
+        }
+        bool auditOutput;
+        string[] favorites=Array.Empty<string>();
         void LoadWorkspace(){
             try{
-                if(File.Exists(SettingsFile)){
-                    var settings=JsonConvert.DeserializeObject<Preferences>(File.ReadAllText(SettingsFile));
+                if(File.Exists(SettingsFile)||File.Exists(Path.ChangeExtension(SettingsFile,"backup.json"))){
+                    var settings=kirakira.WPF.Services.ProfileFile.Read<Preferences>(SettingsFile);
                     if(settings!=null){
                         if(settings.Pro)ProMode.IsChecked=true;
+                        auditOutput=settings.AuditOutput;
+                        favorites=(settings.Favorites??Array.Empty<string>()).Where(x=>quickTools.Contains(x)).Distinct().Take(3).ToArray();
                         if(settings.Keys is Key[] keys && keys.Length==actions.Length && keys.All(Usable)
                             && keys.Distinct().Count()==keys.Length)bindings=keys;
                         if(settings.Library>=156 && settings.Library<=400)libraryWidth=settings.Library;
@@ -40,13 +52,13 @@ namespace kirakira.WPF.Pages
                     }
                 }
             }catch(Exception ex){logger.Debug(ex,"剪辑偏好读取失败");}
-            ShowBindings();
+            ShowBindings();RefreshFavorites();
         }
         void SaveWorkspace(){
             try{
                 Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile)!);
-                var prefs=new Preferences{Pro=ProMode.IsChecked==true,Keys=bindings,Library=libraryWidth,Side=sideWidth,Height=extraHeight};
-                File.WriteAllText(SettingsFile,JsonConvert.SerializeObject(prefs));
+                var prefs=new Preferences{AuditOutput=auditOutput,Favorites=favorites,Pro=ProMode.IsChecked==true,Keys=bindings,Library=libraryWidth,Side=sideWidth,Height=extraHeight};
+                kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(SettingsFile,JsonConvert.SerializeObject(prefs));
             }catch(Exception ex){logger.Debug(ex,"剪辑偏好保存失败");ClipHint.Text="布局仅本次生效，无法保存偏好。";}
         }
         void SaveLayout(object sender,DragCompletedEventArgs e)=>SaveWorkspace();
@@ -90,6 +102,42 @@ namespace kirakira.WPF.Pages
                 HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
             window.Content=panel;
             return window.ShowDialog()==true;
+        }
+        static readonly string[] quickTools={"样片","混剪","截帧","马赛克","草稿","隐私检查"};
+        void RefreshFavorites(){
+            QuickTools.Children.Clear();
+            foreach(var name in favorites){
+                var tool=new Button{Style=(Style)Clips.FindResource("EditButton"),Content=name,ToolTip="常用工具 · "+name+"，在工程菜单中可更改"};
+                tool.Click+=(_,e)=>{
+                    if(projectBusy||exporting)return;
+                    if(name=="混剪"){MultiVideo();return;}
+                    if(name=="草稿"&&editingLocal&&songEdit==null){_=RecentDraftsAsync();return;}
+                    if(editSession!=null&&source.Duration>0){
+                        if(name=="马赛克"){AddMask(tool,e);return;}
+                        if(name=="隐私检查"){PrivacyCheck();return;}
+                        if(editingLocal&&!source.Dvr){
+                            if(name=="截帧"){SaveStillFrames();return;}
+                            if(name=="样片"){SampleCut(1);return;}
+                        }
+                    }
+                    ClipHint.Text="当前来源暂不支持，请在本地剪辑中打开视频。";
+                };
+                QuickTools.Children.Add(tool);
+            }
+        }
+        void CustomizeTools(){
+            var panel=new StackPanel();
+            panel.Children.Add(new TextBlock{Text="最多选择三项。小窗口下常用工具可横向滚动。",TextWrapping=TextWrapping.Wrap});
+            var tools=quickTools.Select(name=>new CheckBox{Content=name,Margin=new Thickness(0,7,0,0),IsChecked=favorites.Contains(name)}).ToArray();
+            void Update(){
+                bool full=tools.Count(x=>x.IsChecked==true)>=3;
+                foreach(var x in tools)x.IsEnabled=!full||x.IsChecked==true;
+            }
+            foreach(var x in tools){panel.Children.Add(x);x.Click+=(_,__)=>Update();}
+            Update();
+            if(!EditorDialog("自定义常用工具",panel,"保存"))return;
+            favorites=tools.Where(x=>x.IsChecked==true).Select(x=>(string)x.Content).ToArray();
+            RefreshFavorites();SaveWorkspace();
         }
         void CustomizeKeys(){
             var keys=bindings.ToArray();

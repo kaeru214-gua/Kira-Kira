@@ -13,18 +13,19 @@ namespace kirakira.WPF.Services
             Environment.SpecialFolder.ApplicationData), kirakiraVersion.ProfileName, "material_settings.json");
         sealed class Data
         {
+            public bool ByMonth {get;set;}
             public bool Enabled { get; set; }
             public string? ArchiveRoot { get; set; }
         }
         static volatile Data current = new Data();
+        internal static bool ByMonth=>current.ByMonth;
         public static bool Enabled => current.Enabled;
         public static string? ArchiveRoot => current.ArchiveRoot;
         static MaterialSettings()
         {
             try
             {
-                if (File.Exists(FilePath))
-                    current = JsonConvert.DeserializeObject<Data>(File.ReadAllText(FilePath)) ?? new Data { Enabled = true };
+                current=ProfileFile.Read<Data>(FilePath)??new Data();
             }
             catch (Exception ex)
             {
@@ -58,11 +59,11 @@ namespace kirakira.WPF.Services
             return Save(true, picker.SelectedPath);
         }
 
-        internal static bool Save(bool enabled, string? root)
+        internal static bool Save(bool enabled, string? root,bool? byMonth=null)
         {
             try
             {
-                var next = new Data { Enabled = enabled, ArchiveRoot = root };
+                var next = new Data { Enabled = enabled, ArchiveRoot = root, ByMonth=byMonth??current.ByMonth };
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
                 kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(FilePath, JsonConvert.SerializeObject(next, Formatting.Indented));
                 current = next;

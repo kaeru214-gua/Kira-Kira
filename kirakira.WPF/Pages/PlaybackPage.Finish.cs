@@ -106,78 +106,6 @@ namespace kirakira.WPF.Pages
             }catch(Exception ex){ClipHint.Text="打包未完成 · "+ex.Message;}
             finally{projectBusy=false;}
         }
-        sealed class MixRow:System.ComponentModel.INotifyPropertyChanged{
-            public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
-            public void SetPoster(BitmapSource? image){Poster=image;PropertyChanged?.Invoke(this,new System.ComponentModel.PropertyChangedEventArgs(nameof(Poster)));}
-            internal string File="";
-            public string Name=>Path.GetFileName(File);
-            public string Begin{get;set;}="";
-            public string Finish{get;set;}="";
-            public BitmapSource? Poster{get;set;}
-        }
-        void MultiVideo(){
-            var panel=new DockPanel{Margin=new Thickness(16)};
-            var window=Sheet("跨视频混剪 · 720p / 30 帧",panel);
-            var options=new WrapPanel();DockPanel.SetDock(options,Dock.Top);panel.Children.Add(options);
-            var bar=new WrapPanel();DockPanel.SetDock(bar,Dock.Bottom);panel.Children.Add(bar);
-            var hint=new TextBlock{Text="直接剪原视频，已有字幕和贴纸请先导出后添加。支持 2～12 段，可多次添加同一个视频。",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,6,0,8)};
-            DockPanel.SetDock(hint,Dock.Top);panel.Children.Add(hint);
-            var grid=SheetGrid(panel,("画面","Poster",90),("视频","Name",0),("开始秒","Begin",108),("结束秒","Finish",108));
-            var rows=new ObservableCollection<MixRow>();grid.ItemsSource=rows;
-            using var cancel=new CancellationTokenSource();
-            var ct=cancel.Token;bool busy=false;
-            window.Closing+=(_,__)=>cancel.Cancel();
-            using var posters=new SemaphoreSlim(1,1);
-            async void Add(string file,double a,double b){
-                if(rows.Count>=12)return;
-                var row=new MixRow{File=file,Begin=ClipLayer.N(a),Finish=ClipLayer.N(b)};
-                rows.Add(row);
-                try{
-                    await posters.WaitAsync(ct);
-                    try{row.SetPoster(await Task.Run(()=>VideoPoster(file,a),ct));}
-                    finally{if(!ct.IsCancellationRequested)posters.Release();}
-                }catch(OperationCanceledException){}
-            }
-            if(editingLocal&&!source.Dvr&&File.Exists(source.Path)){
-                if(Segments.Items.Count>0)foreach(var seg in Segments.Items.Cast<Segment>())Add(source.Path,seg.Start,seg.End);
-                else if(ValidRange())Add(source.Path,left,right);
-            }
-            SheetButton(options,"添加视频",()=>{
-                var d=new OpenFileDialog{Filter="视频|*.mp4;*.flv;*.mov;*.mkv;*.ts;*.webm",Multiselect=true};
-                if(d.ShowDialog(window)!=true)return;
-                foreach(var file in d.FileNames){
-                    if(rows.Count>=12){hint.Text="已达 12 段上限。";break;}
-                    try{Add(file,0,MediaProbe.Probe(file)?.DurationSec??0);}catch(Exception ex){hint.Text=ex.Message;}
-                }
-            });
-            void Move(int dir){int i=grid.SelectedIndex;if(i>=0&&i+dir>=0&&i+dir<rows.Count)rows.Move(i,i+dir);}
-            SheetButton(options,"上移",()=>Move(-1));SheetButton(options,"下移",()=>Move(1));
-            SheetButton(options,"移除",()=>{if(grid.SelectedIndex>=0)rows.RemoveAt(grid.SelectedIndex);});
-            var effect=new ComboBox{ItemsSource=new[]{"直接拼接","淡入淡出","叠化","模糊过渡"},SelectedIndex=0,MinWidth=110,Margin=new Thickness(0,4,9,4)};
-            var balance=new CheckBox{Content="平衡各段响度",IsChecked=true,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,12,0)};
-            bar.Children.Add(effect);bar.Children.Add(balance);
-            SheetButton(bar,"导出混剪",async ()=>{
-                if(busy)return;
-                grid.CommitEdit();grid.CommitEdit();
-                var dlg=new SaveFileDialog{Filter="MP4|*.mp4",Title="请选择未使用的新文件名"};
-                if(dlg.ShowDialog(window)!=true)return;
-                var board=new TaskBoard("导出","跨视频混剪",dlg.FileName);
-                try{
-                    busy=true;grid.IsEnabled=options.IsEnabled=bar.IsEnabled=false;
-                    var paths=rows.Select(x=>x.File).ToArray();
-                    double[] Times(bool first)=>rows.Select(x=>Seconds(first?x.Begin:x.Finish,out var t)?t:-1).ToArray();
-                    var a=Times(true);var b=Times(false);int mode=effect.SelectedIndex;bool level=balance.IsChecked==true;
-                    if(File.Exists(dlg.FileName))throw new IOException("文件已存在，请使用新名称。");
-                    hint.Text="正在排队或导出，关闭窗口可取消…";board.OnStop(cancel.Cancel);
-                    await board.EnterRender();
-                    try{await Task.Run(()=>Mixdown.Export(paths,a,b,mode,level,dlg.FileName,ct),ct);}
-                    finally{board.LeaveRender();}
-                    board.Output=dlg.FileName;board.End("完成");hint.Text="导出完成 · "+dlg.FileName;
-                }catch(Exception ex){hint.Text=ct.IsCancellationRequested?"已取消":ex.Message;board.End(hint.Text);}
-                finally{busy=false;grid.IsEnabled=options.IsEnabled=bar.IsEnabled=true;}
-            });
-            window.ShowDialog();
-        }
         static BitmapSource? VideoPoster(string path,double at){
             try{
                 using var p=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(VideoCompressService.FfmpegPath,
@@ -192,20 +120,68 @@ namespace kirakira.WPF.Pages
                 var img=new BitmapImage();img.BeginInit();img.StreamSource=stream;img.CacheOption=BitmapCacheOption.OnLoad;img.EndInit();img.Freeze();return img;
             }catch(Exception){return null;}
         }
-        async void SampleCut(){
+        bool savingStills;
+        async void SaveStillFrames(){
+            if(savingStills||exporting||editSession==null||source.Dvr)return;
+            var session=editSession;string input=source.Path;
+            var times=Segments.Items.Cast<Segment>().Select(x=>(x.Start+x.End)/2).ToArray();
+            if(times.Length==0)times=ValidRange()?CoverTimes(left,right):new[]{cursor};
+            using var picker=new System.Windows.Forms.FolderBrowserDialog{
+                Description=$"选择保存 {times.Length} 张原画截图的位置。每段取中间一帧，没有片段时从选区均匀取帧。无后加字幕和贴纸。"};
+            if(picker.ShowDialog()!=System.Windows.Forms.DialogResult.OK||session!=editSession)return;
+            var target=Path.Combine(picker.SelectedPath,"切片截图-"+DateTime.Now.ToString("yyyyMMdd-HHmmss-fff"));
+            using var job=CancellationTokenSource.CreateLinkedTokenSource(session.Token);
+            var board=new TaskBoard("导出","批量原画截图",target);
+            savingStills=true;
+            int done=0;
+            try{
+                Directory.CreateDirectory(target);
+                board.OnStop(job.Cancel);
+                await board.EnterCancelableRender(job.Token);
+                try{
+                    for(int i=0;i<times.Length;i++){
+                        var file=await StillFrames.Capture(input,target,times[i],i+1,job.Token);
+                        board.Output=file;done++;
+                        board.Report(100d*done/times.Length);
+                        if(session==editSession)ClipHint.Text=$"截图 {done}/{times.Length} · 可在任务中心取消";
+                    }
+                }finally{board.LeaveRender();}
+                board.End("完成");
+                if(session==editSession)ClipHint.Text=$"已保存 {done} 张原画 · "+target;
+            }catch(Exception ex){
+                string result=job.IsCancellationRequested?"已取消":"截图失败 · "+ex.Message;
+                board.End(result);
+                if(session==editSession)ClipHint.Text=result+$" · 已保留 {done} 张";
+            }finally{savingStills=false;}
+        }
+        async void SampleCut(int mode){
             if(exporting||projectBusy||!CommitOpenCue()||!ValidRange()||editSession==null)return;
             var owner=editSession;
             using var job=CancellationTokenSource.CreateLinkedTokenSource(owner.Token);
             var board=new TaskBoard("导出","选段样片",Guid.NewGuid().ToString());
             try{
-                var file=source.Path;double a=left,b=Math.Min(right,left+8);
+                var file=source.Path;
+                double a=mode==2?Math.Max(left,right-8):mode==1?Math.Max(left,Math.Min(right-8,cursor-4)):left;
+                double b=Math.Min(right,a+8);
+                bool fade=FadeParts.IsChecked==true;
+                (double Start,double End)[]? seam=null;
+                if(mode==3){
+                    var clips=Segments.Items.Cast<Segment>().ToArray();
+                    if(clips.Length<2)throw new InvalidOperationException("请先加入两段。");
+                    int i=Math.Min(clips.Length-2,Math.Max(0,Segments.SelectedIndex));
+                    var x=clips[i];var y=clips[i+1];
+                    seam=new[]{(Math.Max(x.Start,x.End-4),x.End),(y.Start,Math.Min(y.End,y.Start+4))};
+                }
                 var layers=OutputLayers();var ct=job.Token;
                 var comments=WithComments.IsChecked!=true?null:ComposedChat?DvrRows().ToArray():File.ReadAllLines(commentFile!);
-                board.OnStop(job.Cancel);ClipHint.Text="正在生成选段前 8 秒样片…";
-                await board.EnterRender();
+                board.OnStop(job.Cancel);ClipHint.Text="正在生成效果样片…";
+                await board.EnterCancelableRender(ct);
                 string sample;
                 try{
-                    sample=await Task.Run(()=>TimelineClip.ExportLayers(file,Path.Combine(Path.GetTempPath(),"kirakiraSamples"),"样片-"+Guid.NewGuid().ToString("N"),a,b,comments,ct,null,true,layers),ct);
+                    var folder=Path.Combine(Path.GetTempPath(),"kirakiraSamples");
+                    var name="样片-"+Guid.NewGuid().ToString("N");
+                    sample=await Task.Run(()=>seam==null?TimelineClip.ExportLayers(file,folder,name,a,b,comments,ct,null,true,layers)
+                        :TimelineClip.ExportSequence(file,folder,name,seam,comments,ct,null,layers,fade),ct);
                 }finally{board.LeaveRender();}
                 board.Output=sample;board.End("完成");
                 if(owner==editSession){ClipHint.Text="样片已生成，可在任务中心打开";System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(sample){UseShellExecute=true});}

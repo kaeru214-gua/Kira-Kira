@@ -29,6 +29,29 @@ try {
         $p.WaitForExit()
         if ($p.ExitCode) {throw "Media fixture failed"}
     }
+    $info.Arguments='-nostdin -v error -i a.mp4 -an -c:v libx264 -threads 1 -crf 25 -preset ultrafast copy.mp4'
+    $p=[Diagnostics.Process]::Start($info)
+    $p.WaitForExit()
+    if($p.ExitCode){throw 'Cannot reencode sample'}
+    $info.Arguments='-nostdin -v error -f lavfi -i color=c=black:s=320x180:r=10:d=10 -f lavfi -i anullsrc=cl=stereo:r=48000:d=10 -c:v libx264 -threads 1 -c:a aac -t 10 dark.mp4'
+    $p=[Diagnostics.Process]::Start($info)
+    $p.WaitForExit()
+    if($p.ExitCode){throw 'Cannot create black/silent video'}
+    $runtime=Join-Path $env:LOCALAPPDATA 'kirakira\Models\python310-cpu-v1\python.exe'
+    if((Test-Path $runtime) -and (Test-Path "$dir\lib\perform\qr_regions.py")){
+        $null=New-Item -ItemType Directory -Path "$work\lib\perform"
+        Copy-Item "$dir\lib\perform\qr_regions.py" -Destination "$work\lib\perform"
+        & $runtime -I -B -c 'import sys,cv2,numpy as np; q=cv2.QRCodeEncoder_create().encode("local-fixture"); a=np.full((360,640),255,np.uint8); a[80:280,220:420]=cv2.resize(q,(200,200),interpolation=cv2.INTER_NEAREST); cv2.imencode(".png",a)[1].tofile(sys.argv[1])' "$work\code.png"
+        if($LASTEXITCODE){throw 'QR fixture failed'}
+        $info.Arguments='-nostdin -v error -loop 1 -i code.png -t 2 -threads 1 -c:v libx264 -pix_fmt yuv420p code.mp4'
+        $p=[Diagnostics.Process]::Start($info)
+        $p.WaitForExit()
+        if($p.ExitCode){throw 'Cannot create QR video'}
+    }
+    $info.Arguments='-nostdin -v error -i a.mp4 -c copy -f flv test.flv'
+    $p=[Diagnostics.Process]::Start($info)
+    $p.WaitForExit()
+    if($p.ExitCode){throw 'Cannot create FLV sample'}
     & $target $bin $work
     if ($LASTEXITCODE) {throw "Regression failed"}
 } finally {

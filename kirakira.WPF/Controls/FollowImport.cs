@@ -93,7 +93,7 @@ namespace kirakira.WPF.Controls
                 if(UserSessionStore.Load()?.Uid!=session.Uid){status.Text="登录账号已变化，请重新打开";return;}
                 int failed=0;
                 foreach(var pair in choices.Where(x=>x.Value.IsChecked==true && !Exists(x.Key)))
-                    try{rec.AddRoom(pair.Key,RecordingModeSettings.AutoRecordEnabled);}catch{failed++;}
+                    try{rec.AddRoom(pair.Key,RecordingModeSettings.Monitor(pair.Key));}catch{failed++;}
                 try{rec.SaveConfig();}catch{status.Text="保存失败，请检查工作目录后重试";return;}
                 if(failed==0)DialogResult=true;
                 else status.Text=failed+" 个房间添加失败，请重试";

@@ -64,7 +64,19 @@ namespace kirakira.WPF.Services {
         bool multi=Multi(source);
         Cast=multi?"":Host(source);CastIssue="";
         if(!Trio.Contains(Host(source))){
-            if(multi)CastIssue="多人表演，请核对表演者";
+            if(multi){
+                CastIssue="多人表演，请核对表演者";
+                if(rows.Count>0&&Kind!="翻跳"&&Kind!="舞蹈"){
+                    var lines=rows.Select(r=>new CaptionBook.Cue{Start=r.begin/100d,End=r.end/100d}).ToArray();
+                    bool isolated=File.Exists(vocal);
+                    SpeakerLibrary.Identify(isolated?vocal:source,isolated?0:Start,lines,false,ct,true);
+                    ct.ThrowIfCancellationRequested();
+                    for(int i=0;i<lines.Length;i++)if(!string.IsNullOrWhiteSpace(lines[i].Speaker))
+                        Singer[rows[i].begin]=lines[i].Speaker;
+                    if(Singer.Count>0)Cast=string.Join("、",Singer.Values.Where(n=>n!="合唱").Distinct());
+                    if(Singer.ContainsValue("合唱"))CastIssue="有疑似合唱，请试听核对分句";
+                }
+            }
             return;
         }
         if(!multi)return;
@@ -80,13 +92,14 @@ namespace kirakira.WPF.Services {
         bool separated=File.Exists(vocal);
         var found=Speakers(separated?vocal:source,separated?0:Start,End-Start,windows,ct,true);
         foreach(var pair in found)Singer[pair.Key-(separated?0:100*Start)]=pair.Value;
-        var names=Singer.Values.Distinct().ToArray();
+        var names=Singer.Values.Where(n=>n!="合唱").Distinct().ToArray();
         Cast=NormalizeCast(string.Join("、",names.Length==0?hints:names));
         if(names.Length==0 || names.Any(n=>Singer.Values.Count(a=>a==n)<2) ||
             (tag!=null && (tag.Members.Any(n=>!Trio.Contains(n)) || names.Any(n=>!tag.Members.Contains(n)))) ||
             hints.Except(names).Any() || (byLine && (!separated||rows.Any(r=>!Singer.ContainsKey(r.begin)))) ||
             (!byLine && (found.Count<4||found.Count<.8*windows.Count||names.Except(hints).Any())))
                 CastIssue="表演者或分句声纹不确定，请核对";
+        if(Singer.ContainsValue("合唱"))CastIssue="有疑似合唱，请试听核对分句";
         if(Kind=="唱跳" && (tag==null || tag.Members.Except(names).Any()))CastIssue="请确认是否还有伴舞";
     }
     internal string RolesText=>string.Join("\n",Rows.Select(r=>Time(r.begin)+" "+(Singer.TryGetValue(r.begin,out var n)?n:"?")+" "+r.text));
@@ -96,12 +109,15 @@ namespace kirakira.WPF.Services {
         var roles=new Dictionary<int,string>();
         for(int i=0;i<input.Length;i++){
             var row=Rows[i];var fields=input[i].Split(new[]{' '},3);
-            if(fields.Length!=3 || fields[0]!=Time(row.begin) || fields[2]!=row.text || (!Trio.Contains(fields[1]) && fields[1]!="合唱"))
-                throw new InvalidDataException("第 "+(i+1)+" 行只修改歌手名，可填贝拉、嘉然、乃琳、合唱");
+            if(fields.Length!=3 || fields[0]!=Time(row.begin) || fields[2]!=row.text || (fields[1].Length>24||string.IsNullOrWhiteSpace(fields[1])||fields[1]=="?"||fields[1].Any(char.IsControl)))
+                throw new InvalidDataException("第 "+(i+1)+" 行只修改歌手名，请填写不含空格的昵称或合唱");
             roles[row.begin]=fields[1];
         }
+        if(!MatchLyrics)throw new InvalidOperationException("请先打开歌词匹配。");
+        var old=Singer;
         Singer=roles;
-        SaveReview(Source,Stem,StaffLyrics(Room(Source),Rows,Source,ct),ct);
+        try{SaveReview(Source,Stem,ReviewLyrics(Room(Source),Rows,Source,ct),ct);}
+        catch{Singer=old;throw;}
         Mark("分句已保存，请预览",true);
     }
  }

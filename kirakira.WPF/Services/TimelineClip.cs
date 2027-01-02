@@ -61,6 +61,18 @@ namespace kirakira.WPF.Services
             return path;
         }
 
+        internal static IEnumerable<string> SessionFolders(string anchor){
+            foreach(var dir in Directory.EnumerateDirectories(anchor)){
+                if(!RecordingArchive.Session(dir))continue;
+                var year=Path.GetFileName(dir);
+                if(year.Length!=4||!int.TryParse(year,out _)){yield return dir;continue;}
+                foreach(var m in Directory.EnumerateDirectories(dir)){
+                    if(!int.TryParse(Path.GetFileName(m),out var month)||month<1||month>12||!RecordingArchive.Session(m))continue;
+                    foreach(var folder in Directory.EnumerateDirectories(m))if(RecordingArchive.Session(folder))yield return folder;
+                }
+            }
+        }
+
         internal static IEnumerable<TimelineClip> Archived(string? root, string? roomName, int? room)
         {
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) yield break;
@@ -68,7 +80,7 @@ namespace kirakira.WPF.Services
             {
                 var name = Path.GetFileName(anchor);
                 if ((room.HasValue && name!=roomName) || (File.GetAttributes(anchor)&FileAttributes.ReparsePoint)!=0) continue;
-                foreach (var dir in Directory.GetDirectories(anchor))
+                foreach (var dir in SessionFolders(anchor))
                 {
                     var session = Path.GetFileName(dir);
                     var file = Path.Combine(dir,"直播录像.mp4");

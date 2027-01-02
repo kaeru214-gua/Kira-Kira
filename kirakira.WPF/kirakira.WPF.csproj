@@ -89,6 +89,21 @@
     <Compile Include="Services\ProcessingHours.cs" />
     <Compile Include="Services\Mixdown.cs" />
     <Compile Include="Pages\PlaybackPage.Finish.cs" />
+    <Compile Include="Services\TimelineInput.cs" />
+    <Compile Include="Services\MediaAudit.cs" />
+    <Compile Include="Services\StillFrames.cs" />
+    <Compile Include="Services\PrivacyScan.cs" />
+    <Compile Include="Controls\UploadPauseButton.cs" />
+    <Compile Include="Pages\PlaybackPage.Waveform.cs" />
+    <Compile Include="Services\MediaCommand.cs" />
+    <Compile Include="Services\UploadFingerprint.cs" />
+    <Compile Include="Services\HighlightSelection.cs" />
+    <Compile Include="Services\WorkCapacity.cs" />
+    <Compile Include="Pages\PlaybackPage.Highlights.cs" />
+    <Compile Include="Pages\PlaybackPage.Delivery.cs" />
+    <Compile Include="Services\ProfileFile.cs" />
+    <Compile Include="Services\SongCut.Assessment.cs" />
+    <Compile Include="Pages\PlaybackPage.Mix.cs" />
     <Compile Include="Controls\StartupLogo.cs" />
     <Compile Include="Controls\FollowImport.cs" />
     <Compile Include="Services\SongCut.Netease.cs" />
@@ -137,7 +152,7 @@
     <Compile Include="Services\SongCut.SecondPass.cs" />
     <Compile Include="Services\SongCut.Shazam.cs" />
     <None Include="lib\chromaprint\*"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
-    <None Include="lib\perform\qwen_voice.py;lib\perform\FullScan.py;lib\perform\reading.py;lib\perform\reading_deps\**\*;lib\perform\stem.py;lib\perform\portrait.py;lib\perform\signature.py;lib\perform\shazamio_core\*;lib\perform\analyze.py;lib\perform\speakers.py;lib\perform\*.pt;lib\perform\*.onnx;lib\perform\onnxruntime\**\*" Exclude="lib\perform\**\*.pyc">
+    <None Include="lib\perform\qwen_voice.py;lib\perform\FullScan.py;lib\perform\reading.py;lib\perform\reading_deps\**\*;lib\perform\stem.py;lib\perform\portrait.py;lib\perform\qr_regions.py;lib\perform\signature.py;lib\perform\shazamio_core\*;lib\perform\analyze.py;lib\perform\speakers.py;lib\perform\*.pt;lib\perform\*.onnx;lib\perform\onnxruntime\**\*" Exclude="lib\perform\**\*.pyc">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <None Include="Assets\SongStyles\Default.ass"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>

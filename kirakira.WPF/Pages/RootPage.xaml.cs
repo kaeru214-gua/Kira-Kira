@@ -416,7 +416,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                     {
                         if (e.NewItems == null) return;
                         foreach (IRoom added in e.NewItems)
-                            added.RoomConfig.AutoRecord = RecordingModeSettings.AutoRecordEnabled;
+                            added.RoomConfig.AutoRecord = RecordingModeSettings.Monitor(added.RoomConfig.RoomId);
                     };
                     this.DockHome.IsEnabled = true;
                     this.DockPlayback.IsEnabled = true;
@@ -1355,6 +1355,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 }
                 catch(Exception ex){logger.Warning(ex,"歌舞补扫异常，继续处理整场录播");}
             }
+            await MediaAudit.RecordQuality(Path.ChangeExtension(flvPath,".mp4"),System.Threading.CancellationToken.None).ConfigureAwait(false);
             this.CompressAfterRecordingAsync(flvPath, room, openTime, liveTitle);
 
         }
@@ -1429,7 +1430,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 return CompressSession.Instance.Items.Any(x =>
                     Path.Combine(Path.GetDirectoryName(x.FilePath) ?? "",
                         Path.GetFileNameWithoutExtension(x.FilePath)).ToLowerInvariant() == key
-                    && (x.StatusText == "等待" || x.StatusText == "压制中"));
+                    && x.AwaitingOutput);
             }
             catch
             {
@@ -1458,7 +1459,22 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             localUploadTimer.Start();
         }
 
-        private async Task RecoverExistingSegmentsAsync(bool startup = true)
+        private readonly System.Threading.SemaphoreSlim recoveryGate=new(1,1);
+        internal async Task<string> RecoverNow(){
+            if(!RecordingModeSettings.AutoRecordEnabled)return "请先开启录制模式。";
+            if(CompressSession.Instance.WaitingForUpdate)return "正在更新，请稍后再试。";
+            var directory=Model.Recorder?.Config.Global.WorkDirectory;
+            if(!Directory.Exists(directory))return "录制目录不可用，请检查设置。";
+            await Task.Run(()=>RecoverExistingSegmentsAsync(false,true));
+            return "已检查录播缺失步骤，请在任务中心查看进度和待核实记录。";
+        }
+        private async Task RecoverExistingSegmentsAsync(bool startup = true,bool manual=false)
+        {
+            await recoveryGate.WaitAsync().ConfigureAwait(false);
+            try{await RecoverCore(startup,manual).ConfigureAwait(false);}
+            finally{recoveryGate.Release();}
+        }
+        private async Task RecoverCore(bool startup,bool manual)
         {
             try
             {
@@ -1481,12 +1497,13 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                         SongCut.ScanSaved(work);
                     }
                     catch (Exception ex) { logger.Warning(ex, "[录播] 补标签或歌舞扫描失败，继续恢复录播"); }
-                    try { await MergeRecentAsync(recorder, work).ConfigureAwait(false); }
-                    catch (Exception ex) { logger.Warning(ex, "[合并] 启动补合并失败，继续恢复录播"); }
+
                 }
 
                 if (RecordingModeSettings.AutoRecordEnabled)
                 {
+                    try { await MergeRecentAsync(recorder,work,startup||manual?TimeSpan.MaxValue:TimeSpan.FromDays(2)).ConfigureAwait(false); }
+                    catch(Exception ex){logger.Warning(ex,"[合并] 补合并失败，继续恢复录播");}
                     await RepairRecentAsync(work, recorder).ConfigureAwait(false);
                 }
                 await FinishPendingAsync(work).ConfigureAwait(false);
@@ -1495,6 +1512,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             catch (Exception ex)
             {
                 logger.Warning(ex, "[录播] 扫描本地录播失败");
+                if(manual)throw;
             }
             finally
             {
@@ -1503,12 +1521,13 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             }
         }
 
-        private async Task MergeRecentAsync(IRecorder recorder, string work)
+        private async Task MergeRecentAsync(IRecorder recorder, string work,TimeSpan age)
         {
             var active = await Dispatcher.InvokeAsync(() => recorder.Rooms
                 .Where(r => r.Recording || r.Streaming).Select(r => r.RoomConfig.RoomId.ToString()).ToArray());
-            var results = await RecordingSegmentMerger.MergeExistingRecentAsync(work, TimeSpan.MaxValue,
-                    dir => active.Contains(Path.GetFileName(dir).Split('-')[0]))
+            var results = await RecordingSegmentMerger.MergeExistingRecentAsync(work, age,
+                    dir => CompressSession.Instance.WaitingForUpdate||!RecordingModeSettings.AutoRecordEnabled||
+                        recorder.Config.Global.WorkDirectory!=work||active.Contains(Path.GetFileName(dir).Split('-')[0]))
                 .ConfigureAwait(false);
             foreach (var result in results)
             {

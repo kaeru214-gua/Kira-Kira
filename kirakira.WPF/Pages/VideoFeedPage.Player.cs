@@ -118,6 +118,7 @@ namespace kirakira.WPF.Pages
             DanEnabled.IsChecked = preferences.Enabled;
             Speed.Content = preferences.Rate == 1 ? "倍速" : preferences.Rate + "×";
             viewing = new CancellationTokenSource();
+            kirakira.WPF.Services.BiliUploadService.VideoViewing=true;
             var ct = viewing.Token;
             RootPage.Current?.VideoOpened(true);
             Surface.Visibility = Visibility.Visible;
@@ -1327,6 +1328,7 @@ namespace kirakira.WPF.Pages
             viewing?.Cancel();
             viewing?.Dispose();
             viewing = null;
+            kirakira.WPF.Services.BiliUploadService.VideoViewing=false;
             sessionCookie = "";
             ReleasePlayer();
             currentPageNumber = 0;

@@ -191,7 +191,31 @@ namespace kirakira.WPF.Services
             }catch(InvalidOperationException){return "登录已失效或账号已切换，请重新登录";}
             catch{return "暂时无法核实登录状态";}
         }
+        // Pause only at request boundaries. Never abort a submission with an unknown outcome.
+        static readonly object TransferGate=new object();
+        static TaskCompletionSource<bool>? pause;
+        internal static bool TransfersPaused { get { lock(TransferGate)return pause!=null; } }
+        internal static void SetPaused(bool value){
+            lock(TransferGate){
+                if(value)pause??=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                else{pause?.TrySetResult(true);pause=null;}
+            }
+        }
+        internal static async Task WaitForTransfer(CancellationToken ct){
+            while(true){
+                ct.ThrowIfCancellationRequested();
+                Task resume;
+                lock(TransferGate){
+                    if(pause==null)return;
+                    resume=pause.Task;
+                }
+                var stopped=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                using(ct.Register(()=>stopped.TrySetResult(true)))
+                    await Task.WhenAny(resume,stopped.Task).ConfigureAwait(false);
+            }
+        }
         internal async Task VerifyBeforeCommit(CancellationToken ct){
+            await WaitForTransfer(ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             var current=UserSessionStore.Load();
             if(current==null||long.TryParse(account,out long uid)&&current.Uid!=uid||
@@ -222,6 +246,7 @@ namespace kirakira.WPF.Services
         internal async Task<(string filename, long cid)> UploadFileAsync(string filePath, IProgress<double>? progress,
             CancellationToken ct, string? splitIdentity)
         {
+            await WaitForTransfer(ct).ConfigureAwait(false);
             await VerifyAccount(ct).ConfigureAwait(false);
             await WaitForFileUnlockedAsync(filePath, ct).ConfigureAwait(false);
             await WaitForFileStableAsync(filePath, ct).ConfigureAwait(false);
@@ -273,6 +298,7 @@ namespace kirakira.WPF.Services
                     {
                         while (true)
                         {
+                            await WaitForTransfer(token).ConfigureAwait(false);
                             int part;
                             long start;
                             byte[] data;
@@ -308,7 +334,7 @@ namespace kirakira.WPF.Services
                 }
                 // Wait for every outstanding PUT and checkpoint before releasing the input.
                 await Task.WhenAll(Enumerable.Range(0, Math.Min(chunks,MaxConcurrentChunks)).Select(_ => Worker())).ConfigureAwait(false);
-                ct.ThrowIfCancellationRequested();
+                await WaitForTransfer(ct).ConfigureAwait(false);
                 var url = ctx.UploadUrl + "?output=json&name=" + Uri.EscapeDataString(name)
                     + "&profile=" + Uri.EscapeDataString("ugcfx/bup") + "&uploadId=" + Uri.EscapeDataString(ctx.UploadId)
                     + "&biz_id=" + ctx.BizId;
@@ -595,7 +621,9 @@ namespace kirakira.WPF.Services
             int ceiling=recording?2:recognizing?4:0;
             return ceiling==0?configured:configured==0?ceiling:Math.Min(configured,ceiling);
         }
-        internal static int UploadLimit=>EffectiveLimit(BiliUploadSettings.LimitMiB,LocalInference.Recording,VideoCompressService.Recognizing);
+        internal static volatile bool LiveViewing,VideoViewing;
+        internal static bool Viewing=>LiveViewing||VideoViewing;
+        internal static int UploadLimit=>EffectiveLimit(BiliUploadSettings.LimitMiB,LocalInference.Recording||Viewing,VideoCompressService.Recognizing);
         sealed class PacedContent:HttpContent {
             static readonly SemaphoreSlim slot=new SemaphoreSlim(1,1);
             readonly byte[] bytes;

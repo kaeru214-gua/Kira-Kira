@@ -1,5 +1,7 @@
 ﻿using System;
 using System.IO;
+using System.Collections.Generic;
+using System.Linq;
 using kirakira.Core;
 using kirakira.Core.Config;
 using kirakira.Core.Config.V3;
@@ -18,6 +20,31 @@ namespace kirakira.WPF.Services
         public static bool PlaybackModeEnabled { get; private set; } = true;
         public static bool AutoRecordEnabled => !PlaybackModeEnabled && Environment.GetEnvironmentVariable("KIRAKIRA_NO_BACKGROUND_TASKS")!="1";
 
+        private static HashSet<int> manualOnly = new HashSet<int>();
+        internal static bool Monitor(int id) => AutoRecordEnabled && !manualOnly.Contains(id);
+
+        internal static void SetMonitoring(IEnumerable<RoomConfig> rooms, bool enabled)
+        {
+            if (!AutoRecordEnabled) return;
+            var list = rooms.ToArray();
+            var updated = new HashSet<int>(manualOnly);
+            foreach (var room in list)
+                if (enabled) updated.Remove(room.RoomId); else updated.Add(room.RoomId);
+            try
+            {
+                var mode = new Mode { Recording = true, Directory = RecordingDirectory, ManualOnly = updated };
+                ConfigParser.WriteAllTextWithBackup(settingsFile, JsonConvert.SerializeObject(mode));
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "保存房间监控设置失败");
+                System.Windows.MessageBox.Show("未能保存自动录制设置，已保留原设置。请检查目录写入权限。");
+                return;
+            }
+            manualOnly = updated;
+            foreach (var room in list) room.AutoRecord = enabled;
+        }
+
         // Keep the room list and credentials in their original profile even if recordings move.
         public static void Initialize(ConfigV3 config, string profile)
         {
@@ -26,11 +53,13 @@ namespace kirakira.WPF.Services
             settingsFile = Path.Combine(profile, File.Exists(Path.Combine(profile,"gekota-mode.json")) ? "gekota-mode.json" : "kirakira-mode.json");
             PlaybackModeEnabled = true;
             RecordingDirectory = null;
+            manualOnly = new HashSet<int>();
             try
             {
-                if (File.Exists(settingsFile))
+                if (File.Exists(settingsFile)||File.Exists(Path.ChangeExtension(settingsFile,"backup.json")))
                 {
-                    var saved = JsonConvert.DeserializeObject<Mode>(File.ReadAllText(settingsFile));
+                    var saved = ProfileFile.Read<Mode>(settingsFile);
+                    manualOnly = saved?.ManualOnly ?? new HashSet<int>();
                     if (saved != null && Directory.Exists(saved.Directory))
                     {
                         RecordingDirectory = saved.Directory;
@@ -40,7 +69,7 @@ namespace kirakira.WPF.Services
                 }
             }
             catch (Exception ex) { Serilog.Log.Warning(ex, "无法读取模式设置，使用观看模式"); }
-            foreach (var room in config.Rooms) room.AutoRecord = AutoRecordEnabled;
+            foreach (var room in config.Rooms) room.AutoRecord = Monitor(room.RoomId);
         }
 
         public static void SetMode(IRecorder recorder, bool recording, string? folder)
@@ -55,7 +84,7 @@ namespace kirakira.WPF.Services
                 using var probe = new FileStream(Path.Combine(folder, ".kirakira-" + Guid.NewGuid().ToString("N")),
                     FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
             }
-            var saved = new Mode { Recording = recording, Directory = folder };
+            var saved = new Mode { Recording = recording, Directory = folder, ManualOnly = manualOnly };
             var profile = Path.GetDirectoryName(settingsFile);
             if (string.Equals(profile, ViewingDirectory, StringComparison.OrdinalIgnoreCase))
                 Directory.CreateDirectory(ViewingDirectory);
@@ -77,12 +106,13 @@ namespace kirakira.WPF.Services
         {
             if (recorder == null) return;
             ModelDepot.OnMode(AutoRecordEnabled);
-            foreach (var room in recorder.Rooms) room.RoomConfig.AutoRecord = AutoRecordEnabled;
+            foreach (var room in recorder.Rooms) room.RoomConfig.AutoRecord = Monitor(room.RoomConfig.RoomId);
             recorder.SaveConfig();
         }
 
         private sealed class Mode
         {
+            public HashSet<int>? ManualOnly { get; set; }
             public bool Recording { get; set; }
             public string? Directory { get; set; }
         }

@@ -57,6 +57,8 @@ history-*.json
 !kirakira.WPF/Assets/SongStyles/Default.ass
 !kirakira.WPF/Assets/SongStyles/使用说明.md
 !/kirakira.WPF/lib/perform/FullScan.py
+!/kirakira.WPF/lib/perform/portrait.py
+!/kirakira.WPF/lib/perform/qr_regions.py
 **/SurfacePower.cs
 **/SurfaceMeter.cs
 **/SurfaceLocal/
@@ -65,3 +67,5 @@ history-*.json
 /test/
 /webui/
 /artifacts/public/
+/artifacts/ux18/
+/artifacts/privateux18/

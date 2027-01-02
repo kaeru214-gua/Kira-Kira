@@ -154,8 +154,8 @@ namespace kirakira.WPF.Pages
         private void RefreshSelection()
         {
             var item = ProgressFileList.SelectedItem as CompressFileItem;
-            CancelSelected.IsEnabled = item != null && !item.Committed && item.StatusText != "完成";
-            StopSelected.IsEnabled = CancelSelected.IsEnabled && !item!.Stopped && item.StatusText != "失败";
+            CancelSelected.IsEnabled = item != null && !item.Committed && item.State != CompressionState.Done;
+            StopSelected.IsEnabled = CancelSelected.IsEnabled && !item!.Stopped && item.State != CompressionState.Failed;
         }
 
         private void StopItem_Click(object sender, RoutedEventArgs e)

@@ -224,13 +224,13 @@ namespace kirakira.WPF.Controls
         private void MenuItem_StartMonitor_Click(object sender, RoutedEventArgs e)
         {
             if (this.DataContext is IRoom room && Services.RecordingModeSettings.CanEnableRecording())
-                room.RoomConfig.AutoRecord = true;
+                Services.RecordingModeSettings.SetMonitoring(new[] { room.RoomConfig }, true);
         }
 
         private void MenuItem_StopMonitor_Click(object sender, RoutedEventArgs e)
         {
             if (this.DataContext is IRoom room)
-                room.RoomConfig.AutoRecord = false;
+                Services.RecordingModeSettings.SetMonitoring(new[] { room.RoomConfig }, false);
         }
 
         private void MenuItem_DeleteRoom_Click(object sender, RoutedEventArgs e) => this.DeleteRequested?.Invoke(this.DataContext, EventArgs.Empty);

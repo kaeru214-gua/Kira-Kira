@@ -267,7 +267,7 @@ namespace kirakira.WPF.Services
                 MissingLines.Clear();MissingLines.AddRange(next.MissingLines);
                 HasGrades=next.HasGrades;Unmatched=next.Unmatched;CheckTimes.Clear();CheckTimes.UnionWith(next.CheckTimes);
                 assistedAt.Clear();assistedAt.AddRange(next.assistedAt);clockOnly=next.clockOnly;
-                Rows=next.Rows;Singer=next.Singer;CastIssue=next.CastIssue;
+                TimingGrade=0;WordSweep=false;Rows=next.Rows;Singer=next.Singer;CastIssue=next.CastIssue;
                 if(Cast=="")Cast=next.Cast;
                 Previous=previous;
                 Measurement=(next.UseQwen?"启用千问补听":"常规匹配")+$" · {timer.Elapsed.TotalSeconds:0.0} 秒 · "+Quality;
@@ -287,14 +287,17 @@ namespace kirakira.WPF.Services
         internal bool CanAdjust=>!Processing&&!Submitted&&Rows.Count>0&&Stem!=""&&
             string.Equals(PreparedAss,Stem+".review.ass",StringComparison.OrdinalIgnoreCase)&&File.Exists(PreparedAss);
         internal void AdjustClock(int a,int target,int? b,int? second)=>MoveTime(a,target,b,second,false);
-        internal void MoveTime(int a,int target,int? b,int? second,bool single){
+        internal void MoveTime(int a,int target,int? b,int? second,bool single)=>MoveSelection(a,target,b,second,single,null);
+        internal void MoveSelection(int a,int target,int? b,int? second,bool single,int? last){
             if(!CanAdjust||!Rows.Any(x=>x.begin==a)||b.HasValue&&!Rows.Any(x=>x.begin==b))
                 throw new InvalidOperationException("请先完成歌词匹配，再选择有时间的歌词。");
             Processing=true;
             try{
-                int Map(int t)=>single?(t==a?target:t):MapCue(t,a,target,b,second);
+                int Map(int t)=>last.HasValue?(t>=a&&t<=last?t+target-a:t):single?(t==a?target:t):MapCue(t,a,target,b,second);
                 int limit=(End-Start)*100;
-                var updated=Rows.Select(x=>(begin:Math.Max(0,Map(x.begin)),end:single?x.end:Math.Min(limit,Map(x.end)),x.text)).ToList();
+                if(last.HasValue&&(!Rows.Any(x=>x.begin==last)||last<a||Rows.Where(x=>x.begin>=a&&x.begin<=last).Any(x=>x.begin+target-a<0||x.end+target-a>limit)))
+                    throw new InvalidDataException("请按先后顺序选两句，平移后不能超出片段。");
+                var updated=last.HasValue?Rows.Select(x=>x.begin>=a&&x.begin<=last?(begin:x.begin+target-a,end:x.end+target-a,x.text):x).ToList():Rows.Select(x=>(begin:Math.Max(0,Map(x.begin)),end:single?x.end:Math.Min(limit,Map(x.end)),x.text)).ToList();
                 if(target<0||target>=limit||second<0||second>=limit||updated.Any(x=>x.end-x.begin<12)||
                     updated.Skip(1).Where((x,i)=>x.begin<=updated[i].begin||x.begin<updated[i].end).Any())
                     throw new InvalidDataException("调整会让字幕重叠、过短或超出片段，请缩小偏移量。");
@@ -317,6 +320,11 @@ namespace kirakira.WPF.Services
                     throw new InvalidDataException("字幕时间已被其他编辑修改，请重新匹配后校准。");
                 var roles=Singer.ToDictionary(x=>Math.Max(0,Map(x.Key)),x=>x.Value);
                 var ass=string.Join("\n",lines);
+                if(WordSweep){
+                    var old=Singer;Singer=roles;
+                    try{ass=ReviewLyrics(Room(Source),updated,Source,CancellationToken.None);}
+                    finally{Singer=old;}
+                }
                 var temp=PreparedAss+"."+Guid.NewGuid().ToString("N")+".tmp";
                 try{
                     File.WriteAllText(temp,ass,System.Text.Encoding.UTF8);
@@ -324,7 +332,7 @@ namespace kirakira.WPF.Services
                 }finally{if(File.Exists(temp))File.Delete(temp);}
                 var recheck=Rows.Select((x,i)=>(x,i)).Where(p=>!single||p.x.begin==a||!HasGrades||LineGrade(p.x.begin)!=0)
                     .Select(p=>updated[p.i].begin).ToArray();
-                layer.Ass=ass;Rows=updated;Singer=roles;
+                TimingGrade=0;layer.Ass=ass;Rows=updated;Singer=roles;
                 Alignment=string.Join("\n",Rows.Select(x=>ClockTag(Start*100+x.begin)+x.text+"\n"+ClockTag(Start*100+x.end)));
                 assistedAt.Clear();CheckTimes.Clear();
                 foreach(var at in recheck)CheckTimes.Add(at);

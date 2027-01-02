@@ -37,6 +37,27 @@ def reference():
     if len(good)<max(2,len(pool)*.67):return {}
     return dict(voice=norm(good.mean(0)).tolist())
 
+def chorus_hint(parts, db):
+    # A review hint only. Reject handoffs, duplicate profiles and three-way ties.
+    if len(parts) < 2 or len(db) < 2 or any(v is None for v in parts):
+        return False
+    pair = None
+    for sample in parts:
+        scores = sorted(((float(sample @ ref), name) for name, ref in db.items()
+                         if ref.shape == sample.shape), reverse=True)
+        if len(scores) < 2:
+            return False
+        (first, a), (second, b) = scores[:2]
+        if second < .51 or first-second > .09 or float(db[a] @ db[b]) > .50:
+            return False
+        if len(scores) > 2 and second-scores[2][0] < .09:
+            return False
+        if pair is not None and pair != {a, b}:
+            return False
+        pair = {a, b}
+    return True
+
+
 def group_voices():
     db={}
     if cfg.get('db') and Path(cfg['db']).is_file():
@@ -62,6 +83,9 @@ def group_voices():
         parts=[embed(piece) for piece in torch.tensor_split(samples,max(1,len(samples)//48000))]
         if not parts or any(v is None for v in parts):continue
         pool=np.stack(parts)
+        if cfg.get('singing') and chorus_hint(parts, db):
+            result.append([i, '合唱'])
+            continue
         if np.min(pool@pool.T)<.43:continue
         v=norm(pool.mean(0))
         known={k:vec for k,vec in db.items() if vec.shape==v.shape}
@@ -107,6 +131,9 @@ else:
     for a,b in cfg['segments']:
         if b-a<2:continue
         parts=[embed(x) for x in audio[int(a*16000):int(b*16000)].split(64000) if len(x)>=32000]
+        if cfg.get('singing') and chorus_hint(parts, db):
+            result.append([a, '合唱'])
+            continue
         labels=[classify(v,db)['name'] if v is not None else '' for v in parts]
         if labels and labels[0] and len(set(labels))==1:result.append([a,labels[0]])
     print(json.dumps(result))

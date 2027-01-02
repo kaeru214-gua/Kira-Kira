@@ -133,6 +133,7 @@ namespace kirakira.WPF.Pages
         }
         async Task RenderBehind((string Path,double Duration,bool Dvr) input,string folder,string title,string id,
             (double Start,double End)[] cuts,bool join,bool fade,bool exact,ClipLayer[] layers,IEnumerable<string>? live,string? comments){
+            bool inspect=auditOutput;var completed=new System.Collections.Generic.List<string>();
             var board=new TaskBoard("导出",title,id);
             var owner=editSession;
             board.Report("等待导出");
@@ -161,12 +162,17 @@ namespace kirakira.WPF.Pages
                             board.Report($"正在导出 {i+1}/{cuts.Length}");
                             last=await TimelineClip.ExportLayers(input.Path,folder,title,cuts[i].Start,cuts[i].End,rows,token,
                                 new ClipReport<double>(d=>board.Report(100*(index+d)/cuts.Length)),exact,layers).ConfigureAwait(false);
+                            completed.Add(last);
                         }
                         return last;
                     });
                     RememberCuts(cutRecord,false);
-                    board.Output=result;board.End("完成 · "+result);
-                    if(owner==editSession&&!exporting)ClipHint.Text="后台导出完成 · "+result;
+                    board.Output=result;
+                    if(join)completed.Add(result);
+                    string note=inspect?await MediaAudit.CheckOutputs(completed,cancel.Token,
+                        (n,total)=>board.Report($"抽查成片 {n}/{total}")):"";
+                    board.End("完成"+note+" · "+result);
+                    if(owner==editSession&&!exporting&&input.Path==source.Path){ExportLink(result);ClipHint.Text="后台导出完成"+note+" · "+result;}
                 }finally{board.OnStop(null);board.LeaveRender();}
             }catch(OperationCanceledException){
                 board.End("已取消");

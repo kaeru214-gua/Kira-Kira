@@ -58,15 +58,16 @@ namespace kirakira.WPF.Services {
                 .Select(f=>{try{return Read(uid,Path.GetFileNameWithoutExtension(f.Name),preset);}catch{return null;}})
                 .Where(x=>x!=null).ToArray();
         }
+        internal static string Expand(string pattern,string name,string title)=>
+            Regex.Replace(pattern,@"\{(主播|标题)\}",m=>m.Groups[1].Value=="主播"?name??"":title??"");
         internal static UploadOverrides Apply(long uid,string kind,string name,string title,UploadOverrides fields){
             if(uid<=0)return fields;
             var item=Read(uid,Preset(kind,name??""),true)??Read(uid,Preset(kind,""),true);
             if(item==null)return fields;
-            string Expand(string pattern)=>Regex.Replace(pattern,@"\{(主播|标题)\}",m=>m.Groups[1].Value=="主播"?name??"":title??"");
             var p=item.Fields;
-            if(!string.IsNullOrWhiteSpace(p.Title))fields.Title=Expand(p.Title);
-            if(!string.IsNullOrWhiteSpace(p.Tags))fields.Tags=Expand(p.Tags);
-            if(!string.IsNullOrWhiteSpace(p.Desc))fields.Desc=Expand(p.Desc);
+            if(!string.IsNullOrWhiteSpace(p.Title))fields.Title=Expand(p.Title,name,title);
+            if(!string.IsNullOrWhiteSpace(p.Tags))fields.Tags=Expand(p.Tags,name,title);
+            if(!string.IsNullOrWhiteSpace(p.Desc))fields.Desc=Expand(p.Desc,name,title);
             return fields;
         }
         internal static string State(UploadHistoryStore.Receipt r){

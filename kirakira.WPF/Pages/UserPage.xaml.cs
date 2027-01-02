@@ -903,29 +903,6 @@ namespace kirakira.WPF.Pages
             return string.Empty;
         }
 
-        private static string? FindScreenshotLocal(string folder)
-        {
-            try
-            {
-                if (!Directory.Exists(folder)) return null;
-                string? best = null;
-                var bestTime = DateTime.MinValue;
-                foreach (var f in Directory.EnumerateFiles(folder, "*", SearchOption.TopDirectoryOnly))
-                {
-                    var ext = Path.GetExtension(f).ToLowerInvariant();
-                    if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".webp") continue;
-                    var name = Path.GetFileName(f);
-                    if (name.IndexOf("screenshot", StringComparison.OrdinalIgnoreCase) < 0
-                        && !name.StartsWith("截图", StringComparison.Ordinal)) continue;
-                    var t = File.GetLastWriteTimeUtc(f);
-                    if (t > bestTime) { bestTime = t; best = f; }
-                }
-                return best;
-            }
-            catch { }
-            return null;
-        }
-
         private void Copyright_Changed(object sender, RoutedEventArgs e)
         {
             if (this.SourcePanel == null) return;
@@ -994,7 +971,10 @@ namespace kirakira.WPF.Pages
             var progress = new Progress<string>(s => this.UploadStatusText.Text = s);
             try
             {
-                var sender=new BiliUploadOrchestrator{RepostApproval=approval,ManualMatch=overrides?.CoverPath==null?CoverMatch.Preview(info.FlvPath):null};
+                var sender=new BiliUploadOrchestrator{
+                    ConfirmSimilar=reason=>Dispatcher.Invoke(()=>MessageBox.Show(reason+"\\n可能已投稿，仍要提交吗？",
+                        "核对相似稿件",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes),
+                    RepostApproval=approval,ManualMatch=overrides?.CoverPath==null?CoverMatch.Preview(info.FlvPath):null};
                 sender.RetryUpload=()=>{
                     if(TaskBoard.Busy || BiliUploadQueue.Instance.IsRunning){MessageBox.Show("请等待当前任务结束");return;}
                     var dir=System.IO.Path.GetDirectoryName(info.FlvPath)??"";

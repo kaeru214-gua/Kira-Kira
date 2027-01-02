@@ -164,9 +164,24 @@ namespace kirakira.WPF.Pages
         string EditFolder=>System.IO.Path.Combine(System.IO.Path.GetTempPath(),"kirakira-edit-"+editSessionId);
 
         void ShowEditorStart(bool show){
+            if(show)ClearExportLink();
             IndicateStep(show?"source":"range");
+            ResumeLast.Visibility=Visibility.Collapsed;
+            if(show&&songEdit==null)_=FindLastProject();
             StartEditing.Visibility=show?Visibility.Visible:Visibility.Collapsed;
             PreviewHost.Visibility=show?Visibility.Collapsed:Visibility.Visible;
+        }
+        async Task FindLastProject(){
+            var session=editSession;
+            try{
+                var root=DraftDirectory;
+                var last=await Task.Run(()=>Recent(root).FirstOrDefault(d=>d.File.EndsWith(".kkclip",StringComparison.OrdinalIgnoreCase)));
+                if(last==null||editSession!=session||StartEditing.Visibility!=Visibility.Visible)return;
+                ResumeLast.Tag=last.File;ResumeLast.ToolTip=last.Summary;ResumeLast.Visibility=Visibility.Visible;
+            }catch(Exception ex){logger.Debug(ex,"未能读取上次草稿");}
+        }
+        void ContinueLast(object sender,RoutedEventArgs e){
+            if(!projectBusy&&!exporting&&editingLocal&&songEdit==null&&ResumeLast.Tag is string file)LoadDocument(file);
         }
         async void OpenRecent(object sender,RoutedEventArgs e)=>await RecentDraftsAsync();
 
@@ -233,8 +248,10 @@ namespace kirakira.WPF.Pages
             await LoadSource();
         }
         void CleanOptions(){
+            ClearExportLink();
             ApplyTools();
             HideCaptionPane();
+            SourceChannel.SelectedIndex=0;DuckMusic.IsChecked=false;
             lastOriginal=OriginalVolume.Value=100;SetAudioOffset(0,false);
             BoostSpeech.IsChecked=LevelAudio.IsChecked=FollowPortrait.IsChecked=Portrait.IsChecked=false;
             RestoreCamera(null);ScheduleFields.Visibility=Visibility.Collapsed;
@@ -243,7 +260,7 @@ namespace kirakira.WPF.Pages
             ResetLayers();
             OptionsScroll.ScrollToHome();
             ClipSource.Clear();templateDesign=null;templateText=null;UseClipPlan.IsChecked=true;cover=null;CoverPreview.Source=null;
-            SaveMode.IsChecked=true;ExactFrames.IsChecked=false;AuthorizePost.IsChecked=RetryPost.IsChecked=WithComments.IsChecked=false;
+            SaveMode.IsChecked=true;ExactFrames.IsChecked=ProMode.IsChecked!=true;AuthorizePost.IsChecked=RetryPost.IsChecked=WithComments.IsChecked=false;
             RetryPost.Visibility=Visibility.Collapsed;
             ChatSearch.IsExpanded=false;QueryChat.Clear();SearchRemoved.IsChecked=SearchSC.IsChecked=false;
             ClearComments();SetChatState(new ChatOptions());ModeClick(this,new RoutedEventArgs());

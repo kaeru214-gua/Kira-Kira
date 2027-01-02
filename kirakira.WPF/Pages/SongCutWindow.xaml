@@ -16,15 +16,18 @@
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <Border Style="{StaticResource WorkspaceHeader}" Padding="13,8"><StackPanel>
    <DockPanel>
-    <Button x:Name="ReturnChat" DockPanel.Dock="Right" Click="Back" Visibility="Collapsed">返回弹幕</Button>
-    <Button x:Name="Open" Style="{StaticResource MacAccentButtonStyle}" Padding="12,6" DockPanel.Dock="Right" Click="Choose">选择录播</Button>
+    <Button DockPanel.Dock="Right" Content="?" VerticalAlignment="Center" Margin="5,0,0,0" ToolTip="打开歌舞切片教程" Click="SongHelp"/>
+    <Button x:Name="ReturnChat" VerticalAlignment="Center" DockPanel.Dock="Right" Click="Back" Visibility="Collapsed">返回弹幕</Button>
+    <Button x:Name="Open" VerticalAlignment="Center" Style="{StaticResource MacAccentButtonStyle}" Padding="12,6" DockPanel.Dock="Right" Click="Choose">选择录播</Button>
     <WrapPanel VerticalAlignment="Center">
      <TextBlock Style="{StaticResource WorkspaceTitle}" Text="歌舞切片" Margin="0,0,20,0" VerticalAlignment="Center"/>
+     <Button Click="NextReview" Name="NextSong" ToolTip="保存当前填写内容，跳到下一段待复核歌舞。不会自动投稿。">下一段待复核</Button>
      <Button Click="BatchSongs" Content="歌单与批量处理" ToolTip="按录播整理时间戳、勾选压制或投稿"/><CheckBox Name="FilterPending" Click="FilterClick" Content="仅待复核" Margin="0,3,10,3"/><CheckBox Name="DetectSongs" Content="自动识别歌舞" Margin="0,3,10,3" Click="ChangeSongs"/>
      <CheckBox Name="PostSongs" Content="高置信片段自动公开投稿" ToolTip="直播和后台识别按此设置投稿。手动导入录播时还需单独确认本次授权。" Margin="0,3" Click="ChangeSongs"/>
     </WrapPanel>
    </DockPanel>
-   <TextBlock Name="LiveState" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+   <DockPanel><TextBlock DockPanel.Dock="Left" Name="SongSummary" FontSize="12" Margin="0,3,12,0" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
+   <TextBlock Name="LiveState" FontSize="12" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource MacTextSecondaryBrush}"/></DockPanel>
   </StackPanel></Border>
   <Grid Grid.Row="1" Name="Layout">
    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Name="DetailWidth" Width="0"/></Grid.ColumnDefinitions>
@@ -114,6 +117,7 @@
        <DockPanel><Button Click="SetFinish" ToolTip="用预览位置设置终点">设为终点</Button><TextBox Name="Finish" AutomationProperties.Name="录播终点" ToolTip="原录播时间，输入秒、分:秒或时:分:秒" VerticalContentAlignment="Center"/></DockPanel>
       </UniformGrid>
       <DockPanel Margin="0,6,0,0">
+       <Button Click="TrimToLyrics" DockPanel.Dock="Right" ToolTip="首句前留 2 秒，末句后留 3 秒。只改选段，可恢复。">按歌词选段</Button>
        <Button Name="ResetTimes" Click="RestoreTimes" DockPanel.Dock="Right" Margin="6,0,0,0">恢复原选段</Button>
        <TextBlock Name="RangeNote" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
       </DockPanel>
@@ -135,7 +139,7 @@
       <CheckBox Name="KeepCaptions" Margin="0,5" Content="保留原画歌词，仍匹配但不叠字" ToolTip="匹配结果留作备用。取消勾选可预览并使用新字幕。"/>
       <Expander Name="Roles" Header="逐句核对歌手">
        <StackPanel>
-        <TextBlock TextWrapping="Wrap">只修改时间后的名称。可填贝拉、嘉然、乃琳或合唱。</TextBlock>
+        <TextBlock TextWrapping="Wrap">只修改时间后的名称。填写不带空格的昵称或合唱。</TextBlock>
         <TextBox Name="RoleText" AcceptsReturn="True" Height="144" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
         <Button Click="ApplyRoles">保存分句并刷新字幕</Button>
        </StackPanel>
@@ -144,8 +148,10 @@
       <TextBlock Text="曲目与歌词" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,5"/>
       <UniformGrid Columns="2">
        <Button Click="CandidatesClick" ToolTip="仅发送曲名到 MusicBrainz 和 iTunes，选择匹配版本">查曲目</Button>
-       <Button Click="ListenAgain" ToolTip="重新从声音识别歌名，忽略旧结果。只更新候选曲名，不替换字幕。">重新听歌</Button>
+       <Button Click="ListenAgain" ToolTip="按下方起止时间复听至少 10 秒，只更新候选曲名">选段听歌</Button>
        <Button Click="Recheck" ToolTip="按曲名和歌手匹配。10 分钟内的片段匹配不足一半时尝试分段复听，可能需要几分钟。无结果保留原字幕。">匹配歌词</Button>
+       <Button Click="EvaluateSong" ToolTip="记录曲名、对时是否正确以及歌曲版本">核对结果</Button>
+       <Button Click="WordEffect" ToolTip="按每行时长平均分配字的高亮时间">切换逐字高亮</Button>
        <Button Click="GradeSheet" ToolTip="查看最近一次匹配的逐句时间和待复核行">对齐检查</Button>
        <Button Click="PatchLyrics" ToolTip="只复听有时间参照的缺口，不改动已对齐句子">补听缺行</Button><Button Click="MatchLocal" ToolTip="选择自己准备的 LRC 或 TXT。多选时可以对比版本，或按文件名顺序匹配串烧。">本地歌词 / 串烧</Button>
        <Button Click="SaveCorrection" ToolTip="记住本机同一录播同一选段的曲名，保存到本机，清理识别缓存不影响校正。清空曲名后再点可撤销。">记住曲名</Button>
@@ -164,6 +170,7 @@
        <Button Name="Send" Click="Confirm" Style="{StaticResource MacAccentButtonStyle}" Padding="10,5" Margin="0,2,6,2">检查投稿信息</Button>
        <Button Name="EncodeButton" Click="Encode">仅压制</Button><Button Click="Ignore" ToolTip="从复核列表中移除该片段">跳过</Button>
       </WrapPanel>
+       <CheckBox Name="AutoNext" Content="加入队列后看下一段" ToolTip="仅在单段操作成功后切换到下一条待复核片段，不会自动提交下一段。" Margin="0,3"/>
       <StackPanel Name="Review" Visibility="Collapsed">
        <TextBlock Name="Meta" TextWrapping="Wrap" FontSize="12"/>
        <WrapPanel><Button Click="Submit" Foreground="{DynamicResource MacAccentTextBrush}">确认公开投稿</Button><Button Click="Dismiss">取消</Button></WrapPanel>

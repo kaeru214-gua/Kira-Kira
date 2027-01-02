@@ -4,18 +4,25 @@ namespace kirakira.WPF.Services
 {
     public static class AnnouncementContent
     {
-        public const string Version = "2.0.17";
-        public const string Headline = "剪辑、歌舞复核与任务管理";
-        public const string Intro = "从首页查看任务，打开工具箱检查录播、恢复进度或备份设置。";
+        public const string Version = "2.0.18";
+        public const string Headline = "录播保护、混剪与歌舞复核";
+        public const string Intro = "录制完成后可在任务中心检查场次。剪辑时直接拖入多个视频，或从对白选择片段。";
         public const string Footer = "更多操作请查看使用教程。";
         public static string[] Items => ForUpgrade(AnnouncementState.PreviousVersion);
 
         internal static string[] ForUpgrade(string previous)
         {
             var items = new List<string> {
-                "新手剪辑只需选视频、选片段、导出。字幕和封面可选。工程菜单可生成 8 秒样片、打包工程及素材，或单独混剪多个视频。",
-                "歌舞切片会保存选段草稿，支持复听缺行、逐句校准、复制时间戳歌单。请先复核，再勾选压制或确认公开投稿。",
-                "自动压制和自动投稿可以限定启动时段，默认不限。加强投稿前检查和重复提醒，遇到结果不明请先核对稿件。",
+                "断流分段先核对时长和音视频流，再清理原片。合并时保留弹幕、SC、礼物和上舰记录，可按年月归档。工具箱支持补查场次、整场检测和查看处理记录。",
+                "优化预览资源释放、配置恢复和后台任务调度。首页可选常用入口，剪辑和歌舞页的问号可直接查教程。",
+                "选中台词生成片段，混剪条支持拖动、分割、画中画和联动换机位。专业剪辑支持 J K L 浏览、标记备注、节拍参考、关键帧曲线、声道和配乐压低。贴纸与字幕可互相置前或置后，选封面时可查看推荐帧。",
+                "歌舞页可圈选局部复听曲名，查看缺行和偏移线索，用分色或逐字高亮字幕。有声纹的多人场次可提示疑似合唱，请试听核对。歌单报告分别列出覆盖率、人工核对的曲名正确率与整段对时通过率。",
+                "投稿管理支持调整等待顺序、查看预约日历、预览模板和复核结果。设置里可组合下播流程。自动公开投稿前请确认账号、权限及清理规则。"
+            };
+            var seventeen = new List<string> {
+                "新手剪辑只需选视频、选片段、导出。字幕和封面可选。工程菜单可选择常用工具、抽查成片、生成接缝样片或截图。支持按说话人选段、为主播保存首选模板。混剪支持变速、定格、接缝预览和保存工程。",
+                "歌舞页可按歌词范围选段，加入队列后可接着复核下一段。任务中心可以暂停和恢复上传、检查整场录播、查看未归档原因。歌舞切片会保存选段草稿，支持复听缺行、逐句校准、复制时间戳歌单。请先复核，再勾选压制或确认公开投稿。",
+                "自动压制和自动投稿可以限定启动时段，默认不限。可按房间记住自动录制开关。单文件投稿前抽样检查相似画面，遇到结果不明请先核对稿件。",
                 "工具箱支持抽查录播、查看异常及未完成任务。维护与恢复可备份设置、校验组件、清理过期临时文件。设置备份仅限本机当前 Windows 用户使用。",
                 "小内存设备可启用低配置模式。录制和识别时降低预览负担，复用轻量预览，减少后台资源占用。"
             };
@@ -85,6 +92,7 @@ namespace kirakira.WPF.Services
                 if (version.Major == 2 && version.Build < 0 && version.Minor >= 6)
                     version = new System.Version(2, 0, version.Minor);
             } else version = new System.Version(0, 0);
+            if(version<new System.Version(2,0,17)){seventeen[0]="2.0.17 回顾 · "+seventeen[0];items.AddRange(seventeen);}
             if(version<new System.Version(2,0,16)){sixteen[0]="2.0.16 回顾 · "+sixteen[0];items.AddRange(sixteen);}
             if(version<new System.Version(2,0,15)){fifteen[0]="2.0.15 回顾 · "+fifteen[0];items.AddRange(fifteen);}
             if(version<new System.Version(2,0,14)){fourteen[0]="2.0.14 回顾 · "+fourteen[0];items.AddRange(fourteen);}

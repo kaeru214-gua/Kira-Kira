@@ -117,6 +117,13 @@ namespace kirakira.WPF.Pages
                 RootPage.Current?.CheckThemePeriod();
             };
             this.Loaded += this.SettingsPage_Loaded;
+            this.PreviewKeyDown+=(_,e)=>{
+                if(e.Key==System.Windows.Input.Key.F&&System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.Control){
+                    SettingsSections.SelectedIndex=0;SettingsSearch.Focus();SettingsSearch.SelectAll();e.Handled=true;
+                }else if(e.Key==System.Windows.Input.Key.Escape&&SettingsSearch.IsKeyboardFocusWithin&&SettingsSearch.Text.Length>0){
+                    SettingsSearch.Clear();e.Handled=true;
+                }
+            };
             IconThemeChoice.SelectedIndex=kirakira.WPF.Controls.AnniversaryTheme.Index;
             IconThemeChoice.SelectionChanged+=(_,__)=>{
                 try{kirakira.WPF.Controls.AnniversaryTheme.Select(IconThemeChoice.SelectedIndex);}
@@ -222,8 +229,7 @@ namespace kirakira.WPF.Pages
 
         private void SettingsPage_Loaded(object sender, RoutedEventArgs e)
         {
-            this.SettingsSections.SelectedIndex = 0;
-            this.GeneralScroll.ScrollToTop();
+            if(this.SettingsSections.SelectedIndex<0)this.SettingsSections.SelectedIndex=0;
             this.RefreshAccount();
             this.InitializeQualityComboBox();
             this.InitializeFileNameTemplateUI();
@@ -250,6 +256,7 @@ namespace kirakira.WPF.Pages
                 this.AutoUploadTitleTemplateBox.Text = BiliUploadSettings.VideoTitleTemplate;
                 this.SaveMaterialToggle.IsOn = MaterialSettings.Enabled;
                 PickMaterial.IsEnabled = MaterialSettings.Enabled;
+                ArchiveByMonth.IsChecked=MaterialSettings.ByMonth;
                 MaterialDirectory.Text = MaterialSettings.Enabled ? MaterialSettings.ArchiveRoot ?? "未选择目录，暂不清理原文件" : "不另存素材";
             }
             finally
@@ -344,6 +351,50 @@ namespace kirakira.WPF.Pages
             catch(Exception ex){System.Windows.MessageBox.Show(ex.Message);}
         }
 
+        void EditPipeline(object sender,RoutedEventArgs e){
+            var w=new Window{Title="组合下播处理流程",Owner=Window.GetWindow(this),WindowStartupLocation=WindowStartupLocation.CenterOwner,
+                Width=Math.Min(490,SystemParameters.WorkArea.Width-36),Height=Math.Min(480,SystemParameters.WorkArea.Height-36)};
+            w.SetResourceReference(BackgroundProperty,"MacCardBrush");w.SetResourceReference(ForegroundProperty,"MacTextPrimaryBrush");
+            var p=new StackPanel{Margin=new Thickness(20)};
+            w.Content=new ScrollViewer{Content=p,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+            void Describe(string text)=>p.Children.Add(new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,8,0,10)});
+            Describe("录制沿用工作模式与各直播间开关。修复和转封装按原设置执行。下播后按勾选步骤处理。");
+            CheckBox Step(string label,bool? state){
+                var box=new CheckBox{Content=label,IsChecked=state,Margin=new Thickness(0,6,0,6)};
+                p.Children.Add(box);return box;
+            }
+            var songs=Step("识别歌舞，沿用当前识曲与发布设置",Performances.IsChecked);
+            var encode=Step("压制整场录播",AutoCompressCheckBox.IsChecked);
+            var submit=Step("向 B 站自动公开投稿录播",AutoUploadCheckBox.IsChecked);
+            var archive=Step("另存录像与弹幕素材",SaveMaterialToggle.IsOn);
+            var result=new TextBlock{TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,12,0,12)};
+            p.Children.Add(result);
+            void Preview(){
+                result.Text="下播"+(songs.IsChecked==true?" → 识别歌舞":"")+(encode.IsChecked==true?" → 整场压制":"")+
+                    (submit.IsChecked==true?" → 投稿成片并复核":"")+(archive.IsChecked==true?" → 处理完成后归档":"")+
+                    (submit.IsChecked==true?"\n符合设置的历史成片也可能投稿。":"")+
+                    (encode.IsChecked==true&&archive.IsChecked!=true?"\n注意，完成后将按清理设置移除当场原片。":"")+
+                    (encode.IsChecked!=true?"\n不压制时不会直接上传或清理原片。":"");
+            }
+            foreach(var s in new[]{songs,encode,submit,archive})s.Click+=(_,__)=>Preview();
+            Preview();
+            var save=new Button{Content="核对并应用",HorizontalAlignment=HorizontalAlignment.Left};
+            save.SetResourceReference(StyleProperty,"MacAccentButtonStyle");p.Children.Add(save);
+            save.Click+=(_,__)=>{
+                if(MessageBox.Show(w,result.Text+"\n确认使用这套设置吗？","下播流程",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                bool retain=archive.IsChecked==true;
+                if(retain&&(!MaterialSettings.Enabled||!Directory.Exists(MaterialSettings.ArchiveRoot))){
+                    if(!MaterialSettings.Choose(RecordingModeSettings.RecordingDirectory))return;
+                }else if(!retain&&MaterialSettings.Enabled&&!MaterialSettings.Save(false,MaterialSettings.ArchiveRoot))return;
+                if(submit.IsChecked!=true)AutoUploadCheckBox.IsChecked=false;
+                Performances.IsChecked=songs.IsChecked;PerformanceOptions(sender,e);
+                AutoCompressCheckBox.IsChecked=encode.IsChecked;
+                AutoUploadCheckBox.IsChecked=submit.IsChecked;
+                InitializeAutomationUI();w.Close();
+            };
+            w.ShowDialog();
+        }
+
         private void PerformanceOptions(object sender,RoutedEventArgs e)
         {
             var o=VideoCompressSettings.Current;
@@ -399,6 +450,11 @@ namespace kirakira.WPF.Pages
             else if (!MaterialSettings.Choose(RecordingModeSettings.RecordingDirectory))
                 MaterialSettings.Save(true, null);
             InitializeAutomationUI();
+        }
+
+        void ArchiveGrouping(object sender,RoutedEventArgs e){
+            if(!MaterialSettings.Save(MaterialSettings.Enabled,MaterialSettings.ArchiveRoot,ArchiveByMonth.IsChecked==true))
+                ArchiveByMonth.IsChecked=MaterialSettings.ByMonth;
         }
 
         private void PickMaterial_Click(object sender, RoutedEventArgs e)

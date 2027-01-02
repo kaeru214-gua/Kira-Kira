@@ -22,6 +22,33 @@ namespace kirakira.WPF.Pages
     /// </summary>
     public partial class RoomListPage
     {
+        static string HomePath=>System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),kirakiraVersion.ProfileName,"home-tools.json");
+        void ShowLinks(bool[]? flags){
+            if(flags?.Length!=3)return;
+            var tools=new[]{HomeEditor,HomeSongs,HomeTasks};
+            for(int i=0;i<3;i++)tools[i].Visibility=flags[i]?System.Windows.Visibility.Visible:System.Windows.Visibility.Collapsed;
+        }
+        void HomeShortcuts(object sender,System.Windows.RoutedEventArgs e){
+            var menu=new System.Windows.Controls.ContextMenu{PlacementTarget=sender as System.Windows.UIElement};
+            var tools=new[]{HomeEditor,HomeSongs,HomeTasks};
+            foreach(var tool in tools){
+                var option=new System.Windows.Controls.MenuItem{Header=tool.Content,IsCheckable=true,IsChecked=tool.Visibility==System.Windows.Visibility.Visible,StaysOpenOnClick=true};
+                option.Click+=(_,__)=>{
+                    tool.Visibility=option.IsChecked?System.Windows.Visibility.Visible:System.Windows.Visibility.Collapsed;
+                    try{
+                        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(HomePath)!);
+                        kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(HomePath,Newtonsoft.Json.JsonConvert.SerializeObject(tools.Select(x=>x.Visibility==System.Windows.Visibility.Visible)));
+                    }catch(Exception ex){logger.Warning(ex,"无法保存快捷入口");}
+                };
+                menu.Items.Add(option);
+            }
+            menu.IsOpen=true;
+        }
+        void EditFromHome(object sender,System.Windows.RoutedEventArgs e){
+            PlaybackPage.RequestTimeline();
+            RootPage.Current?.NavigateToPage("PlaybackPage");
+        }
+        void SongsFromHome(object sender,System.Windows.RoutedEventArgs e)=>RootPage.Current?.NavigateToPage("ToolboxSongsPage");
         void OpenSummary(object sender,System.Windows.RoutedEventArgs e)=>RootPage.Current?.NavigateToPage("ToolboxHomePage");
 
         private static readonly ILogger logger = Log.ForContext<RoomListPage>();
@@ -45,6 +72,7 @@ namespace kirakira.WPF.Pages
             this.DataContextChanged += this.RoomListPage_DataContextChanged;
 
             this.InitializeComponent();
+            try{ShowLinks(Services.ProfileFile.Read<bool[]>(HomePath));}catch(Exception ex){logger.Warning(ex,"读取首页快捷入口失败");}
         }
 
         private void RoomCard_OpenRequested(object? sender, IRoom room) => RootPage.Current?.OpenPlayback(room);
@@ -257,7 +285,7 @@ namespace kirakira.WPF.Pages
                 return;
             }
 
-            rec.AddRoom(roomid, Services.RecordingModeSettings.AutoRecordEnabled);
+            rec.AddRoom(roomid, Services.RecordingModeSettings.Monitor(roomid));
         }
 
         private void MenuItem_EnableAutoRecAll_Click(object sender, RoutedEventArgs e)
@@ -265,8 +293,7 @@ namespace kirakira.WPF.Pages
             if (this.DataContext is not IRecorder rec) return;
 
             if (!Services.RecordingModeSettings.CanEnableRecording()) return;
-            foreach (var room in rec.Rooms)
-                room.RoomConfig.AutoRecord = true;
+            Services.RecordingModeSettings.SetMonitoring(rec.Rooms.Select(x => x.RoomConfig), true);
 
             rec.SaveConfig();
         }
@@ -275,8 +302,7 @@ namespace kirakira.WPF.Pages
         {
             if (this.DataContext is not IRecorder rec) return;
 
-            foreach (var room in rec.Rooms)
-                room.RoomConfig.AutoRecord = false;
+            Services.RecordingModeSettings.SetMonitoring(rec.Rooms.Select(x => x.RoomConfig), false);
 
             rec.SaveConfig();
         }

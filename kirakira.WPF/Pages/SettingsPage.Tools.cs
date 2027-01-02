@@ -27,18 +27,21 @@ namespace kirakira.WPF.Pages
         private void FilterSettings(object? sender, RoutedEventArgs? e)
         {
             if(SettingCards==null || CategoryChoice==null || SettingsSearch==null || SettingEmpty==null)return;
-            var query=SettingsSearch.Text.Trim();
+            var query=SettingsSearch.Text.Trim().Replace("自动化","自动").Replace("视频保存","保留素材").Replace("存素材","保留素材");
             var selected=(CategoryChoice.SelectedItem as ComboBoxItem)?.Tag as string;
             var terms=query.Split(new[]{' ','　'},StringSplitOptions.RemoveEmptyEntries)
                 .Select(t=>t=="上传"?"投稿":t=="转码"?"压制":t=="录播"?"录制":t).ToArray();
             int shown=0;
+            CategoryChoice.IsEnabled=terms.Length==0;
+            CategoryChoice.ToolTip=terms.Length==0?"按分类查看":"正在搜索所有分类，清空搜索后可选择分类";
             foreach(var card in SettingCards.Children.OfType<FrameworkElement>())
             {
                 var group=card.Tag as string ?? "account";
-                var recording=group=="recording";
+                var recording=group=="recording"||group=="automation";
+                var labels=terms.Length==0?Array.Empty<string>():Labels(card).ToArray();
                 bool match=(!recording || RecordingModeSettings.AutoRecordEnabled)
                     && (terms.Length>0 || string.IsNullOrEmpty(selected) || selected==group)
-                    && terms.All(t=>Labels(card).Any(s=>s.IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0||
+                    && terms.All(t=>labels.Any(s=>s.IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0||
                         t=="投稿"&&s.Contains("上传")||t=="录制"&&s.Contains("录播")||t=="压制"&&s.Contains("转码")));
                 card.Visibility=match?Visibility.Visible:Visibility.Collapsed;
                 if(match)shown++;

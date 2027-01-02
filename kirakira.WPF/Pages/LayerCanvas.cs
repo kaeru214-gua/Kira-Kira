@@ -97,6 +97,17 @@ namespace kirakira.WPF.Pages
             var item=new VisualLayer(this,data);
             items.Add(item);Children.Add(item.View);item.Place();item.Update(clock);
         }
+        internal void Reorder(ClipLayer data,bool front){
+            var item=items.FirstOrDefault(x=>x.Data==data);
+            if(item==null)return;
+            items.Remove(item);
+            int index=front?items.Count:0;
+            items.Insert(index,item);
+            data.StackMove=front?1:-1;
+            SetZIndex(item.View,data.DisplayOrder);
+            Children.Remove(item.View);
+            if(front)Children.Add(item.View);else Children.Insert(0,item.View);
+        }
         internal void Remove(ClipLayer data){
             var item=items.FirstOrDefault(x=>x.Data==data);
             if(item==null)return;
@@ -151,7 +162,7 @@ namespace kirakira.WPF.Pages
             FrameReader? pipe;
             internal VisualLayer(LayerCanvas parent,ClipLayer data){
                 owner=parent;Data=data;
-                SetZIndex(View,Data.Caption?2:1);
+                SetZIndex(View,Data.DisplayOrder);
                 View.MouseLeftButtonDown+=(_,e)=>{
                     if(Data.Pinned){owner.Selected?.Invoke(Data);e.Handled=true;return;}
                     origin=e.GetPosition(owner);

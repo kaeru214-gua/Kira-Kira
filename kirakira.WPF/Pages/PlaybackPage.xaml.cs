@@ -101,6 +101,7 @@ namespace kirakira.WPF.Pages
             _selectedRoom = null;
             _playbackServer?.Dispose();
             _playbackServer = null;
+            BiliUploadService.LiveViewing=false;
             Clips.Visibility = Visibility.Collapsed;
             Segments.Items.Clear();
             Clips.IsEnabled = true;
@@ -136,6 +137,7 @@ namespace kirakira.WPF.Pages
             if (!room.Streaming || room == viewing) return;
             try
             {
+                BiliUploadService.LiveViewing=true;
                 _playbackServer = new LivePlaybackServer(_streamProvider, _danmakuSender) { Recorder = Recorder, CurrentRoomId = room.RoomConfig.RoomId };
                 _playbackServer.Start();
                 _ = _playbackServer.StartDvrAsync(room.RoomConfig.RoomId);
@@ -180,6 +182,7 @@ namespace kirakira.WPF.Pages
                     ResolveCurrentRecordingFolder()??Environment.GetFolderPath(Environment.SpecialFolder.MyVideos)));
             }
             if (_selectedRoom != null && _selectedRoom != viewing && _selectedRoom.Streaming) Add("直播剪辑",ShowClip);
+            if(_selectedRoom?.Streaming==true)Add("收藏刚才 30 秒",(_,__)=>RememberLive());
             else if (_selectedRoom != null && !_selectedRoom.Streaming) Add("本地视频剪辑",async (_,__)=>await OpenTimeline(_selectedRoom.RoomConfig.RoomId));
             if (Live is NativeLiveWindow live)
             {

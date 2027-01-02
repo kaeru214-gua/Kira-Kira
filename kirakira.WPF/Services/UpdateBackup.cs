@@ -44,6 +44,44 @@ namespace kirakira.WPF.Services
             if(!File.Exists(Path.Combine(fallback,"kirakira.WPF.exe")))throw new InvalidDataException("未找到原程序，已暂停更新");
         }
 
+        internal static string CheckWork(string local,string roaming){
+            // Only app-managed drafts and receipts. Do not follow media paths or scan the recording drive.
+            var trouble=new List<string>();
+            void Read(string path,string label,bool history){
+                try{
+                    if(new FileInfo(path).Length>32*1024*1024)throw new InvalidDataException();
+                    using var input=File.OpenText(path);
+                    using var reader=new JsonTextReader(input){MaxDepth=32,DateParseHandling=DateParseHandling.None};
+                    var value=Newtonsoft.Json.Linq.JToken.ReadFrom(reader);
+                    if(reader.Read())throw new InvalidDataException();
+                    if(history){
+                        if(value is not Newtonsoft.Json.Linq.JArray list||list.Any(x=>x.Type!=Newtonsoft.Json.Linq.JTokenType.String))
+                            throw new InvalidDataException();
+                    }else if(value is not Newtonsoft.Json.Linq.JObject item||
+                        (label=="剪辑草稿"&&(item.GetValue("Version",StringComparison.OrdinalIgnoreCase)?.ToString()!="1"||
+                        item.GetValue("Edit",StringComparison.OrdinalIgnoreCase) is not Newtonsoft.Json.Linq.JObject)))
+                        throw new InvalidDataException();
+                }catch(Exception ex)when(ex is IOException||ex is UnauthorizedAccessException||ex is InvalidDataException||ex is JsonException){
+                    trouble.Add(label+"（"+Path.GetFileName(path)+"）");
+                }
+            }
+            void Scan(string dir,string filter,string label){
+                if(!Directory.Exists(dir))return;
+                try{
+                    foreach(var file in Directory.EnumerateFiles(dir,filter)){
+                        int previous=trouble.Count;
+                        Read(file,label,false);
+                        if(trouble.Count>previous)break;
+                    }
+                }catch(Exception ex)when(ex is IOException||ex is UnauthorizedAccessException){trouble.Add(label);}
+            }
+            var historyFile=Path.Combine(roaming,"uploaded_history.json");
+            if(File.Exists(historyFile))Read(historyFile,"投稿历史",true);
+            Scan(Path.Combine(local,"ClipDrafts"),"*.kkclip","剪辑草稿");
+            Scan(Path.Combine(roaming,"session-history"),"*.json","场次记录");
+            return string.Join("、",trouble);
+        }
+
         internal static void CheckData(string app,string profile){
             foreach(string name in Preferences.Concat(ProfileFiles)){
                 var file=Path.Combine(Preferences.Contains(name)?app:profile,name);
@@ -69,7 +107,7 @@ namespace kirakira.WPF.Services
         }
 
         static readonly string Pending=Path.Combine(RoomLists.Folder,"restore-next.bin");
-        static readonly string[] LocalFiles={"GlobalKeys.json","clip-workspace.json","clip-chat.json","clip-templates.json","subtitle-styles.json","favorite-assets.txt","favorite-assets.groups.json","processing-hours.json"};
+        static readonly string[] LocalFiles={"GlobalKeys.json","clip-workspace.json","clip-chat.json","clip-templates.json","subtitle-styles.json","favorite-assets.txt","favorite-assets.groups.json","processing-hours.json","live-marks.json","clip-dictionary.txt"};
         static string? Extra(string key)
         {
             var local=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),kirakiraVersion.ProfileName);
