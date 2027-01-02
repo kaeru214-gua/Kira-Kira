@@ -190,7 +190,7 @@ namespace kirakira.WPF.Services
 
         // Work on a separate card. A miss, timeout or cancellation must not destroy edited subtitles.
         SongCut AnalysisCopy(out string file){
-            var copy=new SongCut{Start=Start,End=End,Kind=Kind,AcoustKey=AcoustKey,Cast=Cast,Source=Source,Saved=Saved};
+            var copy=new SongCut{localLevelCandidate=localLevelCandidate,Start=Start,End=End,Kind=Kind,AcoustKey=AcoustKey,Cast=Cast,Source=Source,Saved=Saved};
             file=Source;
             if(!File.Exists(file)){
                 if(!File.Exists(Saved))throw new IOException("找不到录播和切片，请重新选择视频。");
@@ -250,13 +250,15 @@ namespace kirakira.WPF.Services
                 var ass=next.ReviewLyrics(file,ct);
                 if(string.IsNullOrWhiteSpace(ass)&&File.Exists(PreparedAss)){
                     Recognition=next.Recognition+" · 已保留原有字幕";
-                    Mark("歌词未匹配，请核对歌名和版本",true);
+                    Measurement=$"本次未匹配 · {timer.Elapsed.TotalSeconds:0.0} 秒 · "+Recognition;
+                    Mark("歌词未匹配，请核对歌名和版本",true);PersistCard();
                     return;
                 }
                 next.SaveReview(file,Stem,ass,ct);
                 if(!File.Exists(next.PreparedAss)){
                     Recognition=next.Recognition+(File.Exists(PreparedAss)?" · 已保留原有字幕":"");
-                    Mark("歌词未匹配，请核对歌名和版本",true);
+                    Measurement=$"本次未匹配 · {timer.Elapsed.TotalSeconds:0.0} 秒 · "+Recognition;
+                    Mark("歌词未匹配，请核对歌名和版本",true);PersistCard();
                     return;
                 }
                 Edition=next.Edition;EditionCount=next.EditionCount;
@@ -270,7 +272,7 @@ namespace kirakira.WPF.Services
                 TimingGrade=0;WordSweep=false;Rows=next.Rows;Singer=next.Singer;CastIssue=next.CastIssue;
                 if(Cast=="")Cast=next.Cast;
                 Previous=previous;
-                Measurement=(next.UseQwen?"启用千问补听":"常规匹配")+$" · {timer.Elapsed.TotalSeconds:0.0} 秒 · "+Quality;
+                Measurement=(next.ModelPath.Length>0?next.ModelPath:"常规匹配")+$" · {timer.Elapsed.TotalSeconds:0.0} 秒 · "+Quality;
                 Mark("待确认 · "+Recognition,true);PersistCard();
             }finally{Processing=false;}
         }

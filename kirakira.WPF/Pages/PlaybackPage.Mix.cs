@@ -69,11 +69,70 @@ namespace kirakira.WPF.Pages
         }
         MixDocument? assembly;
         int assemblyVersion;
+        CancellationTokenSource? stillJob;
+        MixRow? selectedMix;
+        Border? mixPointer;
+        double mixTime;
+        void ReturnFromMix(object sender,System.Windows.Input.MouseButtonEventArgs e){
+            e.Handled=true;StopMixStill();
+        }
+        void StopMixStill(){
+            stillJob?.Cancel();stillJob=null;selectedMix=null;
+            if(mixPointer?.Parent is Grid old)old.Children.Remove(mixPointer);
+            mixPointer=null;
+            CutMixHere.IsEnabled=false;AssemblyStill.Visibility=Visibility.Collapsed;AssemblyFrame.Source=null;
+        }
+        void SplitMixHere(object sender,RoutedEventArgs e){
+            if(selectedMix!=null)DivideMix(selectedMix,mixTime);
+        }
+        void DivideMix(MixRow row,double point){
+            var doc=assembly;
+            if(doc==null||exporting||projectBusy||doc.Items.Length>=12||!doc.Items.Contains(row)||
+               !Seconds(row.Begin,out var a)||!Seconds(row.Finish,out var b)||!Seconds(row.Rate,out var rate)||
+               !TimelineInput.CanSplit(a,b,point,rate))return;
+            var next=new MixRow{File=row.File,Begin=ClipLayer.N(point),Finish=row.Finish,Rate=row.Rate,Hold=row.Hold};
+            row.Finish=next.Begin;row.Hold="0";
+            var all=doc.Items.ToList();all.Insert(all.IndexOf(row)+1,next);doc.Items=all.ToArray();DrawAssembly();
+        }
+        async void InspectMix(MixRow row,Border tile,double fraction){
+            if(exporting||projectBusy||assembly==null||editSession==null||CameraBusy||tile.Child is not Grid panel||
+                !Seconds(row.Begin,out var a)||!Seconds(row.Finish,out var b)||!Seconds(row.Rate,out var rate)||!Seconds(row.Hold,out var hold))return;
+            StopMixStill();StopShuttle();StopAudioSample();StopSounds();previewPlayer?.SetPause(true);
+            rangePlaying=false;queuePreview=null;cueStop=null;repeatFrom=null;
+            fraction=Math.Max(0,Math.Min(1,fraction));
+            selectedMix=row;
+            mixTime=Math.Round(Math.Min(b,a+fraction*(b-a+hold*rate)),3);
+            CutMixHere.IsEnabled=assembly.Items.Length<12&&TimelineInput.CanSplit(a,b,mixTime,rate);
+            mixPointer=new Border{Width=3,HorizontalAlignment=HorizontalAlignment.Left,IsHitTestVisible=false,
+                Margin=new Thickness(Math.Max(0,(tile.ActualWidth-3)*fraction),0,0,0)};
+            mixPointer.SetResourceReference(Border.BackgroundProperty,"MacAccentBrush");
+            panel.Children.Add(mixPointer);
+            using var job=CancellationTokenSource.CreateLinkedTokenSource(editSession.Token);
+            stillJob=job;
+            AssemblyStill.Visibility=Visibility.Visible;
+            string label=row.Name+"  ·  "+FineTime(mixTime);
+            AssemblyClock.Text="取帧中  ·  "+label;
+            var at=Math.Max(a,Math.Min(b-.045,mixTime));
+            try{
+                var frame=await Task.Run(()=>{
+                    var info=MediaProbe.Probe(row.File);
+                    if(info==null||info.Width<=0||info.Height<=0)return null;
+                    double zoom=Math.Min(800d/info.Width,450d/info.Height);
+                    return ClipFrame(row.File,at,job.Token,Math.Max(2,(int)(info.Width*zoom)),Math.Max(2,(int)(info.Height*zoom)));
+                },job.Token);
+                if(job.IsCancellationRequested||stillJob!=job)return;
+                AssemblyFrame.Source=frame;
+                AssemblyClock.Text=(frame==null?"取帧失败 · ":"原片 · ")+label+"  ·  点击返回";
+            }catch(Exception ex){
+                if(!job.IsCancellationRequested&&stillJob==job)AssemblyClock.Text="无法读取此帧，点击返回。"+ex.Message;
+            }finally{if(stillJob==job)stillJob=null;}
+        }
         void ClearAssembly(object sender,RoutedEventArgs e){
             if(assembly!=null&&MessageBox.Show("清空混剪条？尚未保存的混剪顺序会丢失，原文件不变。","清空混剪条",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
                 ResetMix();
         }
         void ResetMix(){
+            StopMixStill();
             ++assemblyVersion;assembly=null;
             MixDock.Visibility=Visibility.Collapsed;MixLane.Children.Clear();MixLane.ColumnDefinitions.Clear();
         }
@@ -105,12 +164,13 @@ namespace kirakira.WPF.Pages
             }catch(Exception ex){if(assemblyVersion==version)ClipHint.Text=ex.Message;}
         }
         void DrawAssembly(){
+            StopMixStill();
             ++assemblyVersion;
             MixLane.Children.Clear();MixLane.ColumnDefinitions.Clear();
             if(assembly==null||assembly.Items.Length==0){ResetMix();return;}
             var doc=assembly;
             MixDock.Visibility=Visibility.Visible;
-            ClipHint.Text="混剪条 · "+doc.Items.Length+" 段。拖动换序，右键分割或移除。用「混剪与导出」保存工程或导出。";
+            ClipHint.Text="混剪条 · "+doc.Items.Length+" 段。点色块看原片，再点分割。拖动换序，右键移除。用「混剪与导出」保存工程或导出。";
             foreach(var row in doc.Items){
                 if(!Seconds(row.Begin,out double a)||!Seconds(row.Finish,out double b)||!Seconds(row.Rate,out double r)||!Seconds(row.Hold,out double hold))continue;
                 double length=(b-a)/r+hold;
@@ -118,9 +178,16 @@ namespace kirakira.WPF.Pages
                 var tile=new Border{CornerRadius=new CornerRadius(6),Margin=new Thickness(1),ClipToBounds=true,AllowDrop=true,
                     ToolTip=row.Name+" · "+FineTime(a)+" → "+FineTime(b),Child=new TextBlock{Text=$"{Array.IndexOf(doc.Items,row)+1}  {row.Name} · {length:0.#}s",
                     Margin=new Thickness(5,0,5,0),VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis}};
+                Point? start=null;
+                var title=tile.Child;tile.Child=null;
+                var panel=new Grid();panel.Children.Add(title);tile.Child=panel;
+                tile.MouseLeftButtonUp+=(_,ev)=>{
+                    if(start==null||!doc.Items.Contains(row))return;
+                    start=null;ev.Handled=true;
+                    InspectMix(row,tile,ev.GetPosition(tile).X/Math.Max(1,tile.ActualWidth));
+                };
                 tile.SetResourceReference(BackgroundProperty,"MacAccentSoftBrush");
                 Grid.SetColumn(tile,MixLane.Children.Count);MixLane.Children.Add(tile);
-                Point? start=null;
                 tile.MouseLeftButtonDown+=(_,ev)=>start=ev.GetPosition(tile);
                 tile.MouseMove+=(_,ev)=>{
                     if(start is not Point origin||ev.LeftButton!=System.Windows.Input.MouseButtonState.Pressed||(ev.GetPosition(tile)-origin).Length<6)return;
@@ -137,12 +204,7 @@ namespace kirakira.WPF.Pages
                     double point=a+Math.Round(Math.Min(b-a,ev.GetPosition(tile).X/Math.Max(1,tile.ActualWidth)*length*r),3);
                     var menu=new ContextMenu{PlacementTarget=tile};
                     var split=new MenuItem{Header="在 "+FineTime(point)+" 分割",IsEnabled=doc.Items.Length<12&&TimelineInput.CanSplit(a,b,point,r)};
-                    split.Click+=(_,__)=>{
-                        if(doc!=assembly||exporting||!doc.Items.Contains(row))return;
-                        var next=new MixRow{File=row.File,Begin=ClipLayer.N(point),Finish=row.Finish,Rate=row.Rate,Hold=row.Hold};
-                        row.Finish=next.Begin;row.Hold="0";
-                        var all=doc.Items.ToList();all.Insert(all.IndexOf(row)+1,next);doc.Items=all.ToArray();DrawAssembly();
-                    };
+                    split.Click+=(_,__)=>{if(doc==assembly)DivideMix(row,point);};
                     var remove=new MenuItem{Header="移除并衔接后段"};
                     remove.Click+=(_,__)=>{if(doc==assembly&&!exporting){doc.Items=doc.Items.Where(x=>x!=row).ToArray();DrawAssembly();}};
                     menu.Items.Add(split);menu.Items.Add(remove);menu.IsOpen=true;

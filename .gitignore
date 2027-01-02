@@ -69,3 +69,4 @@ history-*.json
 /artifacts/public/
 /artifacts/ux18/
 /artifacts/privateux18/
+/artifacts/mix-check/

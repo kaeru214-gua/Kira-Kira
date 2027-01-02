@@ -79,6 +79,7 @@ namespace kirakira.WPF.Pages
                     controls.Children.Add(button);
                 }
                 FolderButton("原片目录",x=>x.SourceFolder);
+                FolderButton("成片目录",x=>x.OutputFolder);
                 FolderButton("素材目录",x=>x.ArchiveFolder);
                 var recover=new Button{Content="补查录播",Margin=new Thickness(0,8,8,0),ToolTip="检查已结束的录播，按当前自动处理设置补做缺失步骤。"};
                 recover.Click+=async (_,__)=>{

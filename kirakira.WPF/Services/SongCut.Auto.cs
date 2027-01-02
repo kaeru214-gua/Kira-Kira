@@ -205,7 +205,7 @@ namespace kirakira.WPF.Services
             SaveReview(source,stem,ass,ct);
             if(supportedLines>0)Recognition+=" · 复听 "+string.Join(", ",assistedAt.Select(t=>TimeSpan.FromMilliseconds(t*10).ToString(@"mm\:ss")));
             if(IsFollowing(source) && !manual && RecordingGroupTagService.Load(Path.GetDirectoryName(source))==null && Multi(source)){Review("等待下播后核对多人标签");return;}
-            if(localLevelCandidate){Review("低音量补检片段，请核对");return;}
+            if(localLevelCandidate){Review("补检片段可能是清唱、返场或说话，请核对");return;}
             if(ReviewVoice || Conflicting || Kind=="待确认" || Kind=="演唱"){Review("表演类型待核对");return;}
             if(CastIssue!=""){Review(CastIssue);return;}
             if(string.IsNullOrWhiteSpace(Cast)){Review("待核对表演者");return;}

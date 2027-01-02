@@ -83,6 +83,12 @@ namespace kirakira.WPF.Pages
             LayoutEditor();
         }
         void IndicateStep(string key){
+            if(RangeActions!=null){
+                bool basic=ProMode.IsChecked!=true,ready=source.Duration>0;
+                RangeActions.Visibility=!basic||ready&&key!="save"?Visibility.Visible:Visibility.Collapsed;
+                DestinationMode.Visibility=!basic||ready&&(key=="save"||SendMode.IsChecked==true)?Visibility.Visible:Visibility.Collapsed;
+                if(basic&&key=="save")OptionalOutput.IsExpanded=false;
+            }
             foreach(Button b in QuickSteps.Children){
                 bool chosen=(string)b.Tag==key;
                 b.Style=(Style)b.FindResource(chosen?"MacAccentButtonStyle":"EditButton");
@@ -97,6 +103,9 @@ namespace kirakira.WPF.Pages
                 HideCaptionPane();
             }
             if(source.Duration<=0)key="source";
+            if(key=="save"||key=="cover"||key=="range"||key=="source"){
+                hideInspector=false;LayoutEditor();
+            }
             IndicateStep(key);
             switch(key){
                 case "source":
@@ -111,6 +120,11 @@ namespace kirakira.WPF.Pages
                     else {ClipHint.Text="这是投稿用的封面模板，仍将导出到本地。";EditClipCover(sender,e);}
                     break;
                 case "save":
+                    if(ProMode.IsChecked!=true){
+                        DestinationMode.BringIntoView();
+                        ClipHint.Text="选择本地导出或 B 站投稿，核对后点击下方按钮。";
+                        return;
+                    }
                     if(SendMode.IsChecked==true){
                         PostFields.BringIntoView();ClipTitle.Focus();
                         ClipHint.Text="请核对投稿账号和文案，再点「核对并投稿」。";
@@ -165,7 +179,7 @@ namespace kirakira.WPF.Pages
                 Layers.ShowTime(cursor);
             }
             Layers.Snap=pro && SnapEnabled.IsChecked==true;
-            FitTrack();
+            LayoutEditor();
             RefreshSource.Visibility=editingLocal?Visibility.Collapsed:Visibility.Visible;
             if(pro)RequestWave();else StopWave();
             DrawScale();DrawTrack();UpdateOutput();
@@ -176,7 +190,7 @@ namespace kirakira.WPF.Pages
             BatchTools.Visibility=ProMode.IsChecked==true||count>0?Visibility.Visible:Visibility.Collapsed;
             bool post=SendMode.IsChecked==true;
             if(QuickSteps!=null)foreach(Button b in QuickSteps.Children){
-                if((string)b.Tag=="save")b.Content=(ProMode.IsChecked==true?"5   ":"3   ")+(post?"核对投稿":"导出");
+                if((string)b.Tag=="save")b.Content=(ProMode.IsChecked==true?"5   ":"3   ")+(post?"核对投稿":ProMode.IsChecked==true?"导出":"导出 / 投稿");
                 if((string)b.Tag!="source")b.IsEnabled=source.Duration>0;
             }
             UpdateSequenceControls();
@@ -242,7 +256,12 @@ namespace kirakira.WPF.Pages
                 Sessions.IsDropDownOpen || laneItem!=null)return;
             if(Keyboard.Modifiers==ModifierKeys.Control){
                 switch(e.Key){
-                    case Key.K:if(!e.IsRepeat)SplitAtCursor(sender,e);break;
+                    case Key.K:
+                        if(!e.IsRepeat){
+                            if(selectedMix!=null)SplitMixHere(sender,e);
+                            else SplitAtCursor(sender,e);
+                        }
+                        break;
                     case Key.S:SaveProject();break;
                     case Key.Z:UndoClick(sender,e);break;
                     case Key.Y:RedoClick(sender,e);break;

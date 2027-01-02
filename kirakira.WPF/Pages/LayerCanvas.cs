@@ -108,6 +108,19 @@ namespace kirakira.WPF.Pages
             Children.Remove(item.View);
             if(front)Children.Add(item.View);else Children.Insert(0,item.View);
         }
+        internal void MoveLayer(int from,int to){
+            var part=items[from];
+            items.RemoveAt(from);items.Insert(to,part);
+            foreach(var current in items){
+                if(!current.Data.Mask&&!current.Data.Zoom){
+                    current.Data.StackMove=1;
+                    SetZIndex(current.View,current.Data.DisplayOrder);
+                }
+            }
+            Children.Remove(part.View);
+            if(to==0)Children.Insert(0,part.View);
+            else Children.Insert(Children.IndexOf(items[to-1].View)+1,part.View);
+        }
         internal void Remove(ClipLayer data){
             var item=items.FirstOrDefault(x=>x.Data==data);
             if(item==null)return;
@@ -286,8 +299,8 @@ namespace kirakira.WPF.Pages
                     input="-f lavfi -i color=black@0:s="+size+":r="+Fps+",format=rgba";
                     filter="settb=AVTB,setpts=PTS+"+ClipLayer.N(time)+"/TB,ass="+Path.GetFileName(temp)+":alpha=1,setpts=PTS-STARTPTS";
                 }else{
-                    input=(layer.Loop>0?"-ignore_loop 1 -stream_loop -1 ":"")+"-i \""+layer.FileName+"\"";
-                    filter=(layer.Loop>0?"trim=start="+ClipLayer.N(time%layer.Loop)+",setpts=PTS-STARTPTS,fps="+Fps+",":"")+"scale="+width+":"+height;
+                    input=(layer.VideoOverlay?"-ss "+ClipLayer.N(time%layer.Loop)+" -stream_loop -1 ":layer.Loop>0?"-ignore_loop 1 -stream_loop -1 ":"")+"-i \""+layer.FileName+"\"";
+                    filter=(layer.VideoOverlay?"setpts=PTS-STARTPTS,fps="+Fps+",":layer.Loop>0?"trim=start="+ClipLayer.N(time%layer.Loop)+",setpts=PTS-STARTPTS,fps="+Fps+",":"")+"scale="+width+":"+height;
                 }
                 var psi=new ProcessStartInfo(VideoCompressService.FfmpegPath,
                     "-nostdin -loglevel error -filter_threads 1 -threads 1 "+input+" -an -vf \""+filter+"\" -threads 1 -pix_fmt bgra -f rawvideo pipe:1"){

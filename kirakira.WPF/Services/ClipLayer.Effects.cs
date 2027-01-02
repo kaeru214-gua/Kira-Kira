@@ -30,8 +30,16 @@ namespace kirakira.WPF.Services
             SoundIn=Math.Max(0,originalIn+(Start-originalStart));
         }
         public double FadeSeconds=.4;
+        [JsonProperty(NullValueHandling=NullValueHandling.Ignore)] public double? FadeOutSeconds;
+        internal double OutRamp=>Math.Min(FadeOutSeconds??FadeSeconds,(Limit-Start)/3);
+        internal void DragRamp(bool fadeOut,double seconds){
+            double value=Math.Max(.05,Math.Min(5,Math.Min(seconds,(Limit-Start)/3)));
+            Soften=true;
+            if(fadeOut)FadeOutSeconds=value;
+            else{FadeOutSeconds??=FadeSeconds;FadeSeconds=value;}
+        }
         internal double Ramp=>Math.Min(FadeSeconds,(Limit-Start)/3);
-        internal double Envelope(double clock)=>Gain*(Motion.Length==0?1:ScaleAt(clock))*( !Soften?1:Math.Max(0,Math.Min(1,Math.Min(clock-Start,Limit-clock)/Math.Max(.001,Ramp))));
+        internal double Envelope(double clock)=>Gain*(Motion.Length==0?1:ScaleAt(clock))*( !Soften?1:Math.Max(0,Math.Min(1,Math.Min((clock-Start)/Math.Max(.001,Ramp),(Limit-clock)/Math.Max(.001,OutRamp)))));
         internal double ZoomAmount(double clock)=>Math.Max(0,Math.Min(1,Math.Min(clock-Start,End-clock)/Math.Max(.001,Ramp)))*Math.Min(.75,ScaleAt(clock)*(1-Width));
         void AddZoom(StringBuilder graph,double start,double fps){
             if(!(fps>0))throw new InvalidDataException("读不到帧率，无法放大画面。");
@@ -50,6 +58,25 @@ namespace kirakira.WPF.Services
         }
         internal static bool NeedsMix(ClipLayer[] layers,MediaInfo? original)=>
             layers.Any(l=>l.Sound)||(layers.Any(l=>l.Channel!=0||l.SpeechBoost||l.LevelMix||l.OriginalGain!=1||l.OriginalDelayMs!=0)&&!string.IsNullOrEmpty(original?.AudioCodec));
+        // Gate only the sidechain. Keep the original audio continuous.
+        internal static string DialogueGate(ClipLayer[] layers,double start,double end,double delay){
+            var cues=layers.Where(l=>l.Included && l.Book!=null)
+                .SelectMany(l=>l.Book!.Lines.Select(c=>(
+                    From:Math.Max(0,l.Start+Math.Max(0,c.Start-.12)+delay-start),
+                    To:Math.Min(end,Math.Min(l.End>0?l.End:double.MaxValue,l.Start+c.End+.12)+delay)-start)))
+                .Where(c=>c.To>c.From).OrderBy(c=>c.From);
+            var ranges=new List<(double From,double To)>();
+            foreach(var cue in cues){
+                int last=ranges.Count-1;
+                if(last>=0 && cue.From<=ranges[last].To+.24)
+                    ranges[last]=(ranges[last].From,Math.Max(ranges[last].To,cue.To));
+                else ranges.Add(cue);
+                // Bound expression size for long recordings on Windows.
+                if(ranges.Count>120)return "";
+            }
+            if(ranges.Count==0)return "";
+            return ",volume=0:enable='not("+string.Join("+",ranges.Select(c=>"between(t,"+N(c.From)+","+N(c.To)+")"))+")'";
+        }
         internal static void Mix(StringBuilder graph,List<string> args,ref int input,ClipLayer[] layers,MediaInfo? original,double start,double end,string fade){
             string duration=N(end-start);
             bool speech=layers.Any(l=>l.SpeechBoost),level=layers.Any(l=>l.LevelMix);
@@ -85,14 +112,14 @@ namespace kirakira.WPF.Services
                 if(track.Motion.Length==0)graph.Append(",volume=").Append(N(track.Gain));
                 else graph.Append(",volume='").Append(N(track.Gain)).Append("*").Append(track.Coordinate(1,null,track.Start,null,m=>m.Scale)).Append("':eval=frame");
                 if(track.Soften)graph.Append(",afade=t=in:d=").Append(N(track.Ramp)).Append(",afade=t=out:st=")
-                    .Append(N(track.Limit-track.Start-track.Ramp)).Append(":d=").Append(N(track.Ramp));
+                    .Append(N(track.Limit-track.Start-track.OutRamp)).Append(":d=").Append(N(track.OutRamp));
                 graph.Append(",atrim=start=").Append(N(Math.Max(0,start-track.Start))).Append(":end=")
                     .Append(N(Math.Min(track.Limit,end)-track.Start)).Append(",asetpts=PTS-STARTPTS,adelay=")
                     .Append(N(Math.Round(Math.Max(0,track.Start-start)*1000))).Append(":all=1[m").Append(id).Append("]");
                 labels.Add("[m"+id+"]");
             }
             if(labels.Count>2&&labels[1]=="[original]"&&layers.Any(l=>l.Duck)){
-                graph.Append(";[original]asplit=2[voice][trigger];[trigger]apad,atrim=duration=").Append(duration).Append("[key];");
+                graph.Append(";[original]asplit=2[voice][trigger];[trigger]highpass=f=120,lowpass=f=3800").Append(DialogueGate(layers,start,end,delay)).Append(",apad,atrim=duration=").Append(duration).Append("[key];");
                 graph.Append(string.Concat(labels.Skip(2))).Append("amix=inputs=").Append(labels.Count-2)
                     .Append(":duration=longest:normalize=0[music];[music][key]sidechaincompress=threshold=0.04:ratio=6:attack=20:release=420[quiet]");
                 labels.Clear();labels.AddRange(new[]{"[silence]","[voice]","[quiet]"});

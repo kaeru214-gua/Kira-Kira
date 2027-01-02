@@ -26,7 +26,7 @@ namespace kirakira.WPF.Pages
         void OpenCaptions(object sender,RoutedEventArgs e){
             if(exporting||editSession==null||source.Duration<=0){ClipHint.Text="请先打开视频。";return;}
             IndicateStep("text");OptionsScroll.Visibility=Visibility.Collapsed;
-            CaptionPane.Visibility=Visibility.Visible;
+            CaptionPane.Visibility=Visibility.Visible;hideInspector=false;LayoutEditor();
             if(ProfileList.Items.Count==0)ReloadProfiles();
             if(!wordsLoaded){
                 try{

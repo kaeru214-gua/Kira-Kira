@@ -28,6 +28,7 @@ namespace kirakira.WPF.Pages
             public bool Soften,Pinned;
             [JsonProperty(DefaultValueHandling=DefaultValueHandling.Ignore)] public int StackMove;
             public double FadeSeconds=.4,Curve=1;
+            [JsonProperty(NullValueHandling=NullValueHandling.Ignore)] public double? FadeOutSeconds;
             [JsonProperty(DefaultValueHandling=DefaultValueHandling.Ignore)] public bool Hidden;
             [JsonProperty(DefaultValueHandling=DefaultValueHandling.Ignore)]
             public bool Ease;
@@ -35,13 +36,13 @@ namespace kirakira.WPF.Pages
             public CaptionBook? Book;
             public Placement(){}
             public Placement(ClipLayer item){
-                StackMove=item.StackMove;FadeSeconds=item.FadeSeconds;Curve=item.Curve;Ease=item.Ease;Motion=item.Motion.Length>0?item.Motion:null;
+                FadeOutSeconds=item.FadeOutSeconds;StackMove=item.StackMove;FadeSeconds=item.FadeSeconds;Curve=item.Curve;Ease=item.Ease;Motion=item.Motion.Length>0?item.Motion:null;
                 PathX=item.PathX;PathY=item.PathY;Angle=item.Angle;EndAngle=item.EndAngle;EndScale=item.EndScale;if(item.Mask)MaskAspect=item.Aspect;
                 Hidden=!item.Included;Pinned=item.Pinned;RestoreGain=item.RestoreGain;Book=item.Book;Gain=item.Gain;SoundIn=item.SoundIn;Soften=item.Soften;File=item.FileName;ToX=item.ToX;ToY=item.ToY;X=item.X;Y=item.Y;Width=item.Width;Start=item.Start;End=item.End;
             }
             public ClipLayer Place(Asset asset){
                 var item=asset.Data.Copy();
-                item.StackMove=Math.Sign(StackMove);item.FadeSeconds=FadeSeconds;item.Curve=Curve;item.Ease=Ease;item.Motion=Motion??Array.Empty<ClipLayer.MotionKey>();
+                item.FadeOutSeconds=FadeOutSeconds;item.StackMove=Math.Sign(StackMove);item.FadeSeconds=FadeSeconds;item.Curve=Curve;item.Ease=Ease;item.Motion=Motion??Array.Empty<ClipLayer.MotionKey>();
                 item.PathX=PathX;item.PathY=PathY;item.Angle=Angle;item.EndAngle=EndAngle;item.EndScale=EndScale;if(item.Mask)item.Aspect=MaskAspect;
                 item.Book=Book;
                 if(Book!=null)item.Ass=Book.Ass();
@@ -323,7 +324,7 @@ namespace kirakira.WPF.Pages
             foreach(var part in e.Layers){
                 if((part.File==CaptionBook.Id)!=(part.Book!=null))throw new InvalidDataException("字幕轨格式异常。");
                 part.Book?.Validate();
-                if(!Fits(part.Curve,.25,4)||!Fits(part.FadeSeconds,.05,5))throw new InvalidDataException("关键帧或淡入时间超出范围。");
+                if(!Fits(part.Curve,.25,4)||!Fits(part.FadeSeconds,.05,5)||!Fits(part.FadeOutSeconds??.4,.05,5))throw new InvalidDataException("关键帧或淡入时间超出范围。");
                 if(part.Motion!=null){
                     if(part.Motion.Length>12||(!part.ToX.HasValue&&part.File!=ClipLayer.ZoomId&&!ClipLayer.IsSound(part.File))||part.PathX!=null||part.Book!=null||
                        part.File==ClipLayer.MaskId||part.End<=part.Start)
@@ -534,7 +535,8 @@ namespace kirakira.WPF.Pages
                 ScheduleFields.Visibility=Visibility.Collapsed;
                 ExactFrames.IsChecked=ProMode.IsChecked!=true;PortraitChange(this,new RoutedEventArgs());ModeClick(this,new RoutedEventArgs());
             });
-            Add("恢复默认布局",()=>{sideWidth=libraryWidth=null;extraHeight=0;LayoutEditor();ApplyTools();SaveWorkspace();});
+            LayoutOptions(menu);
+            Add("恢复默认布局",()=>{hideInspector=hideLibrary=false;sideWidth=libraryWidth=null;extraHeight=0;LayoutEditor();ApplyTools();SaveWorkspace();});
             Add("设置剪辑快捷键…",CustomizeKeys);
             Add("自定义常用工具…",CustomizeTools);
             Add("直播收藏…",OpenLiveNotes,editingLocal&&source.Duration>0&&songEdit==null);

@@ -189,6 +189,11 @@ namespace kirakira.WPF.Pages
             FitTrack();
             var space=Math.Max(0,ActualWidth-48);
             var w=Math.Max(220,Math.Min(space*.38,sideWidth??Math.Min(340,Math.Max(238,ActualWidth*.265))));
+            bool pro=ProMode.IsChecked==true;
+            bool collapsed=pro&&hideInspector&&editingLocal&&_playbackServer==null&&CaptionPane.Visibility!=Visibility.Visible&&!exporting;
+            if(collapsed)w=0;
+            EditorSidebar.Visibility=RightGrip.Visibility=collapsed?Visibility.Collapsed:Visibility.Visible;
+            LayerBar.Visibility=LibraryGrip.Visibility=pro&&hideLibrary?Visibility.Collapsed:Visibility.Visible;
             LayerBar.Width=Math.Max(156,Math.Min(space-w-330,libraryWidth??Math.Min(216,ActualWidth*.195)));
             // Leave the live monitor in its native top-right slot.
             bool full=editingLocal && _playbackServer==null;
@@ -510,6 +515,7 @@ namespace kirakira.WPF.Pages
         }
         private void TogglePreview(object sender,RoutedEventArgs e)
         {
+            if(selectedMix!=null)StopMixStill();
             StopShuttle();
             var p=previewPlayer;
             if (p==null) return;
@@ -562,6 +568,7 @@ namespace kirakira.WPF.Pages
         }
         private void Seek(double t,bool fromShuttle=false)
         {
+            if(selectedMix!=null)StopMixStill();
             if(!fromShuttle)StopShuttle();
             StopAudioSample();queuePreview=null;rangePlaying=false;cueStop=null;repeatFrom=null;frameHold=false;
             cursor=Math.Max(0,Math.Min(source.Duration,t));

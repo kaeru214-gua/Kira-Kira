@@ -73,7 +73,7 @@ namespace kirakira.WPF.Pages
         async void ImportLayers(object sender,RoutedEventArgs e)
         {
             if(exporting || editSession==null)return;
-            var dialog=new OpenFileDialog{Multiselect=true,Filter=(sender as Button)?.Tag as string=="sub"?
+            var dialog=new OpenFileDialog{Multiselect=true,Filter=(sender as Button)?.Tag as string=="pip"?"画中画视频|*.mp4;*.mkv;*.mov;*.webm;*.flv;*.ts;*.m4v;*.avi":(sender as Button)?.Tag as string=="sub"?
                 "字幕文件|*.ass;*.srt":"图片、动图和贴纸|*.gif;*.png;*.jpg;*.jpeg;*.webp;*.bmp"};
             if(dialog.ShowDialog()==true)await ReadAssets(dialog.FileNames,null);
         }
@@ -115,13 +115,17 @@ namespace kirakira.WPF.Pages
                 data.Start=Math.Min(left,Math.Max(0,source.Duration-.1));
                 data.End=Math.Min(source.Duration,data.Start+data.SoundLength);
             }else if(!data.Caption){
+                if(data.VideoOverlay){
+                    data.Start=left;
+                    data.End=Math.Min(source.Duration,left+data.Loop);
+                }
                 data.X+=.045*(LayerList.Items.Count%7);data.Y+=.04*(LayerList.Items.Count%7);
                 Layers.Resize(data,data.Width);
             }
             if(point.HasValue)Layers.PutAt(data,point.Value);
             Layers.Add(data);LayerList.Items.Add(data);LayerList.SelectedItem=data;
             LayerList.ScrollIntoView(data);
-            ClipHint.Text=data.Sound?"音频从选段起点开始。专业模式下可调整音量、淡入淡出和时间。":data.Caption?"字幕按原视频时间显示。点「从入点」可从片段起点计时，出现后可拖动。":"拖动画面中的素材定位，滚轮缩放。选中图层按 Delete 只删这一层。";
+            ClipHint.Text=data.VideoOverlay?"画中画默认静音，从选段起点播放，拉长后循环。可拖动、缩放或置前。":data.Sound?"音频从选段起点开始。专业模式下可调整音量、淡入淡出和时间。":data.Caption?"字幕按原视频时间显示。点「从入点」可从片段起点计时，出现后可拖动。":"拖动画面中的素材定位，滚轮缩放。选中图层按 Delete 只删这一层。";
         }
         void InsertAsset(object sender,RoutedEventArgs e){
             if(sender is Button button && button.DataContext is Asset asset)PlaceAsset(asset,null);
@@ -205,6 +209,15 @@ namespace kirakira.WPF.Pages
             }
         }
         void LayerKey(object sender,KeyEventArgs e){
+            if(Keyboard.Modifiers==ModifierKeys.Control&&(e.Key==Key.Up||e.Key==Key.Down)&&
+               !exporting&&!projectBusy&&LayerList.SelectedItem is ClipLayer moving){
+                e.Handled=true;
+                int index=LayerList.SelectedIndex,to=index+(e.Key==Key.Up?-1:1);
+                if(to<0||to>=LayerList.Items.Count||moving.Pinned||moving.Mask||moving.Zoom||!CommitOpenCue())return;
+                Checkpoint();Layers.MoveLayer(index,to);
+                LayerList.Items.RemoveAt(index);LayerList.Items.Insert(to,moving);
+                LayerList.SelectedItem=moving;LayerList.ScrollIntoView(moving);DrawLanes();Checkpoint();return;
+            }
             if(e.Key==Key.Delete && !exporting && LayerList.SelectedItem is ClipLayer item){RemoveLayer(item);e.Handled=true;}
         }
         void RemoveLayer(ClipLayer item){

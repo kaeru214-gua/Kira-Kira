@@ -156,15 +156,30 @@ namespace kirakira.WPF.Pages
                 label.SetResourceReference(TextBlock.ForegroundProperty,selected?"MacOnAccentBrush":"MacTextPrimaryBrush");
                 var bar=new Border{Width=Math.Max(3,last-x),Height=26,CornerRadius=new CornerRadius(5),
                     Child=label,ClipToBounds=true,BorderThickness=new Thickness(3,0,3,0),
-                    ToolTip=title+"   "+FineTime(start)+" – "+FineTime(end)+(index<n?"\n拖中间移动，拖两端调时长。按住 Shift 可暂时关闭吸附。":"")};
+                    ToolTip=title+"   "+FineTime(start)+" – "+FineTime(end)+(index<n?"\n拖中间移动，拖两端调时长。按住 Shift 可暂时关闭吸附。"+(((ClipLayer)LayerList.Items[index]).Sound?" 选中后拖上沿圆点调淡入和淡出，太短时请放大时间轴。":""):"")};
                 bar.SetResourceReference(Border.BackgroundProperty,selected?"MacAccentBrush":"MacAccentSoftBrush");
                 bar.SetResourceReference(Border.BorderBrushProperty,caption?"MacTextSecondaryBrush":"MacAccentBrush");
                 Canvas.SetTop(bar,index*LaneHeight);Canvas.SetLeft(bar,x);LaneSurface.Children.Add(bar);
             }
             for(int i=0;i<n;i++){
                 var layer=(ClipLayer)LayerList.Items[i];
-                Row(i,(layer.Pinned?"已锁 · ":"")+(layer.Sound&&layer.Gain==0?"静音":layer.Sound?"音频":layer.Zoom?"镜头":layer.Mask?"遮挡":layer.Caption?"字幕":layer.ToX!=null?"移动贴纸":"贴纸")+"  ·  "+layer,
+                Row(i,(layer.Pinned?"已锁 · ":"")+(layer.Sound&&layer.Gain==0?"静音":layer.Sound?"音频":layer.VideoOverlay?"画中画":layer.Zoom?"镜头":layer.Mask?"遮挡":layer.Caption?"字幕":layer.ToX!=null?"移动贴纸":"贴纸")+"  ·  "+layer,
                     layer.Start,layer.End>0?layer.End:source.Duration,LayerList.SelectedItem==layer,layer.Caption);
+                if(!layer.Sound||layer.Pinned||LayerList.SelectedItem!=layer)continue;
+                double scale=width/SpanSeconds;
+                double head=(layer.Start-Pan.Value)*scale,tail=(layer.Limit-Pan.Value)*scale;
+                if(tail-head<30)continue;
+                void Handle(bool exit){
+                    double seconds=layer.Soften?(exit?layer.OutRamp:layer.Ramp):0;
+                    double point=exit?tail-Math.Max(6,seconds*scale):head+Math.Max(6,seconds*scale);
+                    var line=new System.Windows.Shapes.Line{X1=exit?tail:head,X2=point,Y1=i*LaneHeight+24,Y2=i*LaneHeight+6,StrokeThickness=1.5,IsHitTestVisible=false};
+                    line.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty,"MacOnAccentBrush");
+                    LaneSurface.Children.Add(line);
+                    var dot=new Border{Width=11,Height=11,CornerRadius=new CornerRadius(6),IsHitTestVisible=false};
+                    dot.SetResourceReference(Border.BackgroundProperty,"MacOnAccentBrush");
+                    Canvas.SetTop(dot,i*LaneHeight);Canvas.SetLeft(dot,point-5.5);LaneSurface.Children.Add(dot);
+                }
+                Handle(false);Handle(true);
             }
             if(comments)Row(n,"弹幕  ·  跟随原视频",0,source.Duration,false,true);
             if(sc)PaintScLane(n+(comments?1:0),width);
@@ -181,6 +196,11 @@ namespace kirakira.WPF.Pages
             double a=(data.Start-Pan.Value)*scale,b=((data.End>0?data.End:source.Duration)-Pan.Value)*scale;
             if(p.X<a-2||p.X>b+2)return 0;
             layer=data;
+            if(data.Sound&&!data.Pinned&&LayerList.SelectedItem==data&&p.Y-i*LaneHeight<=12&&b-a>=30){
+                double f=a+Math.Max(6,data.Soften?data.Ramp*scale:0);
+                double t=b-Math.Max(6,data.Soften?data.OutRamp*scale:0);
+                if(Math.Min(Math.Abs(p.X-f),Math.Abs(p.X-t))<=7)return p.X<(f+t)/2?4:5;
+            }
             double edge=Math.Min(9,(b-a)/3);
             return p.X<=a+edge?1:p.X>=b-edge?2:3;
         }
@@ -193,6 +213,7 @@ namespace kirakira.WPF.Pages
             Checkpoint();LayerList.SelectedItem=item;
             if(item.Pinned){ClipHint.Text="已锁定位置。需要调整时，请先解锁。";return;}
             if(!LaneSurface.CaptureMouse())return;
+            if(laneGrip>=4)StopAudioSample();
             laneItem=item;laneSoundIn=item.SoundIn;laneX=p.X;laneFrom=item.Start;laneTo=item.End>0?item.End:source.Duration;
             previewPlayer?.SetPause(true);e.Handled=true;
         }
@@ -229,6 +250,14 @@ namespace kirakira.WPF.Pages
             if(Math.Abs(p.X-laneX)<1)return;
             double length=laneTo-laneFrom;
             double min=Math.Min(.1,length);
+            if(laneGrip==4||laneGrip==5){
+                double point=Pan.Value+p.X*SpanSeconds/Math.Max(1,Track.ActualWidth);
+                bool exit=laneGrip==5;
+                laneItem.DragRamp(exit,exit?laneTo-point:point-laneFrom);
+                SyncExtras(laneItem);DrawLanes();
+                LayerTip.Text=$"淡入 {laneItem.Ramp:0.##} 秒 · 淡出 {laneItem.OutRamp:0.##} 秒";
+                e.Handled=true;return;
+            }
             if(laneGrip==1){
                 double target=Math.Max(0,Math.Min(laneTo-min,Magnet(laneFrom+delta)));
                 if(laneItem.Sound)laneItem.TrimSoundStart(laneFrom,laneSoundIn,target);

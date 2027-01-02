@@ -16,7 +16,48 @@ namespace kirakira.WPF.Pages
         readonly string[] actions={"播放 / 暂停","设为起点","设为终点","标记此刻","上一帧","下一帧"};
         Key[] bindings=defaultKeys.ToArray();
         double extraHeight;
+        sealed class PanelLayout {
+            public double? Library,Side;
+            public double Height;
+            public bool HideLibrary,HideInspector;
+            internal bool Valid => (!Library.HasValue||Library>=156&&Library<=400)&&
+                (!Side.HasValue||Side>=220&&Side<=500)&&Height>=0&&Height<=160;
+        }
+        bool hideLibrary,hideInspector;
+        readonly PanelLayout?[] panelLayouts=new PanelLayout?[3];
+        void LayoutOptions(ContextMenu menu){
+            if(ProMode.IsChecked!=true)return;
+            var group=new MenuItem{Header="专业布局"};
+            menu.Items.Add(group);
+            bool local=editingLocal&&_playbackServer==null;
+            void Option(string text,Action apply,bool enabled=true){
+                var entry=new MenuItem{Header=text,IsEnabled=enabled};
+                entry.Click+=(_,__)=>{
+                    if(exporting||projectBusy||!CommitOpenCue())return;
+                    apply();LayoutEditor();SaveWorkspace();
+                };
+                group.Items.Add(entry);
+            }
+            Option(hideLibrary?"展开素材栏":"收起素材栏",()=>hideLibrary=!hideLibrary);
+            Option(hideInspector?"展开属性栏":"收起属性栏",()=>hideInspector=!hideInspector,local&&CaptionPane.Visibility!=Visibility.Visible);
+            for(int i=0;i<panelLayouts.Length;i++){
+                int slot=i;
+                var layout=panelLayouts[slot];
+                group.Items.Add(new Separator());
+                Option($"保存布局 {i+1}"+(layout==null?"":"（覆盖）"),()=>{
+                    panelLayouts[slot]=new PanelLayout{Library=libraryWidth,Side=sideWidth,Height=extraHeight,
+                        HideLibrary=hideLibrary,HideInspector=local&&hideInspector};
+                });
+                Option($"使用布局 {i+1}",()=>{
+                    if(layout==null||!layout.Valid)return;
+                    libraryWidth=layout.Library;sideWidth=layout.Side;extraHeight=layout.Height;
+                    hideLibrary=layout.HideLibrary;hideInspector=layout.HideInspector;
+                },layout!=null&&layout.Valid);
+            }
+        }
         sealed class Preferences {
+            public PanelLayout?[]? Layouts;
+            public bool HideLibrary,HideInspector;
             public bool Pro,AuditOutput;
             public string[]? Favorites;
             public Key[]? Keys;
@@ -41,6 +82,8 @@ namespace kirakira.WPF.Pages
                 if(File.Exists(SettingsFile)||File.Exists(Path.ChangeExtension(SettingsFile,"backup.json"))){
                     var settings=kirakira.WPF.Services.ProfileFile.Read<Preferences>(SettingsFile);
                     if(settings!=null){
+                        hideLibrary=settings.HideLibrary;hideInspector=settings.HideInspector;
+                        if(settings.Layouts!=null)Array.Copy(settings.Layouts,panelLayouts,Math.Min(panelLayouts.Length,settings.Layouts.Length));
                         if(settings.Pro)ProMode.IsChecked=true;
                         auditOutput=settings.AuditOutput;
                         favorites=(settings.Favorites??Array.Empty<string>()).Where(x=>quickTools.Contains(x)).Distinct().Take(3).ToArray();
@@ -57,7 +100,7 @@ namespace kirakira.WPF.Pages
         void SaveWorkspace(){
             try{
                 Directory.CreateDirectory(Path.GetDirectoryName(SettingsFile)!);
-                var prefs=new Preferences{AuditOutput=auditOutput,Favorites=favorites,Pro=ProMode.IsChecked==true,Keys=bindings,Library=libraryWidth,Side=sideWidth,Height=extraHeight};
+                var prefs=new Preferences{Layouts=panelLayouts,HideLibrary=hideLibrary,HideInspector=hideInspector,AuditOutput=auditOutput,Favorites=favorites,Pro=ProMode.IsChecked==true,Keys=bindings,Library=libraryWidth,Side=sideWidth,Height=extraHeight};
                 kirakira.Core.Config.ConfigParser.WriteAllTextWithBackup(SettingsFile,JsonConvert.SerializeObject(prefs));
             }catch(Exception ex){logger.Debug(ex,"剪辑偏好保存失败");ClipHint.Text="布局仅本次生效，无法保存偏好。";}
         }

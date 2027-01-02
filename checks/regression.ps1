@@ -37,6 +37,10 @@ try {
     $p=[Diagnostics.Process]::Start($info)
     $p.WaitForExit()
     if($p.ExitCode){throw 'Cannot create black/silent video'}
+    $info.Arguments='-nostdin -v error -i dark.mp4 -i a.mp4 -map 0:v -map 1:a -c copy short-audio.mp4'
+    $p=[Diagnostics.Process]::Start($info)
+    $p.WaitForExit()
+    if($p.ExitCode){throw 'Cannot create short audio fixture'}
     $runtime=Join-Path $env:LOCALAPPDATA 'kirakira\Models\python310-cpu-v1\python.exe'
     if((Test-Path $runtime) -and (Test-Path "$dir\lib\perform\qr_regions.py")){
         $null=New-Item -ItemType Directory -Path "$work\lib\perform"

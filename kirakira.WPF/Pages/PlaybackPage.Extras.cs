@@ -95,11 +95,11 @@ namespace kirakira.WPF.Pages
         }
         void FadeLength(object sender,RoutedPropertyChangedEventArgs<double> e){
             if(!syncingExtras&&LayerList?.SelectedItem is ClipLayer item&&item.Sound&&!item.Pinned){
-                StopAudioSample();item.FadeSeconds=e.NewValue;item.Soften=true;SoftAudio.IsChecked=true;
+                StopAudioSample();item.FadeSeconds=e.NewValue;item.FadeOutSeconds=null;item.Soften=true;SoftAudio.IsChecked=true;DrawLanes();
             }
         }
         void SoftClick(object sender,RoutedEventArgs e){
-            if(LayerList.SelectedItem is ClipLayer item && item.Sound)item.Soften=SoftAudio.IsChecked==true;
+            if(LayerList.SelectedItem is ClipLayer item && item.Sound){item.Soften=SoftAudio.IsChecked==true;DrawLanes();Checkpoint();}
         }
         void AddMask(object sender,RoutedEventArgs e){
             if(exporting||!ValidRange()||!CommitOpenCue()){ClipHint.Text="请先选择遮挡的时间范围。";return;}

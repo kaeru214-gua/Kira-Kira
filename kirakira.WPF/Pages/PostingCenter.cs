@@ -293,7 +293,7 @@ namespace kirakira.WPF.Pages {
                 if(!window.IsVisible||checking||busy||DateTime.UtcNow<checkAgain)return;
                 checkAgain=DateTime.UtcNow.AddMinutes(1);
                 var review=entries.FirstOrDefault(x=>x.CanCheck&&x.Receipt!=null&&!x.Receipt.Checked&&
-                    x.State=="审核中 / 待复核"&&x.Receipt.LastCheck<DateTime.UtcNow.AddMinutes(-15));
+                    x.State=="审核中 / 待复核"&&UploadHistoryStore.Due(x.Receipt,DateTime.UtcNow));
                 if(review==null)return;
                 try{checking=true;UpdateActions();await UploadHistoryStore.CheckOne(review.Receipt);}
                 catch(Exception){login.Text="后台复核暂不可用，可手动到创作中心核对。";}

@@ -127,7 +127,6 @@ namespace kirakira.WPF.Services
         static List<SongCut> DetectRecording(List<double> level,List<double> bass)
         {
             var hits=Detect(level,bass);
-            if(hits.Count==0)return hits;
             var result=new List<SongCut>();
             int start=0;
             for(int i=0;i<=hits.Count;i++){
@@ -139,9 +138,34 @@ namespace kirakira.WPF.Services
                         result.Add(extra);
                     }
                 }
+                // Short encores and weak-bass vocals in gaps require review.
+                for(int cursor=start;cursor<end;){
+                    while(cursor<end&&level[cursor]<-46)cursor++;
+                    int first=cursor,last=cursor;
+                    while(cursor<end&&cursor-last<4){
+                        if(level[cursor]>=-46)last=cursor;
+                        cursor++;
+                    }
+                    int length=last-first+1;
+                    if(length<35||length>540||first>=end||result.Any(x=>x.End>first&&x.Start<=last))continue;
+                    int voiced=0,weak=0,backing=0;
+                    for(int s=first;s<=last;s++){
+                        if(level[s]<-43)continue;
+                        voiced++;
+                        if(bass[s]<level[s]-16)weak++;
+                        if(bass[s]>-48&&bass[s]>level[s]-16)backing++;
+                    }
+                    if(voiced<length*.86)continue;
+                    var envelope=level.GetRange(first,length).OrderBy(x=>x).ToArray();
+                    double spread=envelope[9*length/10]-envelope[length/10];
+                    bool solo=weak>=voiced*.7&&spread>=3&&spread<=17&&length>=45;
+                    bool reprise=length<60&&backing>=length*.75;
+                    if(!solo&&!reprise)continue;
+                    result.Add(new SongCut{Start=first,End=last+1,Coverage=100*backing/length,localLevelCandidate=true});
+                }
                 if(i<hits.Count){result.Add(hits[i]);start=hits[i].End;}
             }
-            return result;
+            return result.OrderBy(c=>c.Start).ToList();
         }
 
         static List<SongCut> Detect(List<double> level,List<double> bass)
@@ -487,7 +511,7 @@ namespace kirakira.WPF.Services
                 levels.AddRange(a); lows.AddRange(b);
                 // An earlier detection must not be re-merged with the next song as
                 // the overall level changes. Keep analysis in source coordinates.
-                var ready=Detect(levels.GetRange(through,Seconds-through),lows.GetRange(through,Seconds-through));
+                var ready=DetectRecording(levels.GetRange(through,Seconds-through),lows.GetRange(through,Seconds-through));
                 foreach(var cut in ready){cut.Start+=through;cut.End+=through;}
                 if(!final)ready.RemoveAll(c=>c.End+20>Seconds);
                 Identify(file,ready,token);

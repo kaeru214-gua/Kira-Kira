@@ -9,6 +9,14 @@ using System.Threading.Tasks;
 namespace kirakira.WPF.Services {
  public sealed partial class SongCut {
     internal int TitleGrade,TimingGrade;
+    internal string ModelPath="";
+    internal static bool DetailModel(int ram,bool recording,bool lightAvailable,bool heavyAvailable,
+        double cost,int duration,int matches,int total){
+        if(!heavyAvailable||ram<3000||total<1||matches>=total)return false;
+        if(!lightAvailable)return true;
+        if(recording||ram<3800)return false;
+        return cost<=Math.Max(18,duration*.65)||matches*4<total;
+    }
     internal string ReviewedTrack="",PerformanceVersion="";
     internal bool WordSweep;
     string ReviewLyrics(string room,List<(int begin,int end,string text)> lines,string file,CancellationToken ct)
@@ -45,7 +53,7 @@ namespace kirakira.WPF.Services {
             "歌词按行覆盖 "+Ratio(rows,rows+missing)+" · 缺 "+missing+" 行\n人工核对曲名正确 "+Ratio(names.Count(x=>x.TitleGrade==1),names.Length)+
             " · 整段对时通过 "+Ratio(clocks.Count(x=>x.TimingGrade==1),clocks.Length);
     }
-    internal string Assessment=>SummaryOf(new[]{this})+"\n"+Quality+" · "+(PerformanceVersion==""?"版本未定":PerformanceVersion)+"\n"+Measurement+"\n"+Recognition;
+    internal string Assessment=>SummaryOf(new[]{this})+"\n"+Quality+" · "+(PerformanceVersion==""?"版本未定":PerformanceVersion)+"\n"+Measurement+"\n"+Note+" · "+Recognition;
     internal static string Drift(int[] differences){
         if(differences.Length<6)return "";
         int k=differences.Length/3;

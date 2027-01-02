@@ -94,9 +94,12 @@ namespace kirakira.WPF.Pages
             CompressSession.Instance.TaskCompleted += (s, e) =>
             {
                 if(SongCut.Performance(e.InputPath,e.SubtitlePath)) return;
-                UploadHistoryStore.Record(e.InputPath,r=>r.Compression=string.IsNullOrEmpty(e.SubtitlePath)?
+                UploadHistoryStore.Record(e.InputPath,r=>{
+                    if(File.Exists(e.OutputFile))r.OutputFolder=Path.GetDirectoryName(Path.GetFullPath(e.OutputFile))??"";
+                    r.Compression=string.IsNullOrEmpty(e.SubtitlePath)?
                     (r.Compression.Contains("弹幕版")?"纯净版、弹幕版已压制":"纯净版已压制"):
-                    (r.Compression.Contains("纯净版")?"纯净版、弹幕版已压制":"弹幕版已压制"));
+                    (r.Compression.Contains("纯净版")?"纯净版、弹幕版已压制":"弹幕版已压制");
+                });
                 var work = RecordingModeSettings.RecordingDirectory ?? this.localUploadWork;
                 if (!string.IsNullOrWhiteSpace(work))
                     _ = Task.Run(async () => {
@@ -1450,6 +1453,8 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 try
                 {
                     await Task.Run(() => RecoverExistingSegmentsAsync(startup: false));
+                    if(!Dispatcher.HasShutdownStarted&&!CompressSession.Instance.WaitingForUpdate)
+                        await Task.Run(UploadHistoryStore.PollRecent);
                 }
                 finally
                 {

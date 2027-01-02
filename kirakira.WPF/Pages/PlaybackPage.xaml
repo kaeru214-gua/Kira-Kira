@@ -118,6 +118,7 @@
                         </Grid>
                         <DockPanel Name="MixDock" Margin="8,0,8,4" Visibility="Collapsed" Height="42" Background="Transparent" AllowDrop="True" PreviewDrop="MixFiles">
                             <Button Content="混剪与导出" DockPanel.Dock="Left" Click="EditAssembly" Style="{StaticResource EditButton}" ToolTip="调节各段起止、速度、画中画和转场，保存 .kkmix"/>
+                            <Button Name="CutMixHere" DockPanel.Dock="Left" Content="分割" Click="SplitMixHere" Style="{StaticResource EditButton}" IsEnabled="False" ToolTip="先点混剪条预览，再从指针处分割"/>
                             <Button Content="＋ 选段" DockPanel.Dock="Right" Click="TakeRange" Style="{StaticResource EditButton}" ToolTip="将当前视频选段加入混剪，不带额外图层"/>
                             <Button Content="×" DockPanel.Dock="Right" Click="ClearAssembly" Style="{StaticResource EditButton}" ToolTip="清空混剪条，原片不变"/>
                             <Grid Name="MixLane" Margin="2,3" ClipToBounds="True"/>
@@ -185,11 +186,12 @@
                                     <Button Tag="cover" Click="GuideStep" Content="选封面" ToolTip="可选，检查投稿封面" Style="{StaticResource EditButton}" Padding="2,4"/>
                                 </UniformGrid>
                                 <UniformGrid Columns="2" Margin="0,7,0,6">
+                                    <Button Click="ImportLayers" Tag="pip" Content="画中画" ToolTip="作为静音视频图层，可拖动、缩放和排序" Style="{StaticResource EditButton}"/>
                                     <Button Click="ImportLayers" Content="图片 / GIF" Padding="2,4" Style="{StaticResource EditButton}" ToolTip="添加图片、贴纸或 GIF 到素材库"/>
                                     <Button Click="ImportLayers" Tag="sub" Content="字幕文件" Style="{StaticResource EditButton}" ToolTip="添加 ASS 或 SRT 字幕"/>
+                                    <Button Click="ImportSound" Content="音频" Style="{StaticResource EditButton}" ToolTip="添加音效或配乐到素材库"/>
                                 </UniformGrid>
                                 <UniformGrid Columns="2" Name="ExtraTools">
-                                    <Button Click="ImportSound" Content="音频" Style="{StaticResource EditButton}" ToolTip="添加音效或配乐到素材库"/>
                                     <Button Click="FavoriteMenu" Content="常用 ▾" Style="{StaticResource EditButton}" ToolTip="收藏所选素材或再次导入收藏"/>
                                     <Button Click="AddMask" Content="马赛克" Style="{StaticResource EditButton}" ToolTip="为选段添加遮挡区域，可拖动、缩放。预览显示覆盖范围，导出前请检查整段。"/>
                                     <Button Click="AddFocus" Content="局部放大" Style="{StaticResource EditButton}" ToolTip="放大当前选段，可调整放大位置"/>
@@ -226,7 +228,7 @@
                                 <Border Height="1" Background="{DynamicResource MacBorderBrush}" Margin="0,11,0,10"/>
                                 <TextBlock Text="图层与音轨" Style="{StaticResource EditHeading}"/>
                                 <TextBlock Name="LayerTip" TextWrapping="Wrap" Margin="0,4,0,5" Style="{StaticResource EditHint}" Text="从素材库拖到预览中"/>
-                                <ListBox Name="LayerList" ToolTip="右键管理图层，Delete 移除未锁定图层" MaxHeight="166" SelectionChanged="SelectLayer" Style="{StaticResource EditList}" KeyDown="LayerKey">
+                                <ListBox Name="LayerList" ToolTip="选中后 Ctrl + ↑ / ↓ 调整轨道顺序，下方图层覆盖上方图层。Delete 移除未锁定图层" MaxHeight="166" SelectionChanged="SelectLayer" Style="{StaticResource EditList}" KeyDown="LayerKey">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <DockPanel>
@@ -271,7 +273,7 @@
                                             <DockPanel><Button Name="MuteTrack" DockPanel.Dock="Right" Style="{StaticResource EditButton}" Click="MuteClick" Padding="5,2" Content="静音"/><TextBlock Name="GainLabel" Style="{StaticResource EditHint}" VerticalAlignment="Center"/></DockPanel>
                                             <Slider Name="Gain" Minimum="0" Maximum="150" ValueChanged="GainChanged" Style="{StaticResource MacSliderStyle}"/>
                                             <CheckBox Name="SoftAudio" Content="淡入淡出" Click="SoftClick"/>
-                                            <Slider Name="RampTime" Minimum=".05" Maximum="5" TickFrequency=".05" IsSnapToTickEnabled="True" Value=".4" ValueChanged="FadeLength" ToolTip="淡入和淡出各占的秒数，最长为音轨的三分之一" AutoToolTipPlacement="TopLeft" AutoToolTipPrecision="2"/>
+                                            <Slider Name="RampTime" Minimum=".05" Maximum="5" TickFrequency=".05" IsSnapToTickEnabled="True" Value=".4" ValueChanged="FadeLength" ToolTip="同时设置淡入和淡出。要分别设置，请拖动音轨上沿的两个圆点。每端最长 5 秒且不超过音轨的三分之一" AutoToolTipPlacement="TopLeft" AutoToolTipPrecision="2"/>
                                         </StackPanel>
                                         <StackPanel Name="FocusTools" Visibility="Collapsed">
                                             <TextBlock Name="FocusLabel" Style="{StaticResource EditHint}"/>
@@ -324,6 +326,12 @@
                                     <TextBlock Foreground="White" Text="拖框选人脸和头发  ·  Esc 取消"/>
                                 </Border>
                             </Canvas>
+                            <Grid Name="AssemblyStill" Visibility="Collapsed" Background="Black" Panel.ZIndex="7" MouseLeftButtonUp="ReturnFromMix" ToolTip="点击回到主视频">
+                                <Image Name="AssemblyFrame" Stretch="Uniform"/>
+                                <Border Background="#C9222228" CornerRadius="6" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="8" Padding="9,5">
+                                    <TextBlock Name="AssemblyClock" TextWrapping="Wrap" Foreground="White"/>
+                                </Border>
+                            </Grid>
                             <Button Name="ExitFocus" Visibility="Collapsed" Click="FocusPreview" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="12" Padding="12,6" Content="返回剪辑  Esc" Style="{StaticResource EditButton}"/>
                             <Border x:Name="ScrubBadge" IsHitTestVisible="False" Visibility="Collapsed" Background="#C51B1B21" Padding="12,5" CornerRadius="7" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,12">
                                 <TextBlock x:Name="ScrubTime" FontFamily="Consolas" Foreground="White" FontSize="16"/>
@@ -503,6 +511,7 @@
                         <TextBlock ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" x:Name="LiveName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                         <ComboBox x:Name="Sessions" Visibility="Collapsed" SelectionChanged="SelectSession" Margin="0,8,0,6" MaxDropDownHeight="360" HorizontalContentAlignment="Left"/>
                         <StackPanel Name="ClipOptions">
+                        <StackPanel Name="RangeActions">
                         <TextBlock Text="保留播放位置之前的…" Style="{StaticResource EditHint}" Margin="0,9,0,2"/>
                         <UniformGrid Columns="3">
                             <Button Content="30 秒" Tag="30" Click="LookBack" Style="{StaticResource EditButton}"/>
@@ -512,6 +521,7 @@
                         <Button Name="OneClick" Content="自动选片段并配字幕" Tag="full" Click="Assist" Style="{StaticResource EditButton}" Margin="0,4,0,0" ToolTip="本地视频自动选段、补对白、均衡音量，推荐当前封面模板。不会自动投稿。"/>
                         <Button Name="AutoDraft" Content="一键粗剪 · 推荐片段" Tag="draft" Click="Assist" Style="{StaticResource EditButton}" Margin="0,6,0,2" ToolTip="根据标记、互动和已识别对白追加最多五段。没有线索时按原声音量变化选片。"/>
                         <TextBlock Name="AssistHint" Style="{StaticResource EditHint}" TextWrapping="Wrap"/>
+                        </StackPanel>
                         <Expander Name="AdvancedTools" Header="精剪工具 · 对齐、查找、去静音" Margin="0,8,0,4" Foreground="{DynamicResource MacTextPrimaryBrush}"><StackPanel Margin="0,8,0,0">
                         <Button Style="{StaticResource EditButton}" Click="Ripple" Content="删去中段并拼接" ToolTip="在当前片段内选一段要删的时间，保留两头并拼接。不会修改原片。"/>
                         <UniformGrid Columns="2" Margin="0,5,0,0">
@@ -663,7 +673,7 @@
                         </StackPanel></Expander>
                         <CheckBox Name="ExactFrames" Content="精确到切点（需要压制）" Margin="0,4" ToolTip="默认无弹幕、字幕和贴纸时直接复制，可能受关键帧限制。需要精确边界时开启。"/>
                         <TextBlock Name="CommentState" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}"/>
-                        <Border Background="{DynamicResource MacHoverBrush}" Padding="3" CornerRadius="9" Margin="0,13,0,6"><UniformGrid Columns="2">
+                        <Border Name="DestinationMode" Background="{DynamicResource MacHoverBrush}" Padding="3" CornerRadius="9" Margin="0,13,0,6"><UniformGrid Columns="2">
                             <RadioButton Name="SaveMode" Style="{StaticResource EditorMode}" Content="本地导出" IsChecked="True" Click="ModeClick"/>
                             <RadioButton Name="SendMode" Style="{StaticResource EditorMode}" Content="B 站投稿" Click="ModeClick"/>
                         </UniformGrid></Border>

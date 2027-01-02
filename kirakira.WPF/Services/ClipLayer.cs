@@ -98,6 +98,7 @@ namespace kirakira.WPF.Services
         internal bool Included=>!Hidden||Mask;
         internal static ClipLayer[] ActiveLayers(ClipLayer[] layers)=>layers.Where(x=>x.Included).ToArray();
         public double RestoreGain=.65;
+        internal bool VideoOverlay=>Loop>0&&TimelineInput.Kind(FileName)=="video";
         public bool Caption => Ass.Length!=0;
         public bool Visible(double time)=>Included&&time>=Start && (End<=0 || time<End);
         public ClipLayer Copy()=>(ClipLayer)MemberwiseClone();
@@ -113,6 +114,12 @@ namespace kirakira.WPF.Services
                 if(!CaptionScript.HasLines(script))throw new InvalidDataException("没有找到带时间的字幕，请导入 ASS 或 SRT。");
                 return new ClipLayer{X=0,Y=0,Width=1,FileName=file,Ass=script};
             }
+            if(TimelineInput.Kind(file)=="video"){
+                var movie=MediaProbe.Probe(file);
+                if(movie==null||movie.Width<=0||movie.Height<=0||movie.DurationSec<.1||(long)movie.Width*movie.Height>40000000)
+                    throw new InvalidDataException("无法读取画中画视频。");
+                return new ClipLayer{FileName=file,Aspect=(double)movie.Width/movie.Height,Loop=movie.DurationSec,Width=.3};
+            }
             if(!new[]{".png",".jpg",".jpeg",".gif",".webp",".bmp"}.Contains(ext))
                 throw new InvalidDataException("请选择图片、GIF、音频或字幕文件。");
             var meta=MediaProbe.Probe(file);
@@ -126,6 +133,8 @@ namespace kirakira.WPF.Services
         public string[] ImageArgs()=>Loop>0
             ?new[]{"-ignore_loop","1","-stream_loop","-1","-i",FileName}:new[]{"-i",FileName};
 
+        string[] OverlayArgs(double start)=>VideoOverlay
+            ?new[]{"-ss",N(Phase(start)),"-stream_loop","-1","-i",FileName}:ImageArgs();
         public static void Compose(List<string> args,ClipLayer[] layers,string? dm,double start,double end,
             string scratch,List<string> cleanup,string fade="",MediaInfo? original=null,string audioFade="")
         {
@@ -166,12 +175,12 @@ namespace kirakira.WPF.Services
                     if(side<=0||side>8192)throw new InvalidDataException("旋转贴纸尺寸过大，请减小贴纸或结束比例。");
                     args.AddRange(new[]{"-t",N(end-start+1)});
                     if(layer.Loop<=0)args.AddRange(new[]{"-loop","1","-framerate","30"});
-                    args.AddRange(layer.ImageArgs());
+                    args.AddRange(layer.OverlayArgs(start));
                     string id=(++input).ToString(CultureInfo.InvariantCulture);
                     string factor=layer.Coordinate(1,layer.EndScale,start,null,k=>k.Scale);
                     string angle=layer.Coordinate(layer.Angle,layer.EndAngle,start,null,k=>k.Angle);
                     graph.Append("[v").Append(id).Append("];[").Append(id).Append(":v]format=rgba");
-                    if(layer.Loop>0)graph.Append(",trim=start=").Append(N(layer.Phase(start)));
+                    if(layer.Loop>0&&!layer.VideoOverlay)graph.Append(",trim=start=").Append(N(layer.Phase(start)));
                     graph.Append(",setpts=PTS-STARTPTS+").Append(N(Math.Max(0,layer.Start-start)))
                         .Append("/TB,scale=eval=frame:w='max(2,round(").Append(width).Append("*").Append(factor)
                         .Append("))':h='max(2,round(").Append(height).Append("*").Append(factor)
@@ -182,10 +191,10 @@ namespace kirakira.WPF.Services
                         .Append("+(").Append(width).Append("-w)/2)':y='round(H*").Append(layer.Coordinate(layer.Y,layer.ToY,start,layer.PathY,k=>k.Y))
                         .Append("+(").Append(height).Append("-h)/2)'").Append(enable);
                 }else{
-                    args.AddRange(layer.ImageArgs());
+                    args.AddRange(layer.OverlayArgs(start));
                     string id=(++input).ToString(CultureInfo.InvariantCulture);
                     graph.Append("[v").Append(id).Append("];[").Append(id).Append(":v]format=rgba");
-                    if(layer.Loop>0)graph.Append(",trim=start=").Append(N(layer.Phase(start)));
+                    if(layer.Loop>0&&!layer.VideoOverlay)graph.Append(",trim=start=").Append(N(layer.Phase(start)));
                     graph.Append(",setpts=PTS-STARTPTS+").Append(N(Math.Max(0,layer.Start-start)))
                         .Append("/TB[img").Append(id).Append("];[img").Append(id).Append("][v").Append(id)
                         .Append("]scale2ref=w='max(1,round(iw*").Append(N(layer.Width)).Append("))':h=ow/mdar")

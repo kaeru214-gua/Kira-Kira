@@ -22,7 +22,7 @@ namespace kirakira.WPF.Services
             => roomId + "|" + Path.GetFullPath(directory).ToLowerInvariant() + "|" + baseName.ToLowerInvariant();
 
         internal sealed class Receipt{
-            public string ArchiveFolder="",SourceFolder="";
+            public string ArchiveFolder="",SourceFolder="",OutputFolder="";
             public string Quality="",ContentKey="",VisualKey="",PreviousVisual="",PreviousKey="";
             public string Title="",Session="",BV="",Cover="",Status="",Recording="",Remux="",Compression="",Archive="";
             [JsonIgnore] internal string ReceiptName="";
@@ -171,6 +171,18 @@ namespace kirakira.WPF.Services
             }
             if(!Matches(json,aid,requested))return false;
             row.Checked=true;row.Status="投稿已复核";row.Aid=aid;return true;
+        }
+        internal static bool Due(Receipt row,DateTime now)
+            => !row.Pending&&!row.Checked&&!row.Status.Contains("退回")&&
+               row.LastCheck<now.AddMinutes(-15)&&
+               System.Text.RegularExpressions.Regex.IsMatch(row.BV??"",@"\ABV[A-Za-z0-9]{10}\z")&&
+               (row.Aid>0||row.Session.EndsWith(".clip-note",StringComparison.OrdinalIgnoreCase));
+        internal static async System.Threading.Tasks.Task PollRecent(){
+            try{
+                var now=DateTime.UtcNow;
+                foreach(var row in Recent().Where(x=>Due(x,now)).OrderBy(x=>x.LastCheck).Take(3))
+                    await CheckOne(row).ConfigureAwait(false);
+            }catch(Exception ex){Serilog.Log.Debug("自动复核暂不可用 {Reason}",ex.GetType().Name);}
         }
         internal static async System.Threading.Tasks.Task<string> CheckOne(Receipt item){
             if(item.Pending||!System.Text.RegularExpressions.Regex.IsMatch(item.BV??"",@"\ABV[A-Za-z0-9]{10}\z")||

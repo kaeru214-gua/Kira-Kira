@@ -698,7 +698,7 @@ namespace kirakira.WPF.Services
                     {
                         try { SongCut.Encoded(item.FilePath,item.SubtitlePath,output); }
                         catch(Exception ex){logger.Warning(ex,"歌舞投稿准备失败 {Input}",item.FilePath);}
-                        try { this.TaskCompleted?.Invoke(this,new CompressTaskCompletedEventArgs(item.FilePath,item.SubtitlePath)); }
+                        try { this.TaskCompleted?.Invoke(this,new CompressTaskCompletedEventArgs(item.FilePath,item.SubtitlePath,output)); }
                         catch(Exception ex){logger.Warning(ex,"压制完成通知异常 {Input}",item.FilePath);}
 
                         // 完成的任务不再占着列表；短暂停留让用户看到“完成”，
@@ -850,8 +850,10 @@ namespace kirakira.WPF.Services
 
     public sealed class CompressTaskCompletedEventArgs : EventArgs
     {
-        public CompressTaskCompletedEventArgs(string inputPath, string? subtitlePath)
+        public string OutputFile { get; }
+        public CompressTaskCompletedEventArgs(string inputPath, string? subtitlePath,string outputFile="")
         {
+            OutputFile=outputFile;
             this.InputPath = inputPath;
             this.SubtitlePath = subtitlePath;
         }

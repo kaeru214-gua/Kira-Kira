@@ -98,7 +98,7 @@ namespace kirakira.WPF.Services {
         if(Stem==""||!File.Exists(Saved))return;
         var file=Stem+".review.json";var tmp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
-        File.WriteAllText(tmp,JsonConvert.SerializeObject(new {TitleGrade,TimingGrade,ReviewedTrack,PerformanceVersion,WordSweep,Measurement,Previous,Edition,EditionCount,Start,End,Track,Artist,Provider,Kind,Note,Cast,CastIssue,SourceLyrics,Rows,Singer,Recognition,VoiceReport,HasGrades,MissingLines,ReviewTimes=Rows.Where(r=>LineGrade(r.begin)!=0).Select(r=>r.begin).ToArray()}));
+        File.WriteAllText(tmp,JsonConvert.SerializeObject(new {localLevelCandidate,TitleGrade,TimingGrade,ReviewedTrack,PerformanceVersion,WordSweep,Measurement,Previous,Edition,EditionCount,Start,End,Track,Artist,Provider,Kind,Note,Cast,CastIssue,SourceLyrics,Rows,Singer,Recognition,VoiceReport,HasGrades,MissingLines,ReviewTimes=Rows.Where(r=>LineGrade(r.begin)!=0).Select(r=>r.begin).ToArray()}));
         if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);
         }finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
@@ -114,6 +114,7 @@ namespace kirakira.WPF.Services {
                 var c=new SongCut{Start=a,End=b,Saved=stem+".mp4",PreparedAss=stem+".review.ass"};
                 if(File.Exists(stem+".review.json")){
                     var data=Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(stem+".review.json"));
+                    c.localLevelCandidate=(bool?)data["localLevelCandidate"]??false;
                     c.Measurement=(string)data["Measurement"]??"";c.Previous=(string)data["Previous"]??"";
                     c.EditionCount=(int?)data["EditionCount"]??0;c.Edition=data["Edition"]?.ToObject<string[]>()??Array.Empty<string>();
                     c.Track=(string)data["Track"]??"";c.Kind=(string)data["Kind"]??"待确认";c.Cast=(string)data["Cast"]??"";

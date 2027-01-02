@@ -812,6 +812,7 @@ namespace kirakira.WPF.Services
                         if(lines.Count>=400) break;
                     }
                 }
+                var reviewClock=System.Diagnostics.Stopwatch.StartNew();
                 var transcripts=new Dictionary<string,string>();
                 bool triedStem=false;
                 string transcript=null;
@@ -932,7 +933,9 @@ namespace kirakira.WPF.Services
                         if(!transcripts.TryGetValue(lang+"-detail",out var second)){
                             try{
                                 var alt=new SongCut{Start=origin,End=origin+(this.End-this.Start)};
-                                bool large=ModelDepot.Installed(1)&&LocalInference.FreeMemory()>2900&&(!LocalInference.Recording||!ModelDepot.Installed(0));
+                                bool large=DetailModel(LocalInference.FreeMemory(),LocalInference.Recording,ModelDepot.Installed(0),ModelDepot.Installed(1),
+                                    reviewClock.Elapsed.TotalSeconds,End-Start,hits,lyricCount);
+                                ModelPath=large?"精细复听":ModelDepot.Installed(0)?"增强复听":"内存保护，保留基础结果";
                                 second=large||ModelDepot.Installed(0)?alt.RecognizeVocal(source,ct,lang,large,false,false,null,null,null,true):"";
                             }catch(IOException){ct.ThrowIfCancellationRequested();second="";}
                             transcripts[lang+"-detail"]=second;
@@ -946,7 +949,7 @@ namespace kirakira.WPF.Services
                     if(UseQwen&&detailedReview&&!Conflicting&&hits*4<lyricCount*3&&End-Start<=600){
                         string qkey=lang+"-qwen";
                         if(!transcripts.TryGetValue(qkey,out var qvoice)){
-                            try{qvoice=QwenPass(file,lang,ct);}
+                            try{qvoice=QwenPass(file,lang,ct);if(!string.IsNullOrEmpty(qvoice))ModelPath="千问参与复听";}
                             catch(Exception ex)when(!ct.IsCancellationRequested&&(ex is IOException||ex is System.ComponentModel.Win32Exception||ex is UnauthorizedAccessException)){
                                 reports.Add("千问不可用，保留原识别");qvoice="";
                             }
