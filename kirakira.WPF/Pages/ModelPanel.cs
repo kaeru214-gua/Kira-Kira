@@ -18,7 +18,7 @@ namespace kirakira.WPF.Pages
         readonly TextBlock runtime;
         readonly Button[] action=new Button[5],remove=new Button[5];
         readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
-        static string Occupancy(){
+        internal static string Occupancy(){
             long Bytes(string path){
                 try{return File.Exists(path)?new FileInfo(path).Length:0;}catch(Exception){return 0;}
             }
@@ -67,9 +67,12 @@ namespace kirakira.WPF.Pages
                 panel.Children.Add(t);return t;
             }
             Label("模型管理",26);
+            var light=new CheckBox{Content="低配置模式 · 限制转写线程和显存，空闲 10 秒释放摘要模型",IsChecked=LocalInference.Light,Margin=new Thickness(0,3,0,9)};
+            panel.Children.Add(light);
+            light.Click+=(_,__)=>{try{LocalInference.SetLight(light.IsChecked==true);}catch(Exception ex){light.IsChecked=LocalInference.Light;MessageBox.Show(ex.Message);}};
             var hardware=Label("检测千问加速设备…",14);
             runtime=Label(LocalInference.Status,13);
-            Label("识别优先，后台压制自动等待。小显存显卡优先分担少量层，显存不足或加速失败时改用处理器。连续摘要共用一次加载，空闲 30 秒后释放。转写与摘要结果在本机加密缓存 7 天。中断后用相同选区和模型重新识别，可复用已完成的片段。",13);
+            Label("识别优先，后台压制自动等待。小显存显卡优先分担少量层，显存不足或加速失败时改用处理器。连续摘要共用一次加载，默认空闲 30 秒后释放。转写与摘要结果在本机加密缓存 7 天。中断后用相同选区和模型重新识别，可复用已完成的片段。",13);
             var disk=Label("计算本机文件大小…",13);
             var inspect=new Button{Content="重新检测性能与占用",HorizontalAlignment=HorizontalAlignment.Left,Padding=new Thickness(12,5,12,5),Margin=new Thickness(0,0,0,6)};
             panel.Children.Add(inspect);

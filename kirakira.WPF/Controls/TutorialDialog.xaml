@@ -97,10 +97,12 @@
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="有两段以上时，勾选「按列表顺序拼成一条」可合成一个视频。还可勾选「片段之间淡出再淡入」，画面和声音会短暂淡出再淡入，适合不同场景之间的切换。剪连续对话时建议保持默认关闭。取消拼接后，本地分开保存，投稿为一个多 P 稿件。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="默认空格播放或暂停，I、O 标起点和终点，左右箭头逐帧，M 标记。点「工程 → 设置剪辑快捷键」可以改键。Ctrl+Z 撤销剪辑，Ctrl+Y 重做。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「工程」中保存或套用工程模板，可复用布局、字幕样式、声音、导出选项和自动封面设计。自定义封面底图引用本机文件，换电脑时需要重新导入。剪本地视频时会自动保存草稿。重新打开同一视频可继续，点「工程 → 最近草稿」还能找回上一次自动保存的版本。另保留最多四份间隔保存的历史版本，重要节点请按 Ctrl+S 另存 .kkclip 工程。直播临时缓存只支持当次编辑和撤销，想跨次剪辑请先保存录播。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点「工程 → 生成 8 秒效果样片」先看当前选段效果。点「打包工程及素材」会复制原片和引用的素材，请预留磁盘空间，搬家时复制整个文件夹。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点「工程 → 跨视频混剪与转场」，添加 2～12 段，逐段填写时间，选择转场和音量平衡，另存 720p、30 帧视频。需要保留已有字幕和贴纸时，先导出带效果的片段，再混剪。移出素材库后按 Ctrl+Z 可撤销。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="移动文件后，可从「工程」打开草稿或工程，按提示重新指定原片和缺失素材。原片需与记录的大小、修改时间和扩展名一致。素材请选择原来的同格式文件，重复使用的图层会一起更新。请预览后另存工程，手动保存的旧工程不会自动改写。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="专业模式下，拖动视频下方的原声波形对口型。声音太早往右拖，太晚往左拖。放大时间轴后更容易精调，也可用减号和加号每次调整 10 毫秒，点击偏移数字归零。调整范围为前后 10 秒，作用于整个原视频，不改变选段。时间轴旁的「试听」只影响播放。「原声」滑块调整成片的原声音量，点击原声按钮静音或恢复。拖动新增音轨中间可移动，左右边缘可裁剪。选中音轨后，可在左侧设置文件起点、音量和淡入淡出。"/>
 <TextBlock Style="{StaticResource TutorialHeading}" Tag="一键粗剪" Text="05   一键粗剪和音画对齐"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="选视频 → 选片段 → 加字幕 → 选封面 → 导出。只剪一段时，选好起止时间就能直接导出。封面用于投稿，点击选封面不会自动公开。多段剪辑在专业模式下逐段加入列表，拖动排序，按列表顺序连播后再选择拼成一条。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="新手模式按「选视频 → 选片段 → 导出」三步操作。左侧可加字幕、选封面，专业模式会在上方显示这两个步骤。只剪一段时，选好起止时间就能直接导出。封面用于投稿，点击选封面不会自动公开。多段剪辑在专业模式下逐段加入列表，拖动排序，按列表顺序连播后再选择拼成一条。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="将播放头停在要切开的位置，点「在播放头切开」或按 Ctrl+K，系统会把片段拆成两段并选中后半段，方便继续切。两边各需留至少半秒。Ctrl+Z 可以撤销。点「预览选段」旁的 ▾，可按原视频时间跳到上一切点或下一切点，选段不变。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在贴纸、局部放大或外加音轨的关键帧窗口中，勾选「整轨缓入缓出」，移动、缩放、旋转或音量变化到达关键帧时会逐渐减速，离开时逐渐加速。旧工程仍默认匀速。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="专业模式下展开精剪工具，可以从对白查找口头禅，先听再点「确认剪除」，勾选后生成保留片段，Ctrl+Z 撤销。拖动选段或图层可吸附字幕和片段边界，按住 Shift 暂停吸附。选中音频素材或局部放大图层，将播放头移到图层内部，添加关键帧设置音量或放大位置和强度。"/>
@@ -111,7 +113,7 @@
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="中文歌会用多处连续发音校准已选版本的时间轴，再按原歌词逐句配到演唱位置。黄色行请复听，遇到改词或串烧先核对版本。若需增强识别，可在歌舞切片的「识别与字幕设置」里安装千问（模型约 3.5 GiB），勾选「千问补听」后手动匹配歌词。片段不超过 10 分钟、版本无冲突且匹配不足 75% 时，会在本机补听。新增行请试听确认。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="开启在线识曲后，「查曲目」会把曲名发给 MusicBrainz 和 iTunes。选好歌手和版本，再点「匹配歌词」。ACRCloud 需自备密钥，只有点击发送按钮才会把片段中间最多 12 秒音频交给它识曲。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="歌舞切片先确认曲名，用「匹配歌词」后查看「对齐检查」。绿色为已匹配，黄色需要复听，红色提示未匹配。勾选「只看待复核和未匹配」能缩短列表，有时间的行可点「试听」从句前半秒开始播放。自动匹配出的歌词可点「校准」，用片段内秒数填写一句的实际开始时间，整体平移。选两句会按两处时间调整中间的速度。点「应用校准并试听」后请复核字幕，尤其是转场和副歌。记住曲名后按文件和选段保存，清空曲名再点可撤销。点「本地歌词 / 串烧」能比较不同版本，也能按文件名顺序匹配串烧。普通剪辑的对白字幕独立处理。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「我的」里调节全部上传限速。手动投稿的文案按账号和文件暂存在本机识别缓存，重选文件可恢复，清理缓存后需重填。任务中心可检查环境、定位后台导出的成片，或在场次与投稿记录里筛选异常。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「我的」里调节全部上传限速。手动投稿文案按账号和文件独立保存在本机，重选文件可恢复。任务中心可检查环境、定位后台导出的成片，或在场次与投稿记录里筛选异常。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="第一次剪辑可先打开本地视频，点「自动选片段并配字幕」，等候选片段和字幕生成后逐段预览。字幕、响度和封面都要核对，初稿不会自动发布。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="按台词选段后可拖动排序、锁定片段或批量移时。音画对齐建议先比较前后几处。若偏差越来越大，请分段微调，固定偏移只适合全段快慢一致的情况。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="第一次剪片，打开「工具箱 → 时间轴剪辑」选视频。想剪哪段还没头绪时，直接点「一键粗剪」。如果已经有喜欢的场面，可以在专业模式先点「标记此刻」。"/>
@@ -176,9 +178,11 @@
 <TextBlock Style="{StaticResource TutorialHeading}" Tag="歌舞切片" Text="08   精华标签和歌舞切片"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="长段只听到零星内容时，软件会尝试按 26 秒分段复听。识别结果混入前后句时，会从中定位整句。手动点「匹配歌词」时，不超过 10 分钟且覆盖不足一半的片段可进一步复听，版本冲突请先核对。补出的时间请手动核对。歌名有误先点「重新听歌」，核对歌名、歌手和版本后再点「匹配歌词」。同名歌曲的歌手有冲突时，优先保留有时间依据的候选，等你核对。准备压入新字幕时，如果提示「分界时间经过估算」，软件会暂停自动投稿，请复听两句衔接的位置。匹配失败时保留原有字幕，可手动调整。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在直播间打开「更多 → 歌舞切片」，勾选「自动识别歌舞」。上一段分析时会继续检测新片段。只用回放缓存时，请保持歌舞面板打开。识别和自动公开投稿是两个独立开关。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「对齐检查」复核歌词。用「补听缺行」只重听有参照的缺口，拖动单句的起点后试听。覆盖率表示匹配到的比例，仍要听一遍才能确定是否唱对、时间是否合适。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点「歌单与批量处理」复制带时间戳的歌单。先逐首核对，再勾选符合条件的曲目。选「勾选项仅压制」保留成片，选「压制并公开投稿」要核对账号和标题后确认。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点「选择录播」后先扫描整场，再按列表逐段提取、识别。等待期间能看到进度，完成后点片段复核曲名、表演者和时间。单段失败会继续处理下一段。窗口拉宽后可并排预览和编辑。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="曲名不对时，开启「在线识曲与歌词匹配」，点「重新听歌」跳过旧结果，片段够长时换一处试听。不同来源结果冲突时请核对。核对或手填曲名后点「匹配歌词」。匹配失败会保留原字幕。原录播移走后可尝试用已提取的片段重听。原画已有字幕时也会继续按曲名联网查词、听人声对时，匹配时不使用画面文字。默认保留原画，取消勾选后才会叠加新字幕。若两段音频指纹给出的歌曲版本和时间一致，但人声没对上，可能提供仅按时间定位的备选稿。这些行不算人声命中，须手动复核。纯舞蹈不补歌词。"/>
-<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="选中一首，核对表演者并保存分句歌手。返回列表再打开同一片段时，会保留本页内的临时输入，关闭页面前请保存。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="选中一首，核对表演者并保存分句歌手。曲名、歌手和起止点会保留在本机草稿里。重新选择同一录播可继续复核，修改文案后请重新检查投稿信息。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="拖动预览进度条，点「设为起点」「设为终点」。也可输入原录播时间，75 和 01:15 都表示 1 分 15 秒。要直接压制或投稿原片段，点「恢复原选段」。要使用新范围，点「时间轴微调」。拖动两端调整起止时间，可添加音轨和贴纸。每首单独保存草稿，在微调窗口内导出或投稿。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="歌舞微调直接带入这首歌的歌词、分唱配色和特效，不做普通切片的语音听写。导出时将歌词压入画面，翻跳或已勾选原画歌词时不重复叠字。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="手动导入默认留待复核。已登录并开启自动识别、在线识曲和高置信自动公开投稿时，选择录播后还需确认本场授权。仅通过检查且能确定直播间的片段会自动排队，其他片段留待核对。"/>
@@ -191,6 +195,9 @@
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在常规设置的「图标主题」中，点击普通、贝拉、嘉然或乃琳的图标即可切换。播放进度条和交互按钮跟随主题，工具和信息页面使用对应配色。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在常规设置开启「按时间切换深浅色」，每天 07:00 切换浅色，19:00 切换深色。手动切换会保留至下一时段。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「设置 → 常规设置」按分类或关键词查找选项。「直播间备份与恢复」可导出房间号或导入列表。恢复只补入缺少的房间。「设置 → 日志」可以搜索房间号、筛选和复制错误。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="点首页任务概览进入工具箱。在任务中心可暂停或继续压制、取消后台导出、重试失败项。检查录播会抽查头、中、尾，间隔或静音提示需要人工复核。投稿状态不明时，先查 B 站稿件再重试。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="在「工具箱 → 维护与恢复 → 自动处理时段」选择起止小时，可跨午夜。请保持程序运行。只限制自动任务的启动，已开始的任务继续执行，手动任务可照常操作。"/>
+<TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="更换设置前，点「备份设置」保存加密文件。同一 Windows 用户恢复后重启生效。清理仅针对过期临时文件和有完成标记的上传分块，保留录播和续传数据。异常退出后可检查未完成任务，缺组件时点「校验与修复组件」。"/>
 <TextBlock Style="{StaticResource TutorialText}" Margin="0,4,0,8" Text="应用内更新会先在本机备份配置。安装失败时会尝试回退程序，并询问是否恢复设置。启动时自动检查更新，也可到「关于」手动检查。确认更新后，弹窗会显示下载和校验进度，更新期间暂时无法操作主界面。从 2.0.6 起，在应用内更新会等当前文件压制完再安装。重启后继续剩余队列，恢复上次工作页和录播合并用的素材、预览位置。录制、导出或上传时请先等任务结束。暂停的压制请先继续或停止。"/>
 <Border Background="{DynamicResource MacFieldBrush}" CornerRadius="8" Padding="14,10" Margin="0,8,0,4"><TextBlock Style="{StaticResource TutorialText}" Foreground="{DynamicResource MacTextPrimaryBrush}" Text="你已经读到这里了。首次使用时，关闭教程后将提示选择模式。想重看某一步，打开「设置 → 声明 → 打开使用教程」。"/></Border></StackPanel>
 </ScrollViewer>

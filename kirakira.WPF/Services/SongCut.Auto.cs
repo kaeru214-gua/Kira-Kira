@@ -256,7 +256,7 @@ namespace kirakira.WPF.Services
             }
             var session=CompressSession.Instance;
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(()=>{
-                session.AddForAutoCompress(raw,subtitle);
+                session.AddForAutoCompress(raw,subtitle,!manual);
                 session.Start(config);
             });
             File.WriteAllText(stem+".queued",meta.Title);
@@ -293,7 +293,7 @@ namespace kirakira.WPF.Services
                        (!IsDance(job.Input) && !IsCaptioned(job.Input) && !File.Exists(job.Subtitle)))continue;
                     if(!CanResumeSubmission(Path.ChangeExtension(job.Input,".submitted")))continue;
                     if(job.Direct && IsCaptioned(job.Input))Encoded(job.Input,null,job.Input);
-                    else session.AddForAutoCompress(job.Input,job.Subtitle);
+                    else session.AddForAutoCompress(job.Input,job.Subtitle,!job.Manual);
                 }
                 catch(Exception ex){Log.Warning(ex,"恢复歌切任务失败 {Path}",path);}
             }
@@ -327,7 +327,11 @@ namespace kirakira.WPF.Services
             if(!Performance(input,subtitle))return;
             var manifest=JobPath(input);
             if(!File.Exists(manifest)) return;
-            BiliUploadQueue.Instance.Enqueue("lyric-"+input,async ()=>{
+            bool manual;
+            try{var queued=JsonConvert.DeserializeObject<PerformanceJob>(File.ReadAllText(manifest));
+                manual=queued!=null&&queued.Input==input&&(queued.Manual||!queued.Upload);}
+            catch(Exception ex){Serilog.Log.Warning(ex,"歌舞任务清单读取失败");return;}
+            BiliUploadQueue.Instance.Enqueue("lyric-"+input,null,async ()=>{
                 var job=JsonConvert.DeserializeObject<PerformanceJob>(File.ReadAllText(manifest));
                 var config=VideoCompressSettings.Current;
                 if(job==null || job.Input!=input || job.Subtitle!=subtitle || job.Created!=File.GetLastWriteTimeUtc(input).Ticks ||
@@ -404,7 +408,7 @@ namespace kirakira.WPF.Services
                     throw;
                 }
                 finally { CoverPlan.Clean(reviewDir);card?.ShowTransfer(); }
-            });
+            },manual);
         }
     }
 }

@@ -160,7 +160,7 @@ namespace kirakira.WPF
                 .WriteTo.Async(l => l.Sink<WpfLogEventSink>(Serilog.Events.LogEventLevel.Information))
 #endif
                 .WriteTo.Async(l => l.File(new CompactJsonFormatter(), logFilePath, shared: true,
-                    rollingInterval: RollingInterval.Day, rollOnFileSizeLimit: true))
+                    rollingInterval: RollingInterval.Day, fileSizeLimitBytes: 8*1024*1024, retainedFileCountLimit: 14, rollOnFileSizeLimit: true))
                 .CreateLogger();
         }
 

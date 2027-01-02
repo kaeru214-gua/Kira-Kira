@@ -4,15 +4,22 @@ namespace kirakira.WPF.Services
 {
     public static class AnnouncementContent
     {
-        public const string Version = "2.0.16";
-        public const string Headline = "歌舞选段与输入体验优化";
-        public const string Intro = "在预览下方选起点和终点，再到时间轴精剪。";
+        public const string Version = "2.0.17";
+        public const string Headline = "剪辑、歌舞复核与任务管理";
+        public const string Intro = "从首页查看任务，打开工具箱检查录播、恢复进度或备份设置。";
         public const string Footer = "更多操作请查看使用教程。";
         public static string[] Items => ForUpgrade(AnnouncementState.PreviousVersion);
 
         internal static string[] ForUpgrade(string previous)
         {
             var items = new List<string> {
+                "新手剪辑只需选视频、选片段、导出。字幕和封面可选。工程菜单可生成 8 秒样片、打包工程及素材，或单独混剪多个视频。",
+                "歌舞切片会保存选段草稿，支持复听缺行、逐句校准、复制时间戳歌单。请先复核，再勾选压制或确认公开投稿。",
+                "自动压制和自动投稿可以限定启动时段，默认不限。加强投稿前检查和重复提醒，遇到结果不明请先核对稿件。",
+                "工具箱支持抽查录播、查看异常及未完成任务。维护与恢复可备份设置、校验组件、清理过期临时文件。设置备份仅限本机当前 Windows 用户使用。",
+                "小内存设备可启用低配置模式。录制和识别时降低预览负担，复用轻量预览，减少后台资源占用。"
+            };
+            var sixteen = new List<string> {
                 "歌舞切片可以按当前预览画面选起止点，支持秒数、分:秒和时:分:秒。修改范围后请从时间轴导出或投稿，也可以恢复原选段。",
                 "宽屏下预览和编辑区可分别滚动。返回列表再打开同一片段时，本页会保留临时输入。修改投稿信息后需重新核对。",
                 "投稿管理刷新后按记录区分同名草稿，删除前显示文件路径。普通剪辑优化键盘操作，导出时锁定时间轴拖动。",
@@ -78,6 +85,7 @@ namespace kirakira.WPF.Services
                 if (version.Major == 2 && version.Build < 0 && version.Minor >= 6)
                     version = new System.Version(2, 0, version.Minor);
             } else version = new System.Version(0, 0);
+            if(version<new System.Version(2,0,16)){sixteen[0]="2.0.16 回顾 · "+sixteen[0];items.AddRange(sixteen);}
             if(version<new System.Version(2,0,15)){fifteen[0]="2.0.15 回顾 · "+fifteen[0];items.AddRange(fifteen);}
             if(version<new System.Version(2,0,14)){fourteen[0]="2.0.14 回顾 · "+fourteen[0];items.AddRange(fourteen);}
             if(version<new System.Version(2,0,13)){thirteen[0]="2.0.13 回顾 · "+thirteen[0];items.AddRange(thirteen);}

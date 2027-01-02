@@ -832,6 +832,7 @@ namespace kirakira.WPF.Services
                 void Match(string[] candidate,bool localClock=false,int? offsetMs=null)
                 {
                     if(!TextLines(string.Join("\n",candidate)).Any())return;
+                    EditionCount++;
                     availableLines=Math.Max(availableLines,TextLines(string.Join("\n",candidate)).Length);
                     if(!triedStem){
                         triedStem=true;
@@ -1075,7 +1076,7 @@ namespace kirakira.WPF.Services
                     if((direct<2 || (detailedReview && direct*2<expectedLines)) && queriedIds.Count>0 && queriedIds.Count<4)
                         await Online("网易云其他版本",()=>NcmLines(ct)).ConfigureAwait(false);
                 }
-                if(VocalReviewRequired)await Online("LRCLIB",async ()=>{
+                if(VocalReviewRequired||detailedReview&&EditionCount<2)await Online("LRCLIB",async ()=>{
                     var raw=await CachedText("lrclib-v3|"+preferredScript+"|"+Clean(Track)+"|"+Clean(Artist)+"|"+(End-Start),async ()=>
                         string.Join("\n",await FetchLines(ct).ConfigureAwait(false))).ConfigureAwait(false);
                     return raw.Split('\n');
@@ -1125,7 +1126,7 @@ namespace kirakira.WPF.Services
                     HasGrades=true;
                     if(bestLang=="zh"&&supportedLines>0)
                         reports.Add($"逐句对时 {Rows.Count} 行，含 {supportedLines} 行待复听");
-                    FindMissing(bestEdition);Unmatched=MissingLines.Count;
+                    Edition=bestEdition;FindMissing(bestEdition);Unmatched=MissingLines.Count;
                     if(bestSplit||bestShort||uncertainEdition||Conflicting){
                         // An estimated boundary in one verse must not downgrade every direct match.
                         var heard=transcripts.Where(p=>p.Key==bestLang||p.Key.StartsWith(bestLang+"-",StringComparison.Ordinal))

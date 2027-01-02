@@ -167,7 +167,11 @@ namespace kirakira.WPF.Pages
         private void RootPage_NativeBeforeWindowClose(object sender, EventArgs e)
         {
             if (MainFrame.Content is VideoFeedPage feed) feed.ExitVideo();
+            this.statusTimer.Stop();
+            localUploadTimer?.Stop();
+            PlaybackPage.ForgetPreviews();
             this.Model.Dispose();
+            Maintenance.Finish();
             SingleInstance.Cleanup();
         }
 
@@ -357,6 +361,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                     var recorder = this.serviceProvider.GetRequiredService<IRecorder>();
 
                     this.Model.Recorder = recorder;
+                    Maintenance.Begin(path);
                     // A cleared app profile can leave the old installation's tutorial flag behind.
                     bool onboarding = firstUse || AnnouncementState.ShouldShowTutorial() ||
                         (!from_argument && !RecordingModeSettings.HasSavedMode &&
@@ -455,7 +460,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                     var resume=UpdateResume.Take(GitHubReleaseService.NormalizeTag(kirakiraVersion.FullSemVer));
                     _ = Task.Run(async () =>
                     {
-                        await Task.Delay(150);
+                        await Task.Yield();
                         _ = this.Dispatcher.BeginInvoke(DispatcherPriority.Normal, method: new Action(async () =>
                         {
                             this.NavigateToPage("RoomListPage");
@@ -476,6 +481,9 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                             if (CommandArgumentHide)
                                 Application.Current.MainWindow.WindowState = WindowState.Minimized;
                             RestoreWorkspace(resume);
+                            if(!CommandArgumentHide && Maintenance.LastExit.Length>0 &&
+                                System.Windows.MessageBox.Show(Maintenance.LastExit+"\n现在打开任务中心？","上次运行",MessageBoxButton.YesNo)==MessageBoxResult.Yes)
+                                NavigateToPage("ToolboxHomePage");
                             await AboutPage.CheckAtStartup(recorder);
                         }));
                     });
@@ -614,6 +622,7 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 if (page == null) return;
 
                 // 使用 Frame 自带导航承载缓存页面，不做手动 Content 交换。
+                if (ScrollOf(MainFrame.Content) is ScrollViewer oldScroll) savedScroll[oldScroll]=oldScroll.VerticalOffset;
                 var previous = this.MainFrame.Content?.GetType().Name;
                 if (!this.returning && previous != null && this.PageMap.ContainsKey(previous))
                 {
@@ -628,10 +637,18 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
             }
         }
 
+        readonly System.Collections.Generic.Dictionary<ScrollViewer,double> savedScroll=new();
+        static ScrollViewer? ScrollOf(object page)=>page switch {
+            RoomListPage rooms=>rooms.HomeScroll, ToolboxHomePage tools=>tools.ToolsScroll,
+            SettingsPage settings=>settings.GeneralScroll, _=>null
+        };
+
         private void ShowPage(object page)
         {
             this.UpdateDockActive(page.GetType().Name);
             this.ApplyContentSheetLayout(page);
+            if(ScrollOf(page) is ScrollViewer scroll && savedScroll.TryGetValue(scroll,out var offset))
+                Dispatcher.InvokeAsync(()=>{if(MainFrame.Content==page)scroll.ScrollToVerticalOffset(offset);},System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
         /// <summary>
@@ -1222,13 +1239,16 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
         private void DockMenuQuit_Click(object sender, RoutedEventArgs e) =>
             (Application.Current.MainWindow as NewMainWindow)?.Close();
 
+        private void RefreshStatus(object? sender,EventArgs e){
+            var period=TimeSpan.FromSeconds(LocalInference.BackgroundHidden?6:2);
+            if(statusTimer.Interval!=period)statusTimer.Interval=period;
+            UpdateStatusPill();
+        }
         private void StartStatusTimer()
         {
             if (this.statusTimer.IsEnabled) return;
-            this.statusTimer.Tick += (s, e) =>
-            {
-                this.UpdateStatusPill();
-            };
+            this.statusTimer.Tick -= RefreshStatus;
+            this.statusTimer.Tick += RefreshStatus;
             this.statusTimer.Start();
             this.UpdateStatusPill();
         }
@@ -1248,10 +1268,19 @@ You can uninstall me in system settings.", "安装成功 Installed", MessageBoxB
                 foreach(var active in recorder.Rooms.Where(x=>x.Recording)) SongCut.Watch(active);
                 var recording = recorder.Rooms.Count(r => r.Recording);
                 LocalInference.Recording=recording>0;
+                if(MainFrame.Content is RoomListPage home && !LocalInference.BackgroundHidden){
+                    var jobs=CompressSession.Instance;
+                    var queue=BiliUploadQueue.Instance;
+                    var status=jobs.IsBusy?(jobs.IsPaused?"暂停 ":"")+jobs.CountText:jobs.Deferred?"等候时段":"空闲";
+                    var label=$"直播 {recorder.Rooms.Count(r=>r.Streaming)}    ·    录制 {recording}    ·    压制 {status}    ·    待投稿 {queue.PendingCount}"+(queue.IsRunning?"   上传中":"")+"     ›";
+                    if(!Equals(home.HomeSummary.Content,label))home.HomeSummary.Content=label;
+                    home.HomeSummary.Visibility=Visibility.Visible;
+                }
                 if(!scratchChecked&&!LocalInference.Recording){
                     scratchChecked=true;
-                    _=System.Threading.Tasks.Task.Run(()=>RecognitionCache.ExpireScratch(Path.GetTempPath(),DateTime.UtcNow.AddDays(-7)));
+                    _=System.Threading.Tasks.Task.Run(Maintenance.Sweep);
                 }
+                ProcessingHours.Wake();
                 this.DockPlayback.Badge = recording > 0 ? recording.ToString() : string.Empty;
             }
             catch (Exception ex) { logger.Debug(ex, "[状态] 刷新 Dock 角标失败"); }

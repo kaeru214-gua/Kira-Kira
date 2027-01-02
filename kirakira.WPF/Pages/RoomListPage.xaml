@@ -132,9 +132,10 @@
                 <Button Content="按状态" Tag="{x:Static local:SortedBy.Status}" Click="MenuItem_SortBy_Click"/>
             </StackPanel>
         </DockPanel>
+            <Button x:Name="HomeSummary" Click="OpenSummary" Style="{StaticResource MacQuietButtonStyle}" HorizontalAlignment="Left" Margin="40,0,0,8" Padding="9,3" Visibility="Collapsed" ToolTip="查看任务中心"/>
         </StackPanel>
         <ui:ItemsRepeaterScrollHost x:Name="LocalGrid" Grid.Row="1" Margin="40,0,40,10">
-            <ScrollViewer>
+            <ScrollViewer x:Name="HomeScroll">
                 <ui:ItemsRepeater
                 HorizontalAlignment="Stretch" Margin="0" SizeChanged="FitLiveGrid"
                 Layout="{Binding Config.Global.WpfShowTitleAndArea,Mode=OneWay,Converter={StaticResource BooleanToUniformGridLayoutConverter}}"

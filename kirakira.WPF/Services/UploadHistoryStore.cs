@@ -22,14 +22,17 @@ namespace kirakira.WPF.Services
             => roomId + "|" + Path.GetFullPath(directory).ToLowerInvariant() + "|" + baseName.ToLowerInvariant();
 
         internal sealed class Receipt{
+            public string Quality="",ContentKey="";
             public string Title="",Session="",BV="",Cover="",Status="",Recording="",Remux="",Compression="",Archive="";
             [JsonIgnore] internal string ReceiptName="";
             public long Aid;
             public bool Pending,Checked,PreviousPending;
             public string PreviousTitle="",PreviousCover="";
             public DateTime Updated,LastCheck;
+            static string Stage(string text)=>string.IsNullOrWhiteSpace(text)?"暂无记录":text;
             public override string ToString()=>Updated.ToString("MM-dd HH:mm")+"  "+(Title.Length>0?Title:Session)+"  "+BV+"\n"+
-                string.Join("  ·  ",new[]{Recording,Remux,Compression,Status,Archive}.Where(x=>!string.IsNullOrEmpty(x)))+
+                $"录制 {Stage(Recording)}  →  转封装 {Stage(Remux)}  →  压制 {Stage(Compression)}\n投稿 {Stage(Status)}  →  归档 {Stage(Archive)}"+
+                (Quality.Length>0?"\n"+Quality:"")+
                 (Cover.Length>0?"\n封面  "+Cover:"");
         }
         static readonly string ReceiptDir=Path.Combine(Path.GetDirectoryName(FilePath)!,"session-history");
@@ -111,11 +114,13 @@ namespace kirakira.WPF.Services
         }
         internal static void BeginSubmit(string path,string title,string cover,bool automatic)
             => StartSubmission(path,title,cover,null); // No explicit approval means no overwrite, even for manual posts.
-        internal static void StartSubmission(string path,string title,string cover,string? approval){
+        internal static void StartSubmission(string path,string title,string cover,string? approval)=>StartWithSample(path,title,cover,approval,null);
+        internal static void StartWithSample(string path,string title,string cover,string? approval,string? sample){
             Record(path,r=>{
                 if((r.Pending||r.Aid>0) && (approval==null||approval!=Revision(r)))
                     throw new InvalidOperationException("已有投稿或状态已变化，请核实创作中心后再操作。");
                 // Retain any earlier accepted BV through an unsuccessful resubmission.
+                if(sample!=null)r.ContentKey=sample;
                 r.PreviousPending=r.Pending;r.PreviousTitle=r.Title;r.PreviousCover=r.Cover;
                 r.Title=title;r.Cover=cover;r.Pending=true;
                 r.LastCheck=default;r.Status="提交结果待核实，暂停自动重试";

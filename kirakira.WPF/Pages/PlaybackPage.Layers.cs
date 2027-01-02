@@ -160,9 +160,11 @@ namespace kirakira.WPF.Pages
         }
         void ForgetAsset(Asset asset){
             if(exporting)return;
+            Checkpoint();
             Library.Items.Remove(asset);
+            Checkpoint();
             if(Library.Items.Count==0)LibraryTip.Text="拖入文件，或点上方导入";
-            ClipHint.Text="已从素材库移除。原文件和画面图层仍保留。";
+            ClipHint.Text="已移除，按 Ctrl+Z 撤销。原文件和画面图层仍保留。";
         }
         void LibraryKey(object sender,KeyEventArgs e){
             if(exporting||Library.SelectedItem is not Asset asset)return;

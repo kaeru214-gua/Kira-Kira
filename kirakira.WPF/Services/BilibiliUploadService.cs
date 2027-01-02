@@ -119,8 +119,9 @@ namespace kirakira.WPF.Services
             {
                 try { return await action().ConfigureAwait(false); }
                 catch (ExpiredUploadException) { throw; }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception ex)
+                catch (OperationCanceledException) when(ct.IsCancellationRequested) { throw; }
+                catch (Exception ex) when(ex is System.Net.Http.HttpRequestException || ex is TimeoutException ||
+                    ex is TaskCanceledException || ex is IOException && ex is not FileNotFoundException && ex is not DirectoryNotFoundException)
                 {
                     last = ex;
                     if (attempt == max) break;

@@ -17,13 +17,18 @@ namespace kirakira.WPF.Services
 
         private static readonly ILogger logger = Log.ForContext(typeof(BiliUploadQueue));
 
-        private readonly List<(DateTimeOffset? start,Func<Task> run)> jobs = new();
+        private readonly List<(DateTimeOffset? start,bool manual,Func<Task> run)> jobs = new();
 
         private bool Take(out Func<Task> job)
         {
             lock(jobs)
             {
                 if(jobs.Count==0){job=null!;return false;}
+                if(ProcessingHours.Waiting){
+                    int manual=jobs.FindIndex(x=>x.manual);
+                    if(manual<0){job=null!;return false;}
+                    job=jobs[manual].run;jobs.RemoveAt(manual);return true;
+                }
                 // Keep non-recording jobs in their original slots.
                 int next=0;
                 if(jobs[0].start.HasValue)
@@ -58,7 +63,7 @@ namespace kirakira.WPF.Services
         /// </summary>
         public void Enqueue(string? key, Func<Task> job) => Enqueue(key,null,job);
 
-        internal void Enqueue(string? key, DateTimeOffset? start, Func<Task> job)
+        internal void Enqueue(string? key, DateTimeOffset? start, Func<Task> job, bool manual=false)
         {
             if (!string.IsNullOrWhiteSpace(key) && !this.activeKeys.TryAdd(key!, 0))
             {
@@ -66,7 +71,7 @@ namespace kirakira.WPF.Services
                 return;
             }
 
-            lock(jobs) jobs.Add((start,async () =>
+            lock(jobs) jobs.Add((start,manual,async () =>
             {
                 try
                 {
@@ -81,6 +86,11 @@ namespace kirakira.WPF.Services
             logger.Information("[上传] 队列加入任务，待处理 {Count}", PendingCount);
             Notify();
             _ = ProcessAsync();
+        }
+
+        internal void Wake(){
+            lock(jobs)if(jobs.Count==0||IsRunning||ProcessingHours.Waiting&&!jobs.Exists(x=>x.manual))return;
+            _=ProcessAsync();
         }
 
         private async Task ProcessAsync()
@@ -110,8 +120,7 @@ namespace kirakira.WPF.Services
                 running = 0;
                 Notify();
                 // 竞态兜底：处理期间又有人入队
-                if (PendingCount>0)
-                    _ = ProcessAsync();
+                Wake();
             }
         }
 

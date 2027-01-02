@@ -24,6 +24,14 @@ namespace kirakira.WPF.Services
         static TaskBoard? running;
         TaskCompletionSource<bool>? permit;
         internal void OnStop(Action? action){lock(jobs)stop=action;}
+        internal void CancelRender(System.Threading.CancellationTokenSource cancel){
+            lock(jobs){
+                if(done||stop==null)return;
+                stop=null;
+                if(waiting.Remove(this))permit?.TrySetCanceled();
+            }
+            cancel.Cancel();
+        }
         internal Task EnterRender(){
             lock(jobs){
                 if(running==null){running=this;return Task.CompletedTask;}
@@ -85,6 +93,11 @@ namespace kirakira.WPF.Services
         internal static Row[] Snapshot(IRecorder? rec)
         {
             var list=new List<Row>();
+            if(rec!=null){
+                if(Maintenance.LastExit.Length>0)list.Add(new Row("诊断","上次运行",Maintenance.LastExit,null,false));
+                if(Maintenance.Recovery.Length>0)list.Add(new Row("恢复","最近一次检查",Maintenance.Recovery,null,false));
+                if(Maintenance.ScanFile is string input)list.Add(new Row("识别",System.IO.Path.GetFileName(input),"扫描未结束，可在歌舞切片重新打开，复用已有缓存。",null,false));
+            }
             if(LatestUpdate.Length>0)list.Add(new Row("更新",LatestUpdate,"可到设置查看更新内容",null,false));
             if(rec!=null&&rec.Rooms.Any(r=>r.Recording)){
                 try{
@@ -113,8 +126,13 @@ namespace kirakira.WPF.Services
                     list.Add(row);
                 }
             var compression=CompressSession.Instance;
+            if(ProcessingHours.Waiting&&(compression.Deferred||BiliUploadQueue.Instance.PendingCount>0))
+                list.Add(new Row("时段","自动处理已排队",$"{ProcessingHours.Current.Start:00}:00 开始 · 可在维护与恢复中调整",null,false));
             if(compression.IsBusy)list.Add(new Row("压制",compression.CurrentName,
-                (compression.IsPaused?"已暂停":VideoCompressService.Recognizing?"暂停 · 识别优先":"整批")+"   "+compression.CountText,compression.OverallPercent,true));
+                (compression.IsPaused?"已暂停":VideoCompressService.Recognizing?"暂停 · 识别优先":"整批")+"   "+compression.CountText,compression.OverallPercent,true){
+                    Stop=compression.Stop, PauseLabel=compression.IsPaused?"继续":"暂停",
+                    Toggle=VideoCompressService.IsRunning&&!VideoCompressService.Recognizing&&!compression.WaitingForUpdate
+                        ?(Action)(()=>compression.SetPaused(!compression.IsPaused)):null});
             var failed=compression.Items.Count(x=>x.StatusText=="失败");
             if(failed>0)list.Add(new Row("压制",failed+" 项失败",compression.IsBusy?"等待队列空闲":"保留已完成和手动停止的任务",null,false){
                 Retry=compression.IsBusy?null:(Action)(()=>compression.Start(VideoCompressSettings.Current))});
@@ -135,6 +153,7 @@ namespace kirakira.WPF.Services
             public double Percent {get;}
             public Visibility Meter {get;}
             internal string? FilePath,BV;
+            public Visibility CanNavigate=>Category=="恢复"||Category=="诊断"||Category=="识别"||Category=="压制"||Category=="上传"&&(!Pending||Status.Contains("失败")||Status.Contains("核实"))?Visibility.Visible:Visibility.Collapsed;
             public Visibility CanView=>BV==null?Visibility.Collapsed:Visibility.Visible;
             public Visibility CanOpen=>FilePath==null?Visibility.Collapsed:Visibility.Visible;
             public Visibility CanRetry=>Retry==null?Visibility.Collapsed:Visibility.Visible;
@@ -144,7 +163,10 @@ namespace kirakira.WPF.Services
             public Visibility CanStop=>Stop==null?Visibility.Collapsed:Visibility.Visible;
             public string Advice=>ClipDelivery.Advice(Status);
             public Visibility HasAdvice=>Advice.Length==0?Visibility.Collapsed:Visibility.Visible;
-            internal Action? Retry,First,Stop;
+            public Visibility CanPause=>Toggle==null?Visibility.Collapsed:Visibility.Visible;
+            public string PauseLabel {get;internal set;}="暂停";
+            public string StopLabel=>Category=="压制"?"停止整批":Category=="导出"?"取消导出":"取消定时";
+            internal Action? Retry,First,Stop,Toggle;
             internal Row(string kind,string title,string message,double? amount,bool running)
             {
                 Category=kind;Title=title;Status=message+(amount.HasValue && running?$"    {amount:0.0}%":"");

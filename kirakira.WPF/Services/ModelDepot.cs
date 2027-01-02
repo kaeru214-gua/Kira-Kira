@@ -86,7 +86,8 @@ namespace kirakira.WPF.Services
                             if(attempt==0)continue;
                             throw new InvalidDataException("文件校验未通过");
                         }
-                        File.Move(partial,file);
+                        if(File.Exists(file))File.Replace(partial,file,null);
+                        else File.Move(partial,file);
                         return;
                     }
                     catch(Exception ex){token.ThrowIfCancellationRequested();error=ex;break;}
@@ -101,10 +102,29 @@ namespace kirakira.WPF.Services
             return BitConverter.ToString(h.ComputeHash(f)).Replace("-","").Equals(sha,StringComparison.OrdinalIgnoreCase);
         });
 
-        internal static async Task Install(int i,Action<string> show,CancellationToken token)
+        internal static async Task<string> Repair()
+        {
+            if(!await Gate.WaitAsync(0))return "请先等待组件下载完成。";
+            int fixedCount=0;
+            try{
+                for(int i=0;i<4;i++){
+                    if(!Installed(i)||await Valid(Existing(i),Hashes[i]))continue;
+                    if(VideoCompressService.Recognizing)throw new IOException("有新识别任务，请稍后重试");
+                    await Install(i,_=>{},CancellationToken.None,true);
+                    fixedCount++;
+                }
+                if(RecordingModeSettings.AutoRecordEnabled && (!Installed(4)||!File.Exists(Path.Combine(Runtime,"python310.zip")))){
+                    await InstallRuntime(_=>{},CancellationToken.None);
+                    fixedCount++;
+                }
+                return $"已检查已安装的可选模型及录制环境，修复 {fixedCount} 项。"+
+                    (File.Exists(VideoCompressService.FfmpegPath)?"":"缺少内置编码器，请重新安装客户端。");
+            }finally{Gate.Release();}
+        }
+        internal static async Task Install(int i,Action<string> show,CancellationToken token,bool repair=false)
         {
             if(i>=3 && !Installed(4))await InstallRuntime(show,token);
-            if(i==4 || Installed(i))return;
+            if(i==4 || (!repair && Installed(i)))return;
             var url=i==3?"https://download.pytorch.org/torchaudio/models/hdemucs_high_trained.pt":
                 i==2?"https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf":
                 "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"+Names[i];
@@ -196,7 +216,10 @@ namespace kirakira.WPF.Services
                     if(p.ExitCode!=0)throw new IOException("环境自检失败，请检查 Windows x64 和 VC++ 运行库");
                 });
                 token.ThrowIfCancellationRequested();
-                Directory.Move(stage,Runtime);
+                var old=Runtime+".previous-"+Guid.NewGuid().ToString("N");
+                if(Directory.Exists(Runtime))Directory.Move(Runtime,old);
+                try{Directory.Move(stage,Runtime);}
+                catch{if(Directory.Exists(old)&&!Directory.Exists(Runtime))Directory.Move(old,Runtime);throw;}
 
             }
             finally{if(Directory.Exists(stage))await Task.Run(()=>Directory.Delete(stage,true));}

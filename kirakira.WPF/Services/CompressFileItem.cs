@@ -25,6 +25,7 @@ namespace kirakira.WPF.Services
 
         internal DateTimeOffset RecordingTime { get; }
         internal volatile bool Stopped;
+        internal bool Automatic;
         internal bool Committed { get; set; }
         internal bool Disambiguate { get; set; }
         internal string OutputStem => Disambiguate ? Path.GetFileName(FilePath) : Path.GetFileNameWithoutExtension(FilePath);

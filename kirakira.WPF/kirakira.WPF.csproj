@@ -85,6 +85,10 @@
     <Compile Include="Pages\UserPage.xaml.cs">
       <DependentUpon>UserPage.xaml</DependentUpon>
     </Compile>
+    <Compile Include="Services\Maintenance.cs" />
+    <Compile Include="Services\ProcessingHours.cs" />
+    <Compile Include="Services\Mixdown.cs" />
+    <Compile Include="Pages\PlaybackPage.Finish.cs" />
     <Compile Include="Controls\StartupLogo.cs" />
     <Compile Include="Controls\FollowImport.cs" />
     <Compile Include="Services\SongCut.Netease.cs" />

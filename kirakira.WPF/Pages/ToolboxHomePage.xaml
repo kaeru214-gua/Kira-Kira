@@ -35,7 +35,7 @@
         </Style>
     </ui:Page.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer x:Name="ToolsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="24,18,24,24" MaxWidth="1320">
             <Border Margin="0,0,0,12" Padding="16,14" Style="{StaticResource WorkspaceCard}">
                 <StackPanel>
@@ -51,6 +51,18 @@
                         <Button Name="AuditButton" Content="检查录播" Click="AuditFile" Style="{StaticResource MacQuietButtonStyle}" ToolTip="选择本地视频，抽查开头、中间和末尾的黑屏、静音与解码情况"/>
                         <Button Content="导出故障报告" Click="SaveReport" Style="{StaticResource MacQuietButtonStyle}" ToolTip="仅保存版本、模型安装情况和异常统计，不含日志原文、标题和账号"/>
                     </WrapPanel>
+                    <Expander Header="维护与恢复" Margin="0,3" Foreground="{DynamicResource MacTextPrimaryBrush}">
+                        <WrapPanel Margin="0,6">
+                            <WrapPanel.Resources><Style TargetType="Button" BasedOn="{StaticResource MacQuietButtonStyle}"><EventSetter Event="Click" Handler="Maintain"/></Style></WrapPanel.Resources>
+                            <Button Tag="hours" Content="自动处理时段"/>
+                            <Button Tag="disk" Content="空间占用"/>
+                            <Button Tag="check" Content="检查未完成任务"/>
+                            <Button Tag="backup" Content="备份设置"/>
+                            <Button Tag="restore" Content="恢复设置"/>
+                            <Button Tag="repair" Content="校验与修复组件"/>
+                            <Button Tag="sweep" Content="清理临时文件"/>
+                        </WrapPanel>
+                    </Expander>
                     <TextBlock Name="LiveResources" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,2,0,6"/>
                     <TextBlock Name="ReportHint" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource MacTextSecondaryBrush}" Margin="0,2,0,6"/>
                     <ScrollViewer MaxHeight="212" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -67,7 +79,9 @@
                                     <Button DockPanel.Dock="Right" Content="查看稿件" Style="{StaticResource MacQuietButtonStyle}" Click="ViewPost" Visibility="{Binding CanView}"/>
                                     <Button DockPanel.Dock="Right" Content="定位成片" Style="{StaticResource MacQuietButtonStyle}" Click="LocateResult" Visibility="{Binding CanOpen}"/>
                                     <Button DockPanel.Dock="Right" Content="优先导出" ToolTip="移到后台导出队首，不中断当前任务" Style="{StaticResource MacQuietButtonStyle}" Visibility="{Binding CanPromote}" Click="PromoteRender" VerticalAlignment="Center"/>
-                                    <Button DockPanel.Dock="Right" Content="取消定时" Style="{StaticResource MacQuietButtonStyle}" Visibility="{Binding CanStop}" Click="StopPendingPost" VerticalAlignment="Center"/>
+                                    <Button DockPanel.Dock="Right" Content="{Binding PauseLabel}" Style="{StaticResource MacQuietButtonStyle}" Visibility="{Binding CanPause}" Click="PauseWork" VerticalAlignment="Center"/>
+                                    <Button DockPanel.Dock="Right" Content="{Binding StopLabel}" Style="{StaticResource MacQuietButtonStyle}" Visibility="{Binding CanStop}" Click="StopPendingPost" VerticalAlignment="Center"/>
+                                    <Button DockPanel.Dock="Right" Content="查看" Style="{StaticResource MacQuietButtonStyle}" Visibility="{Binding CanNavigate}" Click="TaskDetails" VerticalAlignment="Center"/>
                                     <Button DockPanel.Dock="Right" Content="重试" Style="{StaticResource MacQuietButtonStyle}" Visibility="{Binding CanRetry}" Click="RetryJob" Margin="10,0,0,0" VerticalAlignment="Center"/>
                                     <StackPanel>
                                         <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" TextTrimming="CharacterEllipsis"/>

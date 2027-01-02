@@ -68,7 +68,49 @@ namespace kirakira.WPF.Services
             }
         }
 
-        internal static void Capture(string app,string profile,string destination)
+        static readonly string Pending=Path.Combine(RoomLists.Folder,"restore-next.bin");
+        static readonly string[] LocalFiles={"GlobalKeys.json","clip-workspace.json","clip-chat.json","clip-templates.json","subtitle-styles.json","favorite-assets.txt","favorite-assets.groups.json","processing-hours.json"};
+        static string? Extra(string key)
+        {
+            var local=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),kirakiraVersion.ProfileName);
+            var roaming=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),kirakiraVersion.ProfileName);
+            if(LocalFiles.Contains(key))return Path.Combine(local,key);
+            if(key=="material_settings.json")return Path.Combine(roaming,key);
+            if(key=="SongStyles/Default.ass")return Path.Combine(roaming,"SongStyles","Default.ass");
+            if(System.Text.RegularExpressions.Regex.IsMatch(key,@"\ACoverTemplates/((record|song|duo|group|clip)\.json|[a-f0-9]{32}\.png)\z"))
+                return Path.Combine(roaming,key.Replace('/','\\'));
+            return null;
+        }
+        internal static void Export(IRecorder rec,string dest){
+            var profile=Path.GetDirectoryName(rec.Config.ConfigPathOverride??"");
+            if(string.IsNullOrEmpty(profile))throw new InvalidDataException("未找到配置目录");
+            rec.SaveConfig();
+            CheckData(AppContext.BaseDirectory,profile!);
+            Capture(AppContext.BaseDirectory,profile!,dest,true);
+        }
+        internal static void Schedule(string src){
+            if(new FileInfo(src).Length>192*1024*1024)throw new InvalidDataException("备份过大");
+            var content=File.ReadAllBytes(src);
+            var data=Decode(content,new WorkDirectoryLoader().Read().Path??"");
+            if(!data.ContainsKey("config.json"))throw new InvalidDataException("缺少直播间配置");
+            Directory.CreateDirectory(RoomLists.Folder);
+            Replace(Pending,content);
+        }
+        static void ApplyPending(){
+            if(!File.Exists(Pending))return;
+            try{
+                using var current=System.Diagnostics.Process.GetCurrentProcess();
+                if(System.Diagnostics.Process.GetProcessesByName(current.ProcessName).Length>1)return;
+                var profile=new WorkDirectoryLoader().Read().Path;
+                if(string.IsNullOrEmpty(profile))throw new InvalidDataException("找不到配置目录");
+                Capture(AppContext.BaseDirectory,profile!,Path.Combine(RoomLists.Folder,"before-restore.bin"),true);
+                Restore(AppContext.BaseDirectory,profile!,Pending);
+                File.Delete(Pending);
+            }catch(Exception ex){
+                MessageBox.Show("未能完整恢复，备份已保留。"+ex.Message,"恢复设置");
+            }
+        }
+        internal static void Capture(string app,string profile,string destination,bool extended=false)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             var data=new Dictionary<string,byte[]>();
@@ -77,6 +119,25 @@ namespace kirakira.WPF.Services
             {
                 var file=Path.Combine(Preferences.Contains(name)?app:profile,name);
                 if(File.Exists(file))data.Add(name,File.ReadAllBytes(file));
+            }
+            if(extended){
+                var extras=LocalFiles.Concat(new[]{"material_settings.json","SongStyles/Default.ass"}).ToList();
+                if(Directory.Exists(CoverPlan.Root))
+                    foreach(var name in Directory.EnumerateFiles(CoverPlan.Root,"*.json")){
+                        var key="CoverTemplates/"+Path.GetFileName(name);
+                        if(Extra(key)==null)continue;
+                        extras.Add(key);
+                        var asset=(string?)Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(name)).GetValue("Asset",StringComparison.OrdinalIgnoreCase);
+                        if(!string.IsNullOrEmpty(asset))extras.Add("CoverTemplates/"+asset);
+                    }
+                long total=data.Values.Sum(x=>(long)x.Length);
+                foreach(var key in extras.Distinct()){
+                    var file=Extra(key);
+                    if(file==null||!File.Exists(file))continue;
+                    var info=new FileInfo(file);
+                    if(!Maintenance.Plain(info)||(total+=info.Length)>128*1024*1024)throw new InvalidDataException("备份含链接或超过 128 MB");
+                    data.Add(key,File.ReadAllBytes(file));
+                }
             }
             var json=Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(data));
             Replace(destination,ProtectedData.Protect(json,null,DataProtectionScope.CurrentUser));
@@ -90,12 +151,24 @@ namespace kirakira.WPF.Services
             else File.Move(temp,file);
         }
 
-        internal static void Restore(string app,string profile,string snapshot)
+        static Dictionary<string,byte[]> Decode(byte[] content,string profile)
         {
-            var json=ProtectedData.Unprotect(File.ReadAllBytes(snapshot),null,DataProtectionScope.CurrentUser);
+            var json=ProtectedData.Unprotect(content,null,DataProtectionScope.CurrentUser);
             var data=JsonConvert.DeserializeObject<Dictionary<string,byte[]>>(Encoding.UTF8.GetString(json))!;
             if(!string.Equals(Path.GetFullPath(profile),Encoding.UTF8.GetString(data["profile"]),StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("配置目录与备份不一致，未覆盖当前配置");
+            return data;
+        }
+        internal static void Restore(string app,string profile,string snapshot)
+        {
+            var data=Decode(File.ReadAllBytes(snapshot),profile);
+            foreach(var key in data.Keys){
+                var extra=Extra(key);
+                if(extra==null)continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(extra)!);
+                if(!Maintenance.Plain(new DirectoryInfo(Path.GetDirectoryName(extra)!)))throw new InvalidDataException("模板路径为链接");
+                Replace(extra,data[key]);
+            }
             foreach(string name in Preferences.Concat(ProfileFiles))
             {
                 if(!data.TryGetValue(name,out var bytes))continue;
@@ -108,7 +181,7 @@ namespace kirakira.WPF.Services
 
         internal static void CheckFailure()
         {
-            if(Environment.GetEnvironmentVariable("KIRAKIRA_ROLLBACK")!="1")return;
+            if(Environment.GetEnvironmentVariable("KIRAKIRA_ROLLBACK")!="1"){ApplyPending();return;}
             Environment.SetEnvironmentVariable("KIRAKIRA_ROLLBACK",null);
             try
             {

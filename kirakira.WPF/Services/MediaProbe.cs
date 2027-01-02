@@ -76,8 +76,14 @@ namespace kirakira.WPF.Services
 
                 using var p = Process.Start(psi);
                 if (p == null) return null;
-                var err = p.StandardError.ReadToEnd();
-                p.WaitForExit(8000);
+                var error=p.StandardError.ReadToEndAsync();
+                var output=p.StandardOutput.ReadToEndAsync();
+                if(!p.WaitForExit(8000)){
+                    try{p.Kill();}catch(InvalidOperationException){}
+                    return null;
+                }
+                var err=error.GetAwaiter().GetResult();
+                output.GetAwaiter().GetResult();
 
                 var info = new MediaInfo
                 {

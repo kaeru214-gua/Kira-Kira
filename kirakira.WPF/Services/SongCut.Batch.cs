@@ -14,22 +14,65 @@ namespace kirakira.WPF.Services {
     static int scanning;
     internal static volatile string BatchState="";
     internal bool Pending=>Ready&&!Ignored&&!Submitted;
+    internal string Measurement="",Previous="";
+    internal string[] Edition=Array.Empty<string>();
+    internal int EditionCount;
+    internal static string QualityText(int rows,int good,int missing){
+        int total=rows+missing;
+        return total==0?"暂无可核对歌词":$"覆盖 {rows}/{total}（{100d*rows/total:0.#}%） · 高置信 {good} · 待复核 {rows-good} · 缺 {missing} 行";
+    }
+    internal string Quality=>QualityText(Rows.Count,HasGrades?Rows.Count(x=>LineGrade(x.begin)==0):0,Math.Max(Unmatched,MissingLines.Count));
+    internal async Task FillMissing(CancellationToken ct){
+        if(!CanAdjust||Edition.Length==0||MissingLines.Count==0)throw new InvalidOperationException("请先匹配带时间的歌词，有缺行时可补听。");
+        var next=AnalysisCopy(out var file);
+        next.detailedReview=true;
+        var original=Rows.ToArray();
+        var first=string.Join("\n",original.Select(x=>ClockTag(next.Start*100+x.begin)+x.text+"\n"+ClockTag(next.Start*100+x.end)));
+        Processing=true;
+        try{
+            await RecognitionGate.WaitAsync(ct).ConfigureAwait(false);
+            try{
+                next.Alignment=next.RetryMissing(file,Edition,first,ct,out int count);
+                if(count<=original.Length)throw new InvalidOperationException("缺口附近没有找到可靠的新句，已保留原字幕。");
+                next.BuildWords(file,ct,null,true);
+                if(!original.All(old=>next.Rows.Contains(old)))throw new InvalidDataException("补听会改动已校准的句子，已保留原字幕。");
+                next.FindMissing(Edition);
+                if(next.MissingLines.Count>=MissingLines.Count)throw new InvalidDataException("没有减少缺行，已保留原字幕。");
+                foreach(var pair in Singer)next.Singer[pair.Key]=pair.Value;
+                string ass=next.ReviewLyrics(file,ct);
+                if(string.IsNullOrWhiteSpace(ass))throw new InvalidDataException("未生成有效字幕。");
+                var added=next.Rows.Where(x=>!original.Contains(x)).ToArray();
+                next.SaveReview(file,Stem,ass,ct);
+                Rows=next.Rows;Singer=next.Singer;CaptionLayer=null;
+                foreach(var x in added)CheckTimes.Add(x.begin);
+                MissingLines.Clear();MissingLines.AddRange(next.MissingLines);Unmatched=MissingLines.Count;
+                VocalReviewRequired=true;Recognition="补听新增 "+added.Length+" 行，请试听复核";
+                Mark(Recognition,true);PersistCard();
+            }finally{RecognitionGate.Release();}
+        }finally{Processing=false;}
+    }
     internal void PersistCard(){
         if(Stem==""||!File.Exists(Saved))return;
-        File.WriteAllText(Stem+".review.json",JsonConvert.SerializeObject(new {Start,End,Track,Artist,Provider,Kind,Note,Cast,CastIssue,SourceLyrics,Rows,Singer,Recognition,VoiceReport,HasGrades,MissingLines,ReviewTimes=Rows.Where(r=>LineGrade(r.begin)!=0).Select(r=>r.begin).ToArray()}));
+        var file=Stem+".review.json";var tmp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+        File.WriteAllText(tmp,JsonConvert.SerializeObject(new {Measurement,Previous,Edition,EditionCount,Start,End,Track,Artist,Provider,Kind,Note,Cast,CastIssue,SourceLyrics,Rows,Singer,Recognition,VoiceReport,HasGrades,MissingLines,ReviewTimes=Rows.Where(r=>LineGrade(r.begin)!=0).Select(r=>r.begin).ToArray()}));
+        if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);
+        }finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
     internal void SkipCard(){if(Stem!="")File.WriteAllText(Stem+".ignored","");Ignored=true;}
     static void RestoreCards(string source,string dir){
         if(!Directory.Exists(dir))return;
         foreach(var file in Directory.EnumerateFiles(dir,"*.review.txt")){
             var stem=file.Substring(0,file.Length-11);
-            if(Board.ContainsKey(stem)||File.Exists(stem+".ignored")||File.Exists(stem+".queued")||!File.Exists(stem+".mp4"))continue;
+            if(File.Exists(stem+".submitted")||File.Exists(stem+".kiradance.submitted")||File.Exists(stem+".kiracaption.submitted")||Board.ContainsKey(stem)||File.Exists(stem+".ignored")||File.Exists(stem+".queued")||!File.Exists(stem+".mp4"))continue;
             try{
                 var range=Path.GetFileName(stem).Split('-');
                 if(range.Length!=2||!int.TryParse(range[0],out int a)||!int.TryParse(range[1],out int b))continue;
                 var c=new SongCut{Start=a,End=b,Saved=stem+".mp4",PreparedAss=stem+".review.ass"};
                 if(File.Exists(stem+".review.json")){
                     var data=Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(stem+".review.json"));
+                    c.Measurement=(string)data["Measurement"]??"";c.Previous=(string)data["Previous"]??"";
+                    c.EditionCount=(int?)data["EditionCount"]??0;c.Edition=data["Edition"]?.ToObject<string[]>()??Array.Empty<string>();
                     c.Track=(string)data["Track"]??"";c.Kind=(string)data["Kind"]??"待确认";c.Cast=(string)data["Cast"]??"";
                     c.Artist=(string)data["Artist"]??"";c.Provider=(string)data["Provider"]??"";
                     c.SourceLyrics=(bool?)data["SourceLyrics"]==true;

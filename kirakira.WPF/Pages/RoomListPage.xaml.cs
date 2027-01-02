@@ -22,6 +22,8 @@ namespace kirakira.WPF.Pages
     /// </summary>
     public partial class RoomListPage
     {
+        void OpenSummary(object sender,System.Windows.RoutedEventArgs e)=>RootPage.Current?.NavigateToPage("ToolboxHomePage");
+
         private static readonly ILogger logger = Log.ForContext<RoomListPage>();
 
         private readonly IRoom?[] NullRoom = new IRoom?[] { null };

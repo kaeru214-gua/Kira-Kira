@@ -59,6 +59,32 @@ namespace kirakira.WPF.Services
             if(ex is IOException)return "请检查文件是否完整、是否被占用及磁盘空间 · "+ex.Message;
             return ex.Message;
         }
+        internal static void Preflight(string? title,string? tags,int tid,string? cover){
+            if(string.IsNullOrWhiteSpace(title)||title!.Length>80)throw new InvalidDataException("标题需要填写 1～80 个字。");
+            if(tid<0)throw new InvalidDataException("分区无效，请重新选择。");
+            if(NormalizeTags(tags).Split(',').Any(x=>x.Length>20))throw new InvalidDataException("单个标签过长，请缩短到 20 字内。");
+            if(string.IsNullOrWhiteSpace(cover))return;
+            if(!File.Exists(cover)||new FileInfo(cover).Length==0)throw new InvalidDataException("请重新选择有效封面。");
+            using var stream=File.OpenRead(cover);
+            try{using var image=System.Drawing.Image.FromStream(stream,false,true);}
+            catch(ArgumentException){throw new InvalidDataException("封面图片无法读取。");}
+        }
+        static async Task VerifySubmission(BiliUploadService svc,BiliArchivePayload payload,CancellationToken ct){
+            if(payload.Tid<=0)throw new InvalidOperationException("未匹配到有效分区，请在投稿页选择分区后重试。");
+            await svc.VerifyBeforeCommit(ct).ConfigureAwait(false);
+        }
+        internal static string ContentSample(string file){
+            using var input=File.OpenRead(file);
+            using var data=new MemoryStream();
+            var buffer=new byte[32768];
+            foreach(var at in new[]{0L,input.Length/2,Math.Max(0,input.Length-buffer.Length)}){
+                input.Position=at;
+                int n=input.Read(buffer,0,buffer.Length);
+                data.Write(buffer,0,n);
+            }
+            using var hash=System.Security.Cryptography.SHA256.Create();
+            return input.Length+"-"+Convert.ToBase64String(hash.ComputeHash(data.ToArray()));
+        }
         internal CoverMatch? ManualMatch {get;set;}
 
         public async Task<string> UploadAsync(RecordingInfo info,string cookie,IProgress<string>? status,CancellationToken ct,UploadOverrides? overrides=null,IProgress<double>? fileProgress=null)
@@ -154,8 +180,10 @@ namespace kirakira.WPF.Services
                 var saved=PostingDesk.Apply(UserSessionStore.Load()?.Uid??0,"录播",host,titlePart,new UploadOverrides{Title=title,Desc=desc,Tags=rawTags});
                 title=saved.Title;desc=saved.Desc;rawTags=saved.Tags;
             }
-            if(string.IsNullOrWhiteSpace(title)||title.Length>80)
-                throw new InvalidOperationException("标题需要填写 1～80 个字，请检查标题模板。");
+            Preflight(title,rawTags,overrides?.Tid??0,overrides?.CoverPath);
+            string sample=await Task.Run(()=>ContentSample(cleanPath??danmakuPath!),ct).ConfigureAwait(false);
+            if(AutomaticCover&&UploadHistoryStore.Recent().Any(r=>r.ContentKey==sample&&(r.Pending||r.Aid>0)))
+                throw new InvalidOperationException("与近期稿件文件特征相同，已暂停自动投稿，请核实后手动处理。");
             if(!string.IsNullOrWhiteSpace(overrides?.CoverPath)&&!File.Exists(overrides!.CoverPath))
                 throw new InvalidOperationException("所选封面已移动，请重新选择。");
             var tags = NormalizeTags(rawTags);
@@ -257,9 +285,9 @@ namespace kirakira.WPF.Services
                 CloseReply = overrides?.CloseReply ?? false,
             };
             CheckUpload();
-            await svc.VerifyBeforeCommit(ct).ConfigureAwait(false);
+            await VerifySubmission(svc,payload,ct).ConfigureAwait(false);
             CheckUpload();
-            UploadHistoryStore.StartSubmission(info.FlvPath,title,AutomaticCover?"自动封面":Path.GetFileName(coverLocal??""),AutomaticCover?null:RepostApproval);
+            UploadHistoryStore.StartWithSample(info.FlvPath,title,AutomaticCover?"自动封面":Path.GetFileName(coverLocal??""),AutomaticCover?null:RepostApproval,sample);
             committing();
             long aid;string bvid;
             try{(aid,bvid)=await this.SubmitWithCaptchaAsync(svc, payload, cookie).ConfigureAwait(false);}
@@ -301,14 +329,18 @@ namespace kirakira.WPF.Services
             UploadOverrides metadata, IProgress<string> status, CancellationToken ct, System.Action beforeSubmit, IProgress<double>? transfer = null)
         {
             if (paths.Count == 0 || string.IsNullOrWhiteSpace(metadata.Title)) throw new InvalidOperationException("缺少片段或标题");
+            Preflight(metadata.Title,metadata.Tags,metadata.Tid,metadata.CoverPath);
+            foreach(var file in paths){
+                ct.ThrowIfCancellationRequested();
+                if (!IsUsableVideo(file)) throw new InvalidDataException("导出的片段无法读取 · "+Path.GetFileName(file));
+                EnsureWithinLimit(file);
+            }
             var svc = new BiliUploadService(cookie);
             var parts = new List<UploadedVideoPart>();
             long completed = 0, total = paths.Sum(p => new FileInfo(p).Length);
             foreach (var path in paths)
             {
                 ct.ThrowIfCancellationRequested();
-                if (!IsUsableVideo(path)) throw new InvalidDataException("导出的片段无法读取");
-                EnsureWithinLimit(path);
                 status.Report($"上传片段 {parts.Count+1}/{paths.Count}");
                 long start = completed, size = new FileInfo(path).Length;
                 var part = new ClipReport<double>(pct =>
@@ -333,9 +365,9 @@ namespace kirakira.WPF.Services
             {
                 Videos=parts, Title=metadata.Title!, Desc=metadata.Desc ?? "", Cover=cover,
                 Tag=NormalizeTags(metadata.Tags), Copyright=2, Source=metadata.Source!,
-                Tid=await svc.PredictTidAsync(parts[0].Filename, metadata.Title!).ConfigureAwait(false)
+                Tid=metadata.Tid>0?metadata.Tid:await svc.PredictTidAsync(parts[0].Filename, metadata.Title!).ConfigureAwait(false)
             };
-            await svc.VerifyBeforeCommit(ct).ConfigureAwait(false);
+            await VerifySubmission(svc,payload,ct).ConfigureAwait(false);
             beforeSubmit();
             status.Report("正在提交投稿…");
             var result = await SubmitWithCaptchaAsync(svc,payload,cookie).ConfigureAwait(false);
@@ -445,7 +477,7 @@ namespace kirakira.WPF.Services
             // B 站对分 P 更稳定地接受 MP4；FLV 源也用 copy 重新封装成 MP4，
             // 避免部分分片在 B 站侧被判定为不可识别。
             var ext = ".mp4";
-            var tempDir = Path.Combine(Path.GetTempPath(), "kirakiraUploadParts",
+            var tempDir = Path.Combine(Maintenance.Parts,
                 Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);
             try
@@ -500,7 +532,7 @@ namespace kirakira.WPF.Services
                     }
                     if (!retry) break;
                     // 上一次拆分的分片仍过大或无法识别：清空临时文件，增加分片数重试。
-                    foreach (var old in Directory.EnumerateFiles(tempDir)) {
+                    foreach (var old in Directory.EnumerateFiles(tempDir, "part*.mp4")) {
                         try { File.Delete(old); } catch { }
                     }
                     result.Clear();
@@ -510,7 +542,7 @@ namespace kirakira.WPF.Services
             }
             finally
             {
-                try { Directory.Delete(tempDir, true); } catch { }
+                Maintenance.CompleteParts(tempDir);
             }
             return result;
         }

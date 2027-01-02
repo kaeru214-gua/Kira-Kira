@@ -25,7 +25,7 @@ namespace kirakira.WPF.Pages
         {
             this.InitializeComponent();
             SizeChanged+=(_,e)=>RecordTools.Columns=CutTools.Columns=e.NewSize.Width<640?1:2;
-            boardTimer.Tick+=(_,__)=>{RefreshBoard();SampleMemory();};
+            boardTimer.Tick+=(_,__)=>{if(!LocalInference.BackgroundHidden){RefreshBoard();SampleMemory();}};
             this.Loaded += (s, e) => {AttachCompressionPanel();RefreshBoard();boardTimer.Start();};
             this.Unloaded += (s, e) => {boardTimer.Stop();audit?.Cancel();DetachCompressionPanel();};
         }
@@ -45,7 +45,7 @@ namespace kirakira.WPF.Pages
                 var panel=new DockPanel{Margin=new Thickness(18)};
                 var tip=new TextBlock{TextWrapping=TextWrapping.Wrap,Text="最近 300 场，显示有记录的处理步骤。投稿待复核时会保留原片。结果不明时请先到创作中心核实，确认没有稿件后再手动投稿。",Margin=new Thickness(0,0,0,9)};
                 DockPanel.SetDock(tip,Dock.Top);panel.Children.Add(tip);
-                var filter=new TextBox{ToolTip="搜索标题、BV 号或处理状态",Margin=new Thickness(0,0,0,10)};
+                var filter=new TextBox{Text=sender is FrameworkElement{DataContext:TaskBoard.Row task}&&task.Category=="上传"?Path.GetFileNameWithoutExtension(task.Title):"",ToolTip="搜索标题、BV 号或处理状态",Margin=new Thickness(0,0,0,10)};
                 DockPanel.SetDock(filter,Dock.Top);panel.Children.Add(filter);
                 var problems=new CheckBox{Content="仅看待核实、失败和退回",Margin=new Thickness(0,0,0,8)};
                 DockPanel.SetDock(problems,Dock.Top);panel.Children.Add(problems);
@@ -56,7 +56,7 @@ namespace kirakira.WPF.Pages
                         .Select(x=>x.ToString()).Where(x=>x.IndexOf(filter.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0).ToArray();
                 }
                 filter.TextChanged+=(_,__)=>Search();problems.Click+=(_,__)=>Search();
-                panel.Children.Add(list);dialog.Content=panel;dialog.ShowDialog();
+                Search();panel.Children.Add(list);dialog.Content=panel;dialog.ShowDialog();
             }catch(Exception ex){Report("无法读取本机场次记录 · "+ex.Message);}
         }
         // No paths, titles, account IDs, free-form exceptions or request bodies in reports.
@@ -120,7 +120,7 @@ namespace kirakira.WPF.Pages
                     var progress=System.Text.RegularExpressions.Regex.Matches(result.StandardOutput,@"(?m)^out_time_us=(\d+)");
                     double expected=Math.Min(8,info.DurationSec-at);
                     if(progress.Count>0&&long.TryParse(progress[progress.Count-1].Groups[1].Value,out var us)&&
-                       expected>2&&us/1000000d<expected-1.25)messages.Add(label+"解码提前结束，可能中断");
+                       expected>2&&us/1000000d<expected-1.25)messages.Add(label+$"解码提前结束，抽查段短约 {expected-us/1000000d:0.0} 秒");
                 }
                 if(result.StandardError.Contains("black_start:"))messages.Add(label+"黑屏");
                 if(result.StandardError.Contains("silence_start:"))messages.Add(label+"无声");
@@ -198,6 +198,64 @@ namespace kirakira.WPF.Pages
             catch(Exception){LiveResources.Text="未能读取资源占用";}
             finally{nextSample=DateTime.UtcNow.AddSeconds(10);sampling=false;}
         }
+        void TaskDetails(object sender,RoutedEventArgs e){
+            if(sender is not FrameworkElement{DataContext:TaskBoard.Row row})return;
+            if(row.Category=="上传"||row.Category=="恢复")ShowSessions(sender,e);
+            else RootPage.Current?.NavigateToPage(row.Category=="压制"?"ToolboxCompressPage":row.Category=="识别"?"ToolboxSongsPage":"SettingsPage");
+        }
+        void Hours(){
+            var d=new Window{Title="自动处理时段",Owner=Window.GetWindow(this),WindowStartupLocation=WindowStartupLocation.CenterOwner,SizeToContent=SizeToContent.WidthAndHeight,ResizeMode=ResizeMode.NoResize};
+            d.SetResourceReference(BackgroundProperty,"MacCardBrush");d.SetResourceReference(ForegroundProperty,"MacTextPrimaryBrush");
+            var row=new StackPanel{Margin=new Thickness(20),Width=350};d.Content=row;
+            var c=ProcessingHours.Current;
+            var on=new CheckBox{Content="限制自动压制与自动投稿的开始时间",IsChecked=c.Enabled};
+            row.Children.Add(on);
+            var hours=new WrapPanel{Margin=new Thickness(0,14,0,10)};row.Children.Add(hours);
+            ComboBox Hour(int initial){
+                var combo=new ComboBox{ItemsSource=Enumerable.Range(0,24).Select(i=>$"{i:00}:00").ToList(),SelectedIndex=initial,MinWidth=115};
+                hours.Children.Add(combo);return combo;
+            }
+            var start=Hour(c.Start);
+            hours.Children.Add(new TextBlock{Text=" 至 ",Margin=new Thickness(8),VerticalAlignment=VerticalAlignment.Center});
+            var end=Hour(c.End);
+            row.Children.Add(new TextBlock{Text="按本机时间，可跨午夜。录制、识别、手动操作和已开始的任务不受影响。请保持软件运行。",TextWrapping=TextWrapping.Wrap});
+            var save=new Button{Content="保存",Margin=new Thickness(0,14,0,0),HorizontalAlignment=HorizontalAlignment.Right};
+            save.SetResourceReference(StyleProperty,"MacAccentButtonStyle");
+            save.Click+=(_,__)=>{try{ProcessingHours.Save(start.SelectedIndex,end.SelectedIndex,on.IsChecked==true);ProcessingHours.Wake();d.Close();}catch(Exception ex){MessageBox.Show(ex.Message);}};
+            row.Children.Add(save);d.ShowDialog();
+        }
+        async void Maintain(object sender,RoutedEventArgs e){
+            var b=(Button)sender;
+            b.IsEnabled=false;
+            try{
+                switch(b.Tag as string){
+                    case "hours":Hours();break;
+                    case "backup":
+                        var save=new Microsoft.Win32.SaveFileDialog{Filter="本机加密备份|*.kirabak",FileName="KiraKira-"+DateTime.Now.ToString("yyyyMMdd-HHmm")};
+                        if(save.ShowDialog()!=true)return;
+                        UpdateBackup.Export(RootPage.Current?.Model.Recorder??throw new IOException("录制服务尚未就绪"),save.FileName);
+                        Report("已备份直播间、设置、字幕样式与模板，仅供本机当前账户和原配置目录恢复。");break;
+                    case "restore":
+                        var open=new Microsoft.Win32.OpenFileDialog{Filter="本机加密备份|*.kirabak"};
+                        if(open.ShowDialog()!=true||MessageBox.Show("下次启动时用备份覆盖当前设置、直播间和模板？恢复前会保留一份原设置。","恢复设置",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                        UpdateBackup.Schedule(open.FileName);Report("已安排下次启动时恢复，当前任务不受影响。");break;
+                    case "check":
+                        await Task.Run(Maintenance.ReadPending);RefreshBoard();
+                        Report((Maintenance.Recovery.Length>0?Maintenance.Recovery:"未发现待恢复的压制和近 30 天待上传录播。")+
+                            (Maintenance.ScanFile==null?"":" 歌舞扫描未结束 · "+Path.GetFileName(Maintenance.ScanFile)));break;
+                    case "disk":
+                        Report("正在统计可读取的文件…");
+                        Report(await Task.Run(()=> $"录播目录 {Maintenance.Size(RecordingModeSettings.RecordingDirectory)/1073741824d:0.00} GiB    素材目录 {Maintenance.Size(MaterialSettings.ArchiveRoot)/1073741824d:0.00} GiB\n"+ModelPanel.Occupancy()));break;
+                    case "sweep":
+                        Report("清理了 "+await Task.Run(Maintenance.Sweep)+" 项过期临时文件或已完成分片目录。已保留续传数据。");break;
+                    case "repair":
+                        if(VideoCompressService.Recognizing||LocalInference.Recording||TaskBoard.Busy){Report("请等录制、识别和导出结束。");return;}
+                        if(MessageBox.Show("检查已安装的可选模型，联网补齐损坏的模型，并在录制模式下恢复缺失的识别环境。继续吗？","组件修复",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+                        Report("正在检查组件…");Report(await Task.Run(ModelDepot.Repair));break;
+                }
+            }catch(Exception ex){Report("维护未完成 · "+ex.Message);}
+            finally{b.IsEnabled=true;}
+        }
         void ConfigureKeys(object sender,RoutedEventArgs e)=>GlobalKeys.Current?.Configure();
         void ViewPost(object sender,RoutedEventArgs e){
             if(sender is not FrameworkElement{DataContext:TaskBoard.Row{BV:string code}}||
@@ -247,8 +305,16 @@ namespace kirakira.WPF.Pages
             if(sender is FrameworkElement { DataContext: TaskBoard.Row row })row.First?.Invoke();
             RefreshBoard();
         }
+        void PauseWork(object sender,RoutedEventArgs e){
+            if(sender is FrameworkElement { DataContext: TaskBoard.Row row })row.Toggle?.Invoke();
+            RefreshBoard();
+        }
         void StopPendingPost(object sender,RoutedEventArgs e){
-            if(sender is FrameworkElement { DataContext: TaskBoard.Row row })row.Stop?.Invoke();
+            if(sender is not FrameworkElement { DataContext: TaskBoard.Row row }||row.Stop==null)return;
+            if((row.Category=="压制"||row.Category=="导出")&&MessageBox.Show(
+                row.Category=="压制"?"停止本批全部压制任务？已完成的文件会保留。":"取消这次后台导出？已完成的文件会保留。",
+                row.StopLabel,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            row.Stop();
             RefreshBoard();
         }
         private void RetryJob(object sender,RoutedEventArgs e)

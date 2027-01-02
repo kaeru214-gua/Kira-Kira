@@ -63,6 +63,7 @@ namespace kirakira.WPF.Pages
             [JsonIgnore] public long HistoryBytes;
         }
         sealed class Project {
+            public bool Portable;
             public int Version;
             public string Video="",Title="",Intro="",Tags="",Origin="";
             public long Bytes,Modified;
@@ -275,6 +276,17 @@ namespace kirakira.WPF.Pages
             doc.Intro??="";doc.Title??="";doc.Tags??="";doc.Origin??="";
             if(edit.Layers.Any(p=>p==null)||edit.Ranges.Any(r=>r==null)||edit.Library.Any(string.IsNullOrWhiteSpace))
                 throw new InvalidDataException("工程中有损坏的图层、片段或素材，请尝试上一份草稿。");
+            if(doc.Portable){
+                string Local(string value){
+                    string name=Path.GetFileName(value);
+                    if(!System.Text.RegularExpressions.Regex.IsMatch(name,@"\A[0-9]{3}-[^:\\/]+\z"))throw new InvalidDataException("工程包文件名不正确。");
+                    return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!,name);
+                }
+                doc.Video=Local(doc.Video);
+                doc.Edit.Library=doc.Edit.Library.Select(Local).ToArray();
+                foreach(var layer in doc.Edit.Layers)
+                    if(layer.File!=ClipLayer.ZoomId&&layer.File!=ClipLayer.MaskId&&layer.File!=CaptionBook.Id)layer.File=Local(layer.File);
+            }
             ValidatePath(doc.Video);
             if(!new[]{".mp4",".flv",".mkv",".mov",".webm",".ts",".m4v",".avi"}.Contains(Path.GetExtension(doc.Video).ToLowerInvariant()))
                 throw new InvalidDataException("不支持该视频格式。");
@@ -472,6 +484,9 @@ namespace kirakira.WPF.Pages
                 var item=new MenuItem{Header=label,IsEnabled=enabled};
                 item.Click+=(_,__)=>action();menu.Items.Add(item);
             }
+            Add("生成 8 秒效果样片",SampleCut,editingLocal&&current!=null&&!source.Dvr);
+            Add("跨视频混剪与转场…",MultiVideo);
+            Add("打包工程及素材…",PackProject,editingLocal&&current!=null&&!source.Dvr);
             Add("跨录播搜台词…",()=>_=FindAcrossAsync(),editingLocal&&songEdit==null);
             Add("最近草稿…",()=>_=RecentDraftsAsync(),editingLocal&&songEdit==null);
             Add("打开剪辑工程…",OpenProject,editingLocal&&songEdit==null);

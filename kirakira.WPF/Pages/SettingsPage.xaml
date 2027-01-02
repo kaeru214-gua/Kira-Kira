@@ -325,12 +325,14 @@
                         </Style.Triggers>
                     </Style>
                 </GroupBox.Style>
+                <Expander x:Name="AdvancedRepair" Header="展开修复选项">
                 <StackPanel>
                     <ui:ToggleSwitch IsOn="{Binding FlvProcessorSplitOnScriptTag}"
                                      OnContent="检测到可能缺少数据时分段" OffContent="检测到可能缺少数据时分段"/>
                     <ui:ToggleSwitch IsOn="{Binding FlvProcessorDisableSplitOnH264AnnexB}"
                                      OnContent="使用实验性花屏修复判定逻辑" OffContent="使用实验性花屏修复判定逻辑"/>
                 </StackPanel>
+                </Expander>
             </GroupBox>
 
             <!-- ==================== 自动分段 ==================== -->

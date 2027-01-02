@@ -42,6 +42,8 @@ namespace kirakira.WPF.Pages
                         t=="投稿"&&s.Contains("上传")||t=="录制"&&s.Contains("录播")||t=="压制"&&s.Contains("转码")));
                 card.Visibility=match?Visibility.Visible:Visibility.Collapsed;
                 if(match)shown++;
+                if(match&&terms.Length>0&&card is GroupBox box&&box.Content==AdvancedRepair&&AdvancedRepair!=null)
+                    AdvancedRepair.IsExpanded=true;
             }
             SettingEmpty.Visibility=shown==0?Visibility.Visible:Visibility.Collapsed;
             SettingEmpty.Text=RecordingModeSettings.AutoRecordEnabled?"没有匹配的设置，试试其他关键词或分类":"没有匹配的设置。录制选项在切换至录制模式后显示。";

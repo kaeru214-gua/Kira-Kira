@@ -128,6 +128,16 @@ namespace kirakira.WPF.Pages
             bool pro=ProMode.IsChecked==true;
             PreviousFrame.Visibility=NextFrame.Visibility=AdvancedTools.Visibility=ZoomRow.Visibility=
                 pro?Visibility.Visible:Visibility.Collapsed;
+            QuickSteps.Columns=pro?5:3;
+            SpeechEditorButton.Visibility=pro&&songEdit==null?Visibility.Visible:Visibility.Collapsed;
+            EasyText.Visibility=songEdit==null?Visibility.Visible:Visibility.Collapsed;
+            OptionalSteps.Columns=songEdit==null?2:1;
+            OptionalSteps.Visibility=pro?Visibility.Collapsed:Visibility.Visible;
+            foreach(Button b in QuickSteps.Children){
+                var step=(string)b.Tag;
+                b.Visibility=pro||step!="text"&&step!="cover"?Visibility.Visible:Visibility.Collapsed;
+                if(step=="save")b.Content=pro?"5   导出":"3   导出";
+            }
             Guide.Text=pro?"剪辑与导出":"快速剪辑";
             IndicateStep(StartEditing.Visibility==Visibility.Visible||source.Duration<=0?"source":CaptionPane.IsVisible?"text":"range");
             OneClick.Visibility=!pro && editingLocal && songEdit==null?Visibility.Visible:Visibility.Collapsed;

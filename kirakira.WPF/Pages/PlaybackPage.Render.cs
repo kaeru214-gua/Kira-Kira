@@ -15,6 +15,18 @@ namespace kirakira.WPF.Pages
     public partial class PlaybackPage
     {
         string? proxy;
+        string? proxyIdentity;
+        // Reuse only in this process. Never infer ownership from the source's filename.
+        static readonly Dictionary<string,string> idleProxies=new Dictionary<string,string>();
+        internal static void ForgetPreviews(){
+            foreach(var item in idleProxies.Values)_=DiscardProxy(item);
+            idleProxies.Clear();
+        }
+        static string? TakePreview(string identity){
+            if(!idleProxies.TryGetValue(identity,out var path))return null;
+            idleProxies.Remove(identity);
+            return File.Exists(path)?path:null;
+        }
         bool proxyEnabled;
         string PreviewInput=>proxyEnabled&&proxy!=null?proxy:source.Path;
         CancellationTokenSource? proxyJob;
@@ -40,7 +52,14 @@ namespace kirakira.WPF.Pages
             proxyJob?.Cancel();proxyJob=null;proxyEnabled=false;
             ProxyButton.Content="轻量预览";
             var old=proxy;proxy=null;
-            if(old!=null)_=DiscardProxy(old);
+            if(old!=null&&proxyIdentity!=null&&!Dispatcher.HasShutdownStarted){
+                if(idleProxies.TryGetValue(proxyIdentity,out var duplicate))_=DiscardProxy(duplicate);
+                idleProxies[proxyIdentity]=old;
+                while(idleProxies.Count>(LocalInference.Light?1:2)){
+                    var oldest=idleProxies.First();idleProxies.Remove(oldest.Key);_=DiscardProxy(oldest.Value);
+                }
+            }else if(old!=null)_=DiscardProxy(old);
+            proxyIdentity=null;
         }
         static async Task DiscardProxy(string file){
             for(int i=0;i<8;i++){
@@ -51,9 +70,9 @@ namespace kirakira.WPF.Pages
         }
         static async Task MakeProxy(string path,string temp,double duration,CancellationToken token){
             var result=await Cli.Wrap(VideoCompressService.FfmpegPath).WithArguments(new[]{
-                "-nostdin","-hide_banner","-loglevel","error","-n","-threads","2","-i",path,
+                "-nostdin","-hide_banner","-loglevel","error","-n","-threads",LocalInference.PreviewThreads.ToString(),"-i",path,
                 "-map","0:v:0","-map","0:a:0?","-sn","-vf","scale=w='min(854,iw)':h='min(480,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
-                "-c:v","libx264","-preset","ultrafast","-threads","2","-crf","26","-g","30","-c:a","aac","-b:a","96k",temp
+                "-c:v","libx264","-preset","ultrafast","-threads",LocalInference.PreviewThreads.ToString(),"-crf","26","-g","30","-c:a","aac","-b:a","96k",temp
             }).WithValidation(CommandResultValidation.None).ExecuteBufferedAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if(result.ExitCode!=0||Math.Abs((MediaProbe.Probe(temp)?.DurationSec??0)-duration)>.5)
@@ -68,12 +87,16 @@ namespace kirakira.WPF.Pages
             string? temp=null;
             try{
                 if(proxy==null){
+                    proxyIdentity=RecognitionCache.Version(source.Path);
+                    proxy=TakePreview(proxyIdentity);
+                }
+                if(proxy==null){
                     proxyJob=job;ProxyButton.Content="取消生成";
                     ClipHint.Text="正在制作本次剪辑的低清副本，期间可继续剪辑。";
                     temp=Path.Combine(Path.GetTempPath(),"kirakira-proxy-"+Guid.NewGuid().ToString("N")+".mp4");
                     string path=source.Path;double duration=source.Duration;
                     await Task.Run(()=>MakeProxy(path,temp,duration,job.Token),job.Token);
-                    if(req!=revision||job.IsCancellationRequested)return;
+                    if(req!=revision||job.IsCancellationRequested||proxyIdentity!=RecognitionCache.Version(path))return;
                     proxy=temp;temp=null;
                     if(exporting||grip!=0||laneItem!=null){ClipHint.Text="副本已就绪，点击「轻量预览」切换。";return;}
                 }
@@ -118,11 +141,14 @@ namespace kirakira.WPF.Pages
                 if(!input.Dvr)TrackRanges(cutRecord,input.Path,cuts);
                 // Freeze generated ASS files before the editor can remove the session directory.
                 var rows=comments==null?live:await Task.Run(()=>File.ReadAllLines(comments));
+                using var cancel=new CancellationTokenSource();
+                board.OnStop(()=>board.CancelRender(cancel));
                 await board.EnterRender();
                 try{
                     var result=await Task.Run(async ()=>{
                         ClipDelivery.SpaceWarning(folder,cuts.Sum(c=>c.End-c.Start),join,layers.Any(l=>l.Vertical));
-                        var token=CancellationToken.None;
+                        var token=cancel.Token;
+                        token.ThrowIfCancellationRequested();
                         if(join){
                             board.Report("正在拼接");
                             return await TimelineClip.ExportSequence(input.Path,folder,title,cuts,rows,token,
@@ -130,6 +156,7 @@ namespace kirakira.WPF.Pages
                         }
                         string last="";
                         for(int i=0;i<cuts.Length;i++){
+                            cancel.Token.ThrowIfCancellationRequested();
                             int index=i;
                             board.Report($"正在导出 {i+1}/{cuts.Length}");
                             last=await TimelineClip.ExportLayers(input.Path,folder,title,cuts[i].Start,cuts[i].End,rows,token,
@@ -140,7 +167,10 @@ namespace kirakira.WPF.Pages
                     RememberCuts(cutRecord,false);
                     board.Output=result;board.End("完成 · "+result);
                     if(owner==editSession&&!exporting)ClipHint.Text="后台导出完成 · "+result;
-                }finally{board.LeaveRender();}
+                }finally{board.OnStop(null);board.LeaveRender();}
+            }catch(OperationCanceledException){
+                board.End("已取消");
+                if(owner==editSession&&!exporting)ClipHint.Text="后台导出已取消";
             }catch(Exception ex){
                 board.End("失败 · "+ex.Message);
                 if(owner==editSession&&!exporting)ClipHint.Text="后台导出失败 · "+ex.Message;

@@ -170,9 +170,13 @@
                                     <Button DockPanel.Dock="Right" Name="PickVideo" Click="ImportVideo" Content="打开视频" Padding="6,4" Style="{StaticResource MacAccentButtonStyle}"/>
                                     <TextBlock Text="素材库" Style="{StaticResource EditHeading}"/>
                                 </DockPanel>
+                                <UniformGrid Name="OptionalSteps" Columns="2" Margin="0,6,0,0" Visibility="Collapsed">
+                                    <Button Name="EasyText" Tag="text" Click="GuideStep" Content="语音字幕" ToolTip="转写声音或编辑已有字幕" Style="{StaticResource EditButton}" Padding="2,4"/>
+                                    <Button Tag="cover" Click="GuideStep" Content="选封面" ToolTip="可选，检查投稿封面" Style="{StaticResource EditButton}" Padding="2,4"/>
+                                </UniformGrid>
                                 <UniformGrid Columns="2" Margin="0,7,0,6">
                                     <Button Click="ImportLayers" Content="图片 / GIF" Padding="2,4" Style="{StaticResource EditButton}" ToolTip="添加图片、贴纸或 GIF 到素材库"/>
-                                    <Button Click="ImportLayers" Tag="sub" Content="字幕" Style="{StaticResource EditButton}" ToolTip="添加 ASS 或 SRT 字幕"/>
+                                    <Button Click="ImportLayers" Tag="sub" Content="字幕文件" Style="{StaticResource EditButton}" ToolTip="添加 ASS 或 SRT 字幕"/>
                                 </UniformGrid>
                                 <UniformGrid Columns="2" Name="ExtraTools">
                                     <Button Click="ImportSound" Content="音频" Style="{StaticResource EditButton}" ToolTip="添加音效或配乐到素材库"/>
@@ -417,6 +421,7 @@
                                     </ListBox.ItemTemplate>
                                 </ListBox>
                             </Border>
+                            <Button Content="批量编辑字幕、时间与说话人" Style="{StaticResource EditButton}" Click="BatchText"/>
                             <TextBox Name="CueText" TextWrapping="Wrap" AcceptsReturn="True" MinHeight="53" MaxHeight="105" VerticalScrollBarVisibility="Auto" MaxLength="600" TextChanged="CueChanged" AutomationProperties.Name="字幕内容"/>
                             <Button Style="{StaticResource EditButton}" Content="记住改词" ToolTip="改完一句后，先确认要收入本机词库的内容。" Click="RememberCorrection"/>
                             <Button Name="ReviewChoice" Style="{StaticResource EditButton}" Visibility="Collapsed" Click="UseAlternative">

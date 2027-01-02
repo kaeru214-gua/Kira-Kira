@@ -20,7 +20,7 @@
     <Button x:Name="Open" Style="{StaticResource MacAccentButtonStyle}" Padding="12,6" DockPanel.Dock="Right" Click="Choose">选择录播</Button>
     <WrapPanel VerticalAlignment="Center">
      <TextBlock Style="{StaticResource WorkspaceTitle}" Text="歌舞切片" Margin="0,0,20,0" VerticalAlignment="Center"/>
-     <CheckBox Name="FilterPending" Click="FilterClick" Content="仅待复核" Margin="0,3,10,3"/><CheckBox Name="DetectSongs" Content="自动识别歌舞" Margin="0,3,10,3" Click="ChangeSongs"/>
+     <Button Click="BatchSongs" Content="歌单与批量处理" ToolTip="按录播整理时间戳、勾选压制或投稿"/><CheckBox Name="FilterPending" Click="FilterClick" Content="仅待复核" Margin="0,3,10,3"/><CheckBox Name="DetectSongs" Content="自动识别歌舞" Margin="0,3,10,3" Click="ChangeSongs"/>
      <CheckBox Name="PostSongs" Content="高置信片段自动公开投稿" ToolTip="直播和后台识别按此设置投稿。手动导入录播时还需单独确认本次授权。" Margin="0,3" Click="ChangeSongs"/>
     </WrapPanel>
    </DockPanel>
@@ -147,7 +147,7 @@
        <Button Click="ListenAgain" ToolTip="重新从声音识别歌名，忽略旧结果。只更新候选曲名，不替换字幕。">重新听歌</Button>
        <Button Click="Recheck" ToolTip="按曲名和歌手匹配。10 分钟内的片段匹配不足一半时尝试分段复听，可能需要几分钟。无结果保留原字幕。">匹配歌词</Button>
        <Button Click="GradeSheet" ToolTip="查看最近一次匹配的逐句时间和待复核行">对齐检查</Button>
-       <Button Click="MatchLocal" ToolTip="选择自己准备的 LRC 或 TXT。多选时可以对比版本，或按文件名顺序匹配串烧。">本地歌词 / 串烧</Button>
+       <Button Click="PatchLyrics" ToolTip="只复听有时间参照的缺口，不改动已对齐句子">补听缺行</Button><Button Click="MatchLocal" ToolTip="选择自己准备的 LRC 或 TXT。多选时可以对比版本，或按文件名顺序匹配串烧。">本地歌词 / 串烧</Button>
        <Button Click="SaveCorrection" ToolTip="记住本机同一录播同一选段的曲名，保存到本机，清理识别缓存不影响校正。清空曲名后再点可撤销。">记住曲名</Button>
       </UniformGrid>
       <Border Background="{DynamicResource MacSeparatorBrush}" Height="1" Margin="0,12,0,10"/>

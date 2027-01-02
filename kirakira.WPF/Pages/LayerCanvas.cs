@@ -40,7 +40,20 @@ namespace kirakira.WPF.Pages
             else view.Place();
         }
         internal static BitmapSource? Thumbnail(ClipLayer data){
-            if(data.Caption||data.Sound||data.Zoom)return null;
+            if(data.Caption||data.Zoom)return null;
+            if(data.Sound){
+                try{
+                    var peaks=ClipWave.Peaks(data.FileName,0,Math.Min(10,Math.Max(.1,data.SoundLength)),36,CancellationToken.None);
+                    var img=new byte[36*32*4];int top=Math.Max(1,peaks.Max());
+                    for(int x=0;x<36;x++){
+                        int h=Math.Max(1,peaks[x]*15/top);
+                        for(int y=16-h;y<=16+h;y++){
+                            int at=4*(36*y+x);img[at]=170;img[at+1]=144;img[at+2]=105;img[at+3]=255;
+                        }
+                    }
+                    var bitmap=BitmapSource.Create(36,32,96,96,PixelFormats.Bgra32,null,img,144);bitmap.Freeze();return bitmap;
+                }catch(Exception){return null;}
+            }
             using var reader=new FrameReader(data,16d/9);
             return reader.Get(0,CancellationToken.None).source;
         }

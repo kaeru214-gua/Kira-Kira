@@ -82,6 +82,7 @@ namespace kirakira.WPF.Services
         {
             // Detect across the entire recording once. A slow lookup or a broken export must
             // never keep later candidates from appearing in the list.
+            RestoreCards(file,folder);
             var cuts=Scan(file,ct,progress);
             Directory.CreateDirectory(folder);
             var pending=new System.Collections.Generic.List<SongCut>();
@@ -158,7 +159,7 @@ namespace kirakira.WPF.Services
         }
 
         internal void UseOriginal(bool value){SourceLyrics=value;}
-        internal async Task Approve(string track,string kind,bool upload,CancellationToken ct){
+        internal async Task Approve(string track,string kind,bool upload,CancellationToken ct,long ownerUid=0){
             lock(this){
                 if(!Ready || Processing || Submitted || Ignored)throw new InvalidOperationException("当前片段不可提交");
                 Processing=true;
@@ -182,7 +183,8 @@ namespace kirakira.WPF.Services
                 if(Math.Abs((MediaProbe.Probe(Saved)?.DurationSec??0)-(End-Start))>2)
                     throw new InvalidOperationException("片段时长异常，不能提交");
                 ct.ThrowIfCancellationRequested();
-                await QueueClip(Source,Saved,Stem,ass,true,upload).ConfigureAwait(false);
+                if(upload&&ownerUid>0&&UserSessionStore.Load()?.Uid!=ownerUid)throw new InvalidOperationException("投稿账号已变化");
+                await QueueClip(Source,Saved,Stem,ass,true,upload,ownerUid).ConfigureAwait(false);
             }finally{Processing=false;}
         }
 
@@ -211,6 +213,8 @@ namespace kirakira.WPF.Services
                 if(kind=="翻跳" || kind=="舞蹈"){
                     Mark("纯舞蹈片段，无需补字",true);return;
                 }
+                var timer=System.Diagnostics.Stopwatch.StartNew();
+                var previous=Measurement;
                 var next=AnalysisCopy(out string file);
                 next.Track=track;next.Kind=kind;next.detailedReview=true;next.UseQwen=UseQwen&&localFiles==null;
                 if(localFiles!=null){
@@ -243,7 +247,7 @@ namespace kirakira.WPF.Services
                     MissingLines.Clear();MissingLines.AddRange(next.MissingLines);Unmatched=MissingLines.Count;
                     HasGrades=false;
                 }
-                var ass=next.Lyrics(file,ct);
+                var ass=next.ReviewLyrics(file,ct);
                 if(string.IsNullOrWhiteSpace(ass)&&File.Exists(PreparedAss)){
                     Recognition=next.Recognition+" · 已保留原有字幕";
                     Mark("歌词未匹配，请核对歌名和版本",true);
@@ -255,6 +259,7 @@ namespace kirakira.WPF.Services
                     Mark("歌词未匹配，请核对歌名和版本",true);
                     return;
                 }
+                Edition=next.Edition;EditionCount=next.EditionCount;
                 Track=next.Track;Artist=next.Artist;Kind=kind;Provider=next.Provider;
                 matchedName=next.matchedName;neteaseId=next.neteaseId;songOriginMs=next.songOriginMs;
                 backingMatch=next.backingMatch;ConfirmedTrack=false;
@@ -264,6 +269,8 @@ namespace kirakira.WPF.Services
                 assistedAt.Clear();assistedAt.AddRange(next.assistedAt);clockOnly=next.clockOnly;
                 Rows=next.Rows;Singer=next.Singer;CastIssue=next.CastIssue;
                 if(Cast=="")Cast=next.Cast;
+                Previous=previous;
+                Measurement=(next.UseQwen?"启用千问补听":"常规匹配")+$" · {timer.Elapsed.TotalSeconds:0.0} 秒 · "+Quality;
                 Mark("待确认 · "+Recognition,true);PersistCard();
             }finally{Processing=false;}
         }
@@ -279,14 +286,15 @@ namespace kirakira.WPF.Services
         }
         internal bool CanAdjust=>!Processing&&!Submitted&&Rows.Count>0&&Stem!=""&&
             string.Equals(PreparedAss,Stem+".review.ass",StringComparison.OrdinalIgnoreCase)&&File.Exists(PreparedAss);
-        internal void AdjustClock(int a,int target,int? b,int? second){
+        internal void AdjustClock(int a,int target,int? b,int? second)=>MoveTime(a,target,b,second,false);
+        internal void MoveTime(int a,int target,int? b,int? second,bool single){
             if(!CanAdjust||!Rows.Any(x=>x.begin==a)||b.HasValue&&!Rows.Any(x=>x.begin==b))
                 throw new InvalidOperationException("请先完成歌词匹配，再选择有时间的歌词。");
             Processing=true;
             try{
-                int Map(int t)=>MapCue(t,a,target,b,second);
+                int Map(int t)=>single?(t==a?target:t):MapCue(t,a,target,b,second);
                 int limit=(End-Start)*100;
-                var updated=Rows.Select(x=>(begin:Math.Max(0,Map(x.begin)),end:Math.Min(limit,Map(x.end)),x.text)).ToList();
+                var updated=Rows.Select(x=>(begin:Math.Max(0,Map(x.begin)),end:single?x.end:Math.Min(limit,Map(x.end)),x.text)).ToList();
                 if(target<0||target>=limit||second<0||second>=limit||updated.Any(x=>x.end-x.begin<12)||
                     updated.Skip(1).Where((x,i)=>x.begin<=updated[i].begin||x.begin<updated[i].end).Any())
                     throw new InvalidDataException("调整会让字幕重叠、过短或超出片段，请缩小偏移量。");
@@ -314,10 +322,12 @@ namespace kirakira.WPF.Services
                     File.WriteAllText(temp,ass,System.Text.Encoding.UTF8);
                     File.Replace(temp,PreparedAss,null);
                 }finally{if(File.Exists(temp))File.Delete(temp);}
+                var recheck=Rows.Select((x,i)=>(x,i)).Where(p=>!single||p.x.begin==a||!HasGrades||LineGrade(p.x.begin)!=0)
+                    .Select(p=>updated[p.i].begin).ToArray();
                 layer.Ass=ass;Rows=updated;Singer=roles;
                 Alignment=string.Join("\n",Rows.Select(x=>ClockTag(Start*100+x.begin)+x.text+"\n"+ClockTag(Start*100+x.end)));
                 assistedAt.Clear();CheckTimes.Clear();
-                foreach(var r in Rows)CheckTimes.Add(r.begin);
+                foreach(var at in recheck)CheckTimes.Add(at);
                 HasGrades=true;VocalReviewRequired=true;
                 Recognition="已手动校准 · 试听确认后再投稿";
                 Mark(Recognition,true);PersistCard();

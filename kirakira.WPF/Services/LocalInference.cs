@@ -29,6 +29,16 @@ namespace kirakira.WPF.Services
         static DateTime idleSince,retryAfter;
         internal static volatile string Status="按需加载千问";
         internal static volatile bool Recording;
+        static string LightFlag=>Path.Combine(ModelDepot.Home,"light-mode");
+        internal static volatile bool Light=File.Exists(LightFlag);
+        internal static void SetLight(bool enabled){
+            Directory.CreateDirectory(ModelDepot.Home);
+            if(enabled)File.WriteAllText(LightFlag,"1");else if(File.Exists(LightFlag))File.Delete(LightFlag);
+            Light=enabled;
+            YieldIdleGpu();
+        }
+        internal static bool BackgroundHidden=>System.Windows.Application.Current?.MainWindow is System.Windows.Window w&&(!w.IsVisible||w.WindowState==System.Windows.WindowState.Minimized);
+        internal static int PreviewThreads=>Light||Recording||VideoCompressService.Recognizing||FreeMemory() is >0 and <2400?1:2;
         static bool gpuWorker;
         static DateTime sampleAfter;
         static bool recordedAtLoad;
@@ -61,8 +71,8 @@ namespace kirakira.WPF.Services
             if(free>0&&free<2200)n=Math.Min(2,n);
             return n;
         }
-        internal static int SpeechThreads(bool quick)=>Budget(Environment.ProcessorCount,FreeMemory(),Recording,quick?5:6);
-        internal static int Threads=>Budget(Environment.ProcessorCount,FreeMemory(),Recording,Math.Min(4,Math.Max(1,Environment.ProcessorCount/2)));
+        internal static int SpeechThreads(bool quick)=>Budget(Environment.ProcessorCount,FreeMemory(),Recording,Light?2:quick?5:6);
+        internal static int Threads=>Budget(Environment.ProcessorCount,FreeMemory(),Recording,Math.Min(Light?2:4,Math.Max(1,Environment.ProcessorCount/2)));
         internal static void Background(Process p,bool recording){
             try{p.PriorityClass=recording?ProcessPriorityClass.BelowNormal:ProcessPriorityClass.Normal;}
             catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
@@ -103,6 +113,10 @@ namespace kirakira.WPF.Services
             return plan;
         }
         internal static Plan Allocate(Plan device,bool recording){
+            if(Light&&device.Layers>0){
+                var small=Math.Min(4,Math.Min(device.Layers,Math.Max(0,(device.Free-(recording?880:600))/64)));
+                return new Plan{Name=device.Name,Free=device.Free,Total=device.Total,Device=small>0?device.Device:"none",Layers=small};
+            }
             if(!recording||device.Layers==0)return device;
             int layers=Math.Max(0,Math.Min(device.Layers,(device.Free-1000)/45));
             return new Plan{Name=device.Name,Free=device.Free,Total=device.Total,Device=layers>0?device.Device:"none",Layers=layers};
@@ -149,7 +163,7 @@ namespace kirakira.WPF.Services
             if(!StoryDigest.Gate.Wait(0)){Idle.Change(5000,Timeout.Infinite);return;}
             try{
                 if(worker==null)return;
-                if(DateTime.UtcNow-idleSince<TimeSpan.FromSeconds(29)){Idle.Change(5000,Timeout.Infinite);return;}
+                if(DateTime.UtcNow-idleSince<TimeSpan.FromSeconds(Light?9:29)){Idle.Change(5000,Timeout.Infinite);return;}
                 Stop();Status="空闲已释放模型";
             }finally{StoryDigest.Gate.Release();}
         }
@@ -214,7 +228,7 @@ namespace kirakira.WPF.Services
                 response.EnsureSuccessStatusCode();
                 string json=await response.Content.ReadAsStringAsync().ConfigureAwait(false);
                 var result=JObject.Parse(json);
-                idleSince=DateTime.UtcNow;Idle.Change(30000,Timeout.Infinite);
+                idleSince=DateTime.UtcNow;Idle.Change(Light?10000:30000,Timeout.Infinite);
                 if((bool?)result["truncated"]==true)return "";
                 return ((string)result["content"]??"").Trim();
             }catch(Exception ex){

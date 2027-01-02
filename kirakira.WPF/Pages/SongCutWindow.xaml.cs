@@ -35,15 +35,18 @@ namespace kirakira.WPF.Pages
         public SongCutPanel(){
             InitializeComponent();
             subtitlePulse.Tick+=CaptionTick;
+            draftDelay.Tick+=(_,__)=>{draftDelay.Stop();SaveInputs();};
+            foreach(var box in new[]{Track,Performers,Begin,Finish,RoleText})box.TextChanged+=DraftChanged;
+            KeepCaptions.Click+=DraftChanged;Kind.SelectionChanged+=DraftChanged;
             SongLayers.Error=message=>Status.Text=message;
             seekDelay.Tick+=(s,e)=>{seekDelay.Stop();RestartPreview();};
             Loaded+=(s,e)=>SyncSongs();
             Kind.ItemsSource=new[]{"待确认","翻唱","翻跳","唱跳","演唱","舞蹈"};
             Online.IsChecked=VideoCompressSettings.Current.PerformancesOnline;
             Loaded+=(s,e)=>{Tick();pulse.Start();};
-            Unloaded+=(s,e)=>{pulse.Stop();ClosePreview();playing=false;Play.Content="播放";if(room!="")watch?.Cancel();};
+            Unloaded+=(s,e)=>{SaveInputs();seekDelay.Stop();pulse.Stop();ClosePreview();playing=false;Play.Content="播放";if(room!="")watch?.Cancel();};
             SizeChanged+=(s,e)=>ArrangeView();
-            pulse.Tick+=(s,e)=>Tick();
+            pulse.Tick+=(s,e)=>{if(IsVisible&&Window.GetWindow(this)?.WindowState!=WindowState.Minimized)Tick();};
             Performers.TextChanged+=(s,e)=>InvalidateReview();
             RoleText.TextChanged+=(s,e)=>InvalidateReview();
             KeepCaptions.Click+=(s,e)=>{InvalidateReview();UpdateCaptions();RestartPreview();};
@@ -151,14 +154,31 @@ namespace kirakira.WPF.Pages
             selected=cut;playing=false;ClosePreview();Play.Content="播放";Status.Text="";Bind();ArrangeView();Details.ScrollToHome();PreviewScroll.ScrollToHome();EditScroll.ScrollToHome();if(Play.IsEnabled)PlayClick(s:Play,e:new RoutedEventArgs());
         }
         // Only restore fields the user edited. Background recognition can still fill untouched fields.
+        [Newtonsoft.Json.JsonObject(Newtonsoft.Json.MemberSerialization.Fields)]
         sealed class Inputs {
             internal string Track,Cast,Kind,Roles,Begin,Finish,OriginalRoles;
             internal bool? Keep;
-            internal SongCut Candidate;
+            [Newtonsoft.Json.JsonIgnore] internal SongCut Candidate;
+            public long Stamp;
             internal int Start,End;
         }
         readonly System.Runtime.CompilerServices.ConditionalWeakTable<SongCut,Inputs> drafts=new System.Runtime.CompilerServices.ConditionalWeakTable<SongCut,Inputs>();
-        Inputs DraftFor(SongCut c)=>drafts.GetValue(c,_=>new Inputs());
+        static long VersionOf(SongCut c)=>File.Exists(c.Saved)?File.GetLastWriteTimeUtc(c.Saved).Ticks:0;
+        Inputs DraftFor(SongCut c)=>drafts.GetValue(c,item=>{
+            try{
+                var path=c.Stem+".edit.json";
+                if(!string.IsNullOrEmpty(c.Stem)&&File.Exists(path)&&new FileInfo(path).Length<4*1024*1024){
+                    var data=Newtonsoft.Json.JsonConvert.DeserializeObject<Inputs>(File.ReadAllText(path));
+                    if(data!=null&&data.Stamp!=0&&data.Stamp==VersionOf(c))return data;
+                }
+            }catch(Exception ex){Serilog.Log.Warning(ex,"歌舞草稿读取失败");}
+            return new Inputs();
+        });
+        readonly DispatcherTimer draftDelay=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(650)};
+        void DraftChanged(object sender,RoutedEventArgs e){
+            if(binding||bound==null)return;
+            draftDelay.Stop();draftDelay.Start();
+        }
         SongCut bound;
         Inputs initial;
         bool binding;
@@ -174,6 +194,18 @@ namespace kirakira.WPF.Pages
             d.OriginalRoles=d.Roles==null?null:initial.Roles;
             d.Start=initial.Start;d.End=initial.End;
             d.Begin=Changed(Begin.Text,initial.Begin);d.Finish=Changed(Finish.Text,initial.Finish);
+            if(string.IsNullOrWhiteSpace(bound.Stem)||!File.Exists(bound.Saved))return;
+            var file=bound.Stem+".edit.json";
+            var tmp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try{
+                d.Stamp=VersionOf(bound);
+                var json=Newtonsoft.Json.JsonConvert.SerializeObject(d);
+                if(File.Exists(file)&&File.ReadAllText(file)==json)return;
+                File.WriteAllText(tmp,json);
+                if(File.Exists(file))File.Replace(tmp,file,null);else File.Move(tmp,file);
+            }catch(Exception){Status.Text="草稿只保存在内存，请检查目录写入权限。";}
+            finally{try{if(File.Exists(tmp))File.Delete(tmp);}catch(Exception){}}
+
         }
         void Bind(){
             SaveInputs();
@@ -196,6 +228,7 @@ namespace kirakira.WPF.Pages
                 Finish.Text=useTimes?d.Finish??initial.Finish:initial.Finish;
             }finally{binding=false;}
             Info.Text=Path.GetFileName(c.Source)+"\n"+c.Note+"\n"+c.Provider+" "+c.Artist+" "+c.Recognition+"\n"+c.VoiceReport;
+            if(c.Rows.Count>0||c.MissingLines.Count>0)Info.Text+="\n"+c.Quality;
             UpdateCaptions();
             Timing.IsEnabled=Editor.IsEnabled=c.Ready && !c.Processing && work==null;
             Play.IsEnabled=File.Exists(c.Source)||File.Exists(c.Saved)||File.Exists(c.Rendered);
@@ -355,8 +388,10 @@ namespace kirakira.WPF.Pages
                 var job=scanWork;
                 string latest="";
                 var progress=new Progress<string>(x=>{if(scanWork==job){latest=x;LiveState.Text=x;Tick();}});
+                Maintenance.Scan(file);
                 int count=await Task.Run(()=>SongCut.ScanRecording(file,folder,online,key,ct,progress,autoOwner),ct);
                 ct.ThrowIfCancellationRequested();
+                Maintenance.Scan(null);
                 LiveState.Text=latest.Length>0?latest:"全片分析完成 · "+count+" 段可复核";
                 Tick();
             }catch(OperationCanceledException){LiveState.Text="已取消扫描";}
@@ -471,7 +506,7 @@ namespace kirakira.WPF.Pages
             foreach(var line in c.MissingLines)data.Add((2,-1,line));
             int good=data.Count(d=>d.grade==0);
             var caption=new TextBlock{FontWeight=FontWeights.SemiBold,FontSize=15,TextWrapping=TextWrapping.Wrap,
-                Text=c.Rows.Count==0?"尚无对齐结果，请先匹配歌词":"命中 "+good+"     待复核 "+(c.Rows.Count-good)+"     未匹配 "+Math.Max(c.Unmatched,c.MissingLines.Count)};
+                Text=c.Quality+" · 对比 "+c.EditionCount+" 份歌词\n"+(c.Measurement==""?"":c.Measurement+"\n")+(c.Previous==""?"":"上次 "+c.Previous+"\n")+"高置信仅代表模型判断，实际效果请试听。"};
             header.Children.Add(caption);
             var filter=new CheckBox{Content="只看待复核和未匹配",Margin=new Thickness(0,9,0,9)};
             header.Children.Add(filter);
@@ -539,6 +574,26 @@ namespace kirakira.WPF.Pages
                             adjust.SetResourceReference(StyleProperty,"MacQuietButtonStyle");
                             adjust.Click+=(_,__)=>Pin(row.at);
                             DockPanel.SetDock(adjust,Dock.Right);panel.Children.Add(adjust);
+                        }
+                    }
+                    if(row.at>=0&&c.CanAdjust){
+                        int k=c.Rows.FindIndex(x=>x.begin==row.at);
+                        int lower=k<1?0:c.Rows[k-1].end,upper=c.Rows[k].end-12;
+                        if(lower<=row.at&&upper>lower){
+                            var line=new DockPanel();
+                            var stampText=new TextBlock{Width=76,Text=$"{row.at/100d:0.00} 秒"};
+                            DockPanel.SetDock(stampText,Dock.Right);line.Children.Add(stampText);
+                            var slider=new Slider{Minimum=lower,Maximum=upper,Value=row.at,SmallChange=1,LargeChange=10,ToolTip="拖动本句起点，保留结束时间和其他行"};
+                            slider.ValueChanged+=(_,__)=>stampText.Text=$"{slider.Value/100:0.00} 秒";
+                            slider.AddHandler(System.Windows.Controls.Primitives.Thumb.DragCompletedEvent,new System.Windows.Controls.Primitives.DragCompletedEventHandler((_,ev)=>{
+                                if(ev.Canceled)return;
+                                try{
+                                    int to=(int)Math.Round(slider.Value);
+                                    if(to==row.at)return;
+                                    c.MoveTime(row.at,to,null,null,true);ClosePreview();Bind();jump=to;window.Close();
+                                }catch(Exception ex){slider.Value=row.at;MessageBox.Show(ex.Message);}
+                            }));
+                            line.Children.Add(slider);DockPanel.SetDock(line,Dock.Bottom);panel.Children.Add(line);
                         }
                     }
                     var label=new TextBlock{TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center,
@@ -615,6 +670,63 @@ namespace kirakira.WPF.Pages
             if(answer==null){if(done)Status.Text="没有识别到候选，已保留原曲名。";return;}
             Track.Text=answer.Track;DraftFor(c).Candidate=answer;
             Status.Text=answer.Provider+" · "+answer.Artist+"，请核对后再匹配歌词。";
+        }
+        async void PatchLyrics(object s,RoutedEventArgs e){
+            var c=selected;if(c==null||c.Processing)return;
+            if(Track.Text.Trim()!=c.Track){Status.Text="曲名已更改，请先重新匹配。";return;}
+            await Busy(async ct=>{ClosePreview();Status.Text="只复听缺行附近…";await Task.Run(()=>c.FillMissing(ct),ct);Status.Text=c.Recognition;});
+        }
+        async void BatchSongs(object sender,RoutedEventArgs e){
+            if(work!=null||scanWork!=null){Status.Text="请先等待识别结束。";return;}
+            SaveInputs();
+            var items=Candidates.Items.OfType<SongCut>().Where(c=>c.Ready&&!c.Processing).OrderBy(c=>c.Source).ThenBy(c=>c.Start).ToArray();
+            if(items.Length==0){Status.Text="请先识别录播。";return;}
+            var w=new Window{Title="歌单与批量处理",Owner=Window.GetWindow(this),Width=Math.Min(690,SystemParameters.WorkArea.Width-36),Height=Math.Min(560,SystemParameters.WorkArea.Height-50),WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            w.SetResourceReference(BackgroundProperty,"MacCardBrush");w.SetResourceReference(ForegroundProperty,"MacTextPrimaryBrush");
+            var panel=new DockPanel{Margin=new Thickness(18)};w.Content=panel;
+            var actions=new WrapPanel();DockPanel.SetDock(actions,Dock.Bottom);panel.Children.Add(actions);
+            var list=new StackPanel();panel.Children.Add(new ScrollViewer{Content=list});
+            var rows=new System.Collections.Generic.List<(SongCut c,CheckBox box,string name,string type,string cast,bool keep)>();
+            var text=new System.Text.StringBuilder();
+            string source=null;
+            foreach(var c in items){
+                if(c.Source!=source){source=c.Source;text.AppendLine(Path.GetFileName(source));list.Children.Add(new TextBlock{Text=Path.GetFileName(source),FontWeight=FontWeights.SemiBold,Margin=new Thickness(0,12,0,4)});}
+                var d=DraftFor(c);
+                var name=d.Track??c.Track;var cast=d.Cast??c.Cast;var kind=d.Kind??c.Kind;bool keep=d.Keep??c.SourceLyrics;
+                var line=(d.Begin??Clock(c.Start))+"    "+name+" · "+cast;
+                text.AppendLine(line);
+                bool eligible=c.Pending&&d.Begin==null&&d.Finish==null&&d.Roles==null&&!string.IsNullOrWhiteSpace(name)&&!string.IsNullOrWhiteSpace(cast)&&
+                    (keep||kind=="翻跳"||File.Exists(c.PreparedAss)&&c.CastIssue==""&&name==c.Track);
+                var box=new CheckBox{Content=new TextBlock{Text=line+"\n"+(eligible?c.Quality:"请在单曲页核对时间、歌手、字幕或任务状态"),TextWrapping=TextWrapping.Wrap},IsEnabled=eligible,Margin=new Thickness(0,6,0,6)};
+                list.Children.Add(box);rows.Add((c,box,name,kind,cast,keep));
+            }
+            bool post=false;long ownerUid=0;
+            void ButtonFor(string title,Action act){
+                var b=new Button{Content=title,Margin=new Thickness(0,8,8,0)};b.SetResourceReference(StyleProperty,"MacQuietButtonStyle");b.Click+=(_,__)=>{try{act();}catch(Exception ex){MessageBox.Show(ex.Message);}};actions.Children.Add(b);
+            }
+            ButtonFor("复制歌单",()=>Clipboard.SetText(text.ToString()));
+            ButtonFor("勾选项仅压制",()=>w.DialogResult=true);
+            ButtonFor("压制并公开投稿",()=>{
+                var chosen=rows.Where(x=>x.box.IsChecked==true).ToArray();if(chosen.Length==0)return;
+                var user=UserSessionStore.Load();if(user==null)throw new InvalidOperationException("请先登录。");
+                var titles=chosen.Select(x=>SongCut.Metadata(x.c.Source,x.name,x.type,SongCut.NormalizeCast(x.cast)).Title);
+                if(MessageBox.Show("确认用 "+user.Username+" 公开投稿 "+chosen.Length+" 个片段？\n"+string.Join("\n",titles.Take(12))+(chosen.Length>12?"\n…":""),"批量投稿",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                if(user.Uid<=0)throw new InvalidOperationException("请重新登录。");
+                ownerUid=user.Uid;post=true;w.DialogResult=true;
+            });
+            if(w.ShowDialog()!=true)return;
+            await Busy(async ct=>{
+                int done=0,failed=0;string error="";
+                foreach(var x in rows.Where(x=>x.box.IsChecked==true)){
+                    ct.ThrowIfCancellationRequested();
+                    try{
+                        if(post&&UserSessionStore.Load()?.Uid!=ownerUid)throw new InvalidOperationException("投稿账号已变化，请重新核对。");
+                        x.c.Cast=SongCut.NormalizeCast(x.cast);x.c.UseOriginal(x.keep);
+                        await Task.Run(()=>x.c.Approve(x.name,x.type,post,ct,ownerUid),ct);done++;
+                    }catch(Exception ex)when(!ct.IsCancellationRequested){failed++;error=ex.Message;}
+                }
+                Status.Text=$"已入队 {done} 段，未入队 {failed} 段。"+error;
+            });
         }
         async void Recheck(object s,RoutedEventArgs e){
             if(Online.IsChecked!=true){Status.Text="请先在下方开启在线识曲";return;}

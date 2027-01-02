@@ -135,12 +135,12 @@ namespace kirakira.WPF.Services
         }
 
         /// <summary>自动压制：显式指定字幕（null = 纯净版）。</summary>
-        public void AddForAutoCompress(string videoPath, string? subtitlePath)
+        public void AddForAutoCompress(string videoPath, string? subtitlePath,bool automatic=true)
         {
             var dispatcher=Application.Current?.Dispatcher;
             if(dispatcher!=null && !dispatcher.CheckAccess())
             {
-                if(!dispatcher.HasShutdownStarted) dispatcher.Invoke(()=>AddForAutoCompress(videoPath,subtitlePath));
+                if(!dispatcher.HasShutdownStarted) dispatcher.Invoke(()=>AddForAutoCompress(videoPath,subtitlePath,automatic));
                 return;
             }
             if (!File.Exists(videoPath) || (!string.IsNullOrWhiteSpace(subtitlePath) && !File.Exists(subtitlePath))) return;
@@ -154,7 +154,7 @@ namespace kirakira.WPF.Services
             if (this.Items.Any(x => string.Equals(ItemKey(x.FilePath, x.SubtitlePath), key,
                                                 StringComparison.OrdinalIgnoreCase)))
                 return;
-            var item = new CompressFileItem(videoPath);
+            var item = new CompressFileItem(videoPath){Automatic=automatic};
             if(SongCut.IsCaptioned(videoPath))item.SubtitleText="原画已有歌词";
             else if(SongCut.IsDance(videoPath))item.SubtitleText="翻跳 · 无歌词";
             if (!string.IsNullOrWhiteSpace(subtitlePath) && File.Exists(subtitlePath))
@@ -470,6 +470,13 @@ namespace kirakira.WPF.Services
         }
 
         /// <summary>确保循环运行；已在运行时，新加入的项会被自动拾取。</summary>
+        internal bool Deferred=>Items.Any(i=>i.Automatic&&!i.Stopped&&i.StatusText=="等待时段");
+        internal void ResumeScheduled(){
+            if(!IsBusy&&Deferred&&!ProcessingHours.Waiting){
+                foreach(var item in Items.Where(x=>x.StatusText=="等待时段"))SetStatus(item,"等待",true);
+                Start(VideoCompressSettings.Current);
+            }
+        }
         public void Start(VideoCompressOptions options, bool restartStopped = false)
         {
             var dispatcher=Application.Current?.Dispatcher;
@@ -480,6 +487,7 @@ namespace kirakira.WPF.Services
             }
             lock(sync){if(updateWaiting){resumeAfterUpdate=true;return;}}
             if (IsBusy) return;
+            if(restartStopped)foreach(var item in Items)item.Automatic=false;
             if (restartStopped)
                 foreach (var stopped in Items.Where(x => x.Stopped).ToArray())
                 {
@@ -538,7 +546,10 @@ namespace kirakira.WPF.Services
                     lock (sync)
                     {
                         if(updateWaiting)break;
-                        item = Ordered(this.Items,activeItem?.FilePath).FirstOrDefault(x => !x.Stopped && !processed.Contains(x)
+                        bool defer=ProcessingHours.Waiting;
+                        if(defer)foreach(var queued in Items.Where(x=>x.Automatic&&!x.Stopped&&x.StatusText=="等待"&&!processed.Contains(x)))
+                            SetStatus(queued,"等待时段");
+                        item = Ordered(this.Items,activeItem?.FilePath).FirstOrDefault(x => (!defer||!x.Automatic) && !x.Stopped && !processed.Contains(x)
                                                               && x.StatusText != "完成"
                                                               && x.StatusText != "失败");
                         if (item == null)
@@ -612,7 +623,7 @@ namespace kirakira.WPF.Services
                         if(!SongCut.Performance(item.FilePath,item.SubtitlePath)){
                             while(!encoding.IsCompleted && !token.IsCancellationRequested){
                                 if(await Task.WhenAny(encoding,Task.Delay(500)).ConfigureAwait(false)==encoding)break;
-                                CompressFileItem? NextClip()=>updateWaiting?null:Items.FirstOrDefault(x=>!x.Stopped && !processed.Contains(x)
+                                CompressFileItem? NextClip()=>updateWaiting?null:Items.FirstOrDefault(x=>(!x.Automatic||!ProcessingHours.Waiting)&&!x.Stopped && !processed.Contains(x)
                                     && x.StatusText!="完成" && x.StatusText!="失败" && SongCut.Performance(x.FilePath,x.SubtitlePath));
                                 CompressFileItem? clip;
                                 lock(sync){

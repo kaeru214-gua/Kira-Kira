@@ -318,6 +318,12 @@ namespace kirakira.WPF.Services
         /// <summary>合并结果校验通过后，删除未合并的分段视频和弹幕，避免重复占用空间。</summary>
         private static async Task DeleteOriginalSegments(IReadOnlyList<Segment> segments, string mergedFlv)
         {
+            double gap=0;
+            for(int i=1;i<segments.Count;i++){
+                var previous=segments[i-1];
+                if(previous.Duration>0)gap+=Math.Max(0,(segments[i].Open-previous.Open).TotalSeconds-previous.Duration);
+            }
+            UploadHistoryStore.Record(mergedFlv,r=>r.Quality=$"合并 {segments.Count} 段 · 分段间隔估计 {gap:0.0} 秒（含正常分段）");
             // An active watcher can still be reading the old file for its final detection pass.
             while (segments.Any(s => SongCut.IsFollowing(s.Path)))
                 await Task.Delay(500).ConfigureAwait(false);

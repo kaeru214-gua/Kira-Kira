@@ -118,11 +118,13 @@ namespace kirakira.WPF.Services
             if(!Directory.Exists(Folder))return;
             long size=0;
             foreach(var entry in new DirectoryInfo(Folder).GetFiles().OrderByDescending(f=>f.LastWriteTimeUtc)){
+                if((entry.Attributes&FileAttributes.ReparsePoint)!=0||!System.Text.RegularExpressions.Regex.IsMatch(entry.Name,@"\A[a-fA-F0-9]{32,64}\.cache(?:\.[a-f0-9]{32}\.part)?\z"))continue;
                 if(entry.Extension==".cache"&&(all||entry.LastWriteTimeUtc<now.AddDays(-7)||(size+=entry.Length)>64*1024*1024)
                     ||entry.Name.Contains(".cache.")&&entry.Extension==".part"&&entry.LastWriteTimeUtc<now.AddHours(-1))entry.Delete();
             }
             nextTrim=now.AddMinutes(10);
         }
+        internal static void Expire(){lock(Sync)Trim();}
         internal static void Clear(){lock(Sync){Memory.Clear();Trim(true);}}
     }
 }
